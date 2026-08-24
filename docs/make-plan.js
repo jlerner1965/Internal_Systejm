@@ -191,7 +191,7 @@ children.push(
     row([L('Line item'), R('April cycle'), R('May cycle'), R('June cycle')]),
     row([L('Stevedore (SSA) — partial payments'), R('100,000.00'), R('217,278.76'), R('109,000.00')], { header: false }),
     row([L('FOB cargo payments (incl. $40,000 tug deposit in June)'), R('—'), R('—'), R('150,000.00')], { header: false }),
-    row([L('Concrete pad & warehouse lease (LSI)'), R('36,850.00'), R('22,215.60'), R('22,215.60')], { header: false }),
+    row([L('Concrete pad & warehouse lease (LSI)'), R('10,850.00'), R('22,215.60'), R('22,215.60')], { header: false }),
     row([L('Porters & engineer (Working People)'), R('13,000.00'), R('13,000.00'), R('13,000.00')], { header: false }),
     row([L('Dryer purchase installments & set-up'), R('6,800.00'), R('9,178.50'), R('9,178.50')], { header: false }),
     row([L('Dryer maintenance (Big Dawg Diesel)'), R('—'), R('—'), R('7,844.00')], { header: false }),
