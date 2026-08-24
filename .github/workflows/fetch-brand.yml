@@ -1,0 +1,72 @@
+name: Fetch brand reference
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Site to inspect
+        required: false
+        default: https://aragocorminerals.com
+        type: string
+
+permissions: {}
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect site
+        run: |
+          set -uo pipefail
+          URL="${{ inputs.url }}"
+          UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
+          curl -sSL --max-time 30 -A "$UA" "$URL" -o page.html || { echo "FETCH FAILED"; exit 1; }
+          echo "== PAGE BYTES: $(wc -c < page.html)"
+          echo "== TITLE =="; grep -oiE '<title[^>]*>[^<]*' page.html | head -3
+          echo "== GENERATOR/META =="; grep -oiE '<meta[^>]{0,200}(generator|theme-color|og:site_name|og:image)[^>]{0,300}>' page.html | head -8
+          echo "== PLATFORM HINTS =="; grep -oiE 'wp-content|wp-includes|squarespace|wixstatic|webflow|shopify|godaddy' page.html | sort | uniq -c | sort -rn | head -6
+          echo "== THEME HINT =="; grep -oE 'wp-content/themes/[a-zA-Z0-9_-]+' page.html | sort -u | head -4
+          echo "== STYLESHEET LINKS =="; grep -oE '<link[^>]{0,400}stylesheet[^>]{0,400}>' page.html | grep -oE 'href="[^"]+"' | head -14
+          echo "== GOOGLE FONTS =="; grep -oE 'fonts\.googleapis\.com/css[^" ]*' page.html | head -6
+          echo "== INLINE FONT FAMILIES =="; grep -oiE 'font-family:[^;}"]{0,90}' page.html | sed 's/%2C/,/g' | sort | uniq -c | sort -rn | head -18
+          echo "== HEX COLORS (page) =="; grep -oiE '#[0-9a-f]{6}' page.html | tr 'A-F' 'a-f' | sort | uniq -c | sort -rn | head -28
+          echo "== RGB COLORS (page) =="; grep -oiE 'rgba?\([0-9, .]{3,20}\)' page.html | sort | uniq -c | sort -rn | head -14
+          echo "== IMG SRCS =="; grep -oE '<img[^>]{0,400}>' page.html | grep -oE 'src="[^"]+"' | head -20
+          echo "== LOGO CANDIDATE URLS =="; grep -oiE 'https?://[^" ]*logo[^" ]*' page.html | sort -u | head -10
+          grep -oE 'href="[^"]+\.css[^"]*"' page.html | sed 's/^href="//; s/"$//' | head -4 > css.txt
+          i=0
+          while read -r css; do
+            i=$((i+1))
+            case "$css" in
+              http*) FULL="$css" ;;
+              //*) FULL="https:$css" ;;
+              /*) FULL="${URL%/}$css" ;;
+              *) FULL="${URL%/}/$css" ;;
+            esac
+            echo "== CSS FILE $i: $FULL =="
+            curl -sSL --max-time 20 -A "$UA" "$FULL" -o "s$i.css" || continue
+            echo "(bytes: $(wc -c < s$i.css))"
+            echo "-- font families --"; grep -oiE 'font-family:[^;}]{0,90}' "s$i.css" | sort | uniq -c | sort -rn | head -12
+            echo "-- hex colors --"; grep -oiE '#[0-9a-f]{6}' "s$i.css" | tr 'A-F' 'a-f' | sort | uniq -c | sort -rn | head -24
+          done < css.txt
+          LOGO=$(grep -oiE 'https?://[^" ]*logo[^" ]*\.(png|svg|jpg|jpeg|webp)' page.html | head -1)
+          if [ -z "$LOGO" ]; then
+            LOGO=$(grep -oiE '<meta[^>]{0,200}og:image[^>]{0,300}>' page.html | grep -oE 'content="[^"]+"' | head -1 | sed 's/^content="//; s/"$//')
+          fi
+          echo "== LOGO PICKED: ${LOGO:-none}"
+          if [ -n "${LOGO:-}" ]; then
+            case "$LOGO" in //*) LOGO="https:$LOGO" ;; /*) LOGO="${URL%/}$LOGO" ;; esac
+            curl -sSL --max-time 20 -A "$UA" "$LOGO" -o logo.bin || true
+            SZ=$(wc -c < logo.bin 2>/dev/null || echo 0)
+            echo "logo bytes: $SZ; type: $(file -b logo.bin 2>/dev/null)"
+            if [ "$SZ" -gt 0 ] && [ "$SZ" -lt 120000 ]; then
+              echo "LOGO_BASE64_BEGIN"
+              base64 -w 120 logo.bin
+              echo "LOGO_BASE64_END"
+            fi
+          fi
+          echo "== BODY TEXT SAMPLE =="
+          sed 's/<script[^>]*>[^<]*<\/script>//g' page.html | sed 's/<style[^>]*>[^<]*<\/style>//g' | sed 's/<[^>]*>/ /g' | tr -s ' \t\n' ' ' | head -c 2200
+          echo
+          exit 0
