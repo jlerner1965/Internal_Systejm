@@ -1,0 +1,227 @@
+const express = require('express');
+const { get, all, run, N } = require('../db');
+const { requireRole } = require('../auth');
+const { bad, isStr, isNonNeg, isNum, isDate, isId } = require('../validate');
+
+// Generic CRUD router for master-data entities. Reads are open to all roles;
+// writes require manager. `parse` returns a column->value object or null after
+// sending a 400. `inUse` returns a message blocking deletion, or null.
+function crudRouter({ table, orderBy = 'name', listSql, parse, inUse }) {
+  const router = express.Router();
+
+  const byId = (id) => get(`SELECT * FROM ${table} WHERE id = ?`, id);
+
+  router.get('/', (req, res) => {
+    res.json(listSql ? all(listSql) : all(`SELECT * FROM ${table} ORDER BY ${orderBy}`));
+  });
+
+  router.post('/', requireRole('manager'), (req, res) => {
+    const row = parse(req.body || {}, res);
+    if (!row) return;
+    const cols = Object.keys(row);
+    try {
+      const r = run(
+        `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`,
+        ...cols.map((c) => N(row[c]))
+      );
+      res.status(201).json(byId(Number(r.lastInsertRowid)));
+    } catch (err) {
+      if (/UNIQUE constraint/.test(err.message)) return res.status(409).json({ error: 'A record with that name/code already exists' });
+      throw err;
+    }
+  });
+
+  router.put('/:id', requireRole('manager'), (req, res) => {
+    const id = Number(req.params.id);
+    if (!byId(id)) return res.status(404).json({ error: 'Not found' });
+    const row = parse(req.body || {}, res);
+    if (!row) return;
+    const cols = Object.keys(row);
+    try {
+      run(`UPDATE ${table} SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, ...cols.map((c) => N(row[c])), id);
+      res.json(byId(id));
+    } catch (err) {
+      if (/UNIQUE constraint/.test(err.message)) return res.status(409).json({ error: 'A record with that name/code already exists' });
+      throw err;
+    }
+  });
+
+  router.delete('/:id', requireRole('manager'), (req, res) => {
+    const id = Number(req.params.id);
+    if (!byId(id)) return res.status(404).json({ error: 'Not found' });
+    const blocked = inUse ? inUse(id) : null;
+    if (blocked) return res.status(409).json({ error: blocked });
+    run(`DELETE FROM ${table} WHERE id = ?`, id);
+    res.json({ ok: true });
+  });
+
+  return router;
+}
+
+const count = (sql, id) => get(sql, id).c;
+
+// ---- minerals ---------------------------------------------------------------
+const minerals = crudRouter({
+  table: 'minerals',
+  parse(b, res) {
+    if (!isStr(b.name)) return bad(res, 'Name is required');
+    if (!isStr(b.code)) return bad(res, 'Code is required');
+    if (!isNonNeg(b.price_per_unit)) return bad(res, 'Price per tonne must be a number ≥ 0');
+    if (!isNonNeg(b.min_stock)) return bad(res, 'Minimum stock must be a number ≥ 0');
+    return {
+      name: b.name.trim(),
+      code: b.code.trim().toUpperCase(),
+      grade: b.grade?.trim(),
+      unit: isStr(b.unit) ? b.unit.trim() : 't',
+      price_per_unit: b.price_per_unit,
+      min_stock: b.min_stock,
+      description: b.description?.trim(),
+    };
+  },
+  inUse(id) {
+    const m = count('SELECT COUNT(*) AS c FROM stock_movements WHERE mineral_id = ?', id);
+    if (m) return `Cannot delete: mineral has ${m} stock movement(s)`;
+    const o = count('SELECT COUNT(*) AS c FROM order_items WHERE mineral_id = ?', id);
+    if (o) return `Cannot delete: mineral is used in ${o} order line(s)`;
+    const p = count('SELECT COUNT(*) AS c FROM production_records WHERE mineral_id = ?', id);
+    if (p) return `Cannot delete: mineral has ${p} production record(s)`;
+    return null;
+  },
+});
+
+// ---- warehouses -------------------------------------------------------------
+const warehouses = crudRouter({
+  table: 'warehouses',
+  parse(b, res) {
+    if (!isStr(b.name)) return bad(res, 'Name is required');
+    if (b.capacity != null && b.capacity !== '' && !isNonNeg(b.capacity)) return bad(res, 'Capacity must be a number ≥ 0');
+    return {
+      name: b.name.trim(),
+      location: b.location?.trim(),
+      capacity: isNum(b.capacity) ? b.capacity : null,
+      notes: b.notes?.trim(),
+    };
+  },
+  inUse(id) {
+    const m = count('SELECT COUNT(*) AS c FROM stock_movements WHERE warehouse_id = ?', id);
+    if (m) return `Cannot delete: warehouse has ${m} stock movement(s)`;
+    const o = count('SELECT COUNT(*) AS c FROM orders WHERE warehouse_id = ?', id);
+    if (o) return `Cannot delete: warehouse is used by ${o} order(s)`;
+    const p = count('SELECT COUNT(*) AS c FROM production_records WHERE warehouse_id = ?', id);
+    if (p) return `Cannot delete: warehouse has ${p} production record(s)`;
+    const s = count('SELECT COUNT(*) AS c FROM shipments WHERE origin_warehouse_id = ?', id);
+    if (s) return `Cannot delete: warehouse is used by ${s} shipment(s)`;
+    return null;
+  },
+});
+
+// ---- mine sites -------------------------------------------------------------
+const SITE_STATUSES = ['active', 'paused', 'closed'];
+const sites = crudRouter({
+  table: 'mine_sites',
+  parse(b, res) {
+    if (!isStr(b.name)) return bad(res, 'Name is required');
+    if (!SITE_STATUSES.includes(b.status)) return bad(res, 'Status must be active, paused or closed');
+    return {
+      name: b.name.trim(),
+      location: b.location?.trim(),
+      status: b.status,
+      manager_name: b.manager_name?.trim(),
+      notes: b.notes?.trim(),
+    };
+  },
+  inUse(id) {
+    const p = count('SELECT COUNT(*) AS c FROM production_records WHERE site_id = ?', id);
+    if (p) return `Cannot delete: site has ${p} production record(s)`;
+    const e = count('SELECT COUNT(*) AS c FROM equipment WHERE site_id = ?', id);
+    if (e) return `Cannot delete: ${e} equipment unit(s) are assigned to this site`;
+    return null;
+  },
+});
+
+// ---- customers --------------------------------------------------------------
+const customers = crudRouter({
+  table: 'customers',
+  parse(b, res) {
+    if (!isStr(b.name)) return bad(res, 'Name is required');
+    return {
+      name: b.name.trim(),
+      contact_name: b.contact_name?.trim(),
+      email: b.email?.trim(),
+      phone: b.phone?.trim(),
+      address: b.address?.trim(),
+      country: b.country?.trim(),
+      notes: b.notes?.trim(),
+    };
+  },
+  inUse(id) {
+    const o = count('SELECT COUNT(*) AS c FROM orders WHERE customer_id = ?', id);
+    if (o) return `Cannot delete: customer has ${o} order(s)`;
+    const i = count('SELECT COUNT(*) AS c FROM invoices WHERE customer_id = ?', id);
+    if (i) return `Cannot delete: customer has ${i} invoice(s)`;
+    const s = count('SELECT COUNT(*) AS c FROM shipments WHERE customer_id = ?', id);
+    if (s) return `Cannot delete: customer has ${s} shipment(s)`;
+    return null;
+  },
+});
+
+// ---- equipment (+ maintenance logs) -----------------------------------------
+const EQUIPMENT_STATUSES = ['operational', 'maintenance', 'out_of_service'];
+const equipment = crudRouter({
+  table: 'equipment',
+  listSql: `SELECT e.*, s.name AS site_name,
+              (SELECT COUNT(*) FROM maintenance_logs ml WHERE ml.equipment_id = e.id) AS maintenance_count,
+              (SELECT IFNULL(SUM(cost), 0) FROM maintenance_logs ml WHERE ml.equipment_id = e.id) AS maintenance_cost
+            FROM equipment e LEFT JOIN mine_sites s ON s.id = e.site_id ORDER BY e.name`,
+  parse(b, res) {
+    if (!isStr(b.name)) return bad(res, 'Name is required');
+    if (!isStr(b.type)) return bad(res, 'Type is required');
+    if (!EQUIPMENT_STATUSES.includes(b.status)) return bad(res, 'Status must be operational, maintenance or out_of_service');
+    if (b.site_id != null && b.site_id !== '' && !get('SELECT id FROM mine_sites WHERE id = ?', b.site_id)) {
+      return bad(res, 'Unknown site');
+    }
+    return {
+      name: b.name.trim(),
+      type: b.type.trim(),
+      plate_or_serial: b.plate_or_serial?.trim(),
+      site_id: isId(b.site_id) ? b.site_id : null,
+      status: b.status,
+      notes: b.notes?.trim(),
+    };
+  },
+  inUse(id) {
+    const s = count('SELECT COUNT(*) AS c FROM shipments WHERE equipment_id = ?', id);
+    if (s) return `Cannot delete: equipment is assigned to ${s} shipment(s)`;
+    return null;
+  },
+});
+
+equipment.get('/:id/maintenance', (req, res) => {
+  const id = Number(req.params.id);
+  if (!get('SELECT id FROM equipment WHERE id = ?', id)) return res.status(404).json({ error: 'Equipment not found' });
+  res.json(all('SELECT * FROM maintenance_logs WHERE equipment_id = ? ORDER BY date DESC, id DESC', id));
+});
+
+equipment.post('/:id/maintenance', (req, res) => {
+  const id = Number(req.params.id);
+  if (!get('SELECT id FROM equipment WHERE id = ?', id)) return res.status(404).json({ error: 'Equipment not found' });
+  const b = req.body || {};
+  if (!isDate(b.date)) return bad(res, 'Date is required (YYYY-MM-DD)');
+  if (!isStr(b.description)) return bad(res, 'Description is required');
+  if (b.cost != null && b.cost !== '' && !isNonNeg(b.cost)) return bad(res, 'Cost must be a number ≥ 0');
+  const r = run(
+    'INSERT INTO maintenance_logs (equipment_id, date, description, cost, performed_by) VALUES (?, ?, ?, ?, ?)',
+    id, b.date, b.description.trim(), isNum(b.cost) ? b.cost : 0, N(b.performed_by?.trim())
+  );
+  res.status(201).json(get('SELECT * FROM maintenance_logs WHERE id = ?', Number(r.lastInsertRowid)));
+});
+
+equipment.delete('/:id/maintenance/:logId', requireRole('manager'), (req, res) => {
+  const logId = Number(req.params.logId);
+  const log = get('SELECT * FROM maintenance_logs WHERE id = ? AND equipment_id = ?', logId, Number(req.params.id));
+  if (!log) return res.status(404).json({ error: 'Log not found' });
+  run('DELETE FROM maintenance_logs WHERE id = ?', logId);
+  res.json({ ok: true });
+});
+
+module.exports = { minerals, warehouses, sites, customers, equipment };

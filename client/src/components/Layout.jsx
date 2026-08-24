@@ -1,0 +1,154 @@
+import { useState } from 'react';
+import { NavLink, Outlet } from 'react-router-dom';
+import { useAuth } from '../auth.jsx';
+import { api } from '../api.js';
+import { Icon, Modal, Field } from './ui.jsx';
+
+const NAV = [
+  { section: null, items: [{ to: '/', label: 'Dashboard', icon: 'dashboard', end: true }] },
+  {
+    section: 'Inventory',
+    items: [
+      { to: '/stock', label: 'Stock & Movements', icon: 'layers' },
+      { to: '/minerals', label: 'Minerals', icon: 'box' },
+      { to: '/warehouses', label: 'Warehouses', icon: 'warehouse' },
+    ],
+  },
+  {
+    section: 'Sales',
+    items: [
+      { to: '/customers', label: 'Customers', icon: 'users' },
+      { to: '/orders', label: 'Sales Orders', icon: 'cart' },
+      { to: '/invoices', label: 'Invoices', icon: 'invoice' },
+    ],
+  },
+  {
+    section: 'Finance',
+    items: [{ to: '/expenses', label: 'Expenses & Budgets', icon: 'dollar' }],
+  },
+  {
+    section: 'Operations',
+    items: [
+      { to: '/sites', label: 'Sites', icon: 'mountain' },
+      { to: '/production', label: 'Production', icon: 'activity' },
+      { to: '/shipments', label: 'Shipments', icon: 'truck' },
+      { to: '/equipment', label: 'Equipment', icon: 'wrench' },
+    ],
+  },
+];
+
+function BrandMark() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 32 32" aria-hidden="true">
+      <path d="M8 24 L16 6 L24 24 Z" fill="#b45326" />
+      <path d="M12.5 24 L16 16.5 L19.5 24 Z" fill="#f4f5f7" />
+    </svg>
+  );
+}
+
+function ChangePasswordModal({ onClose }) {
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [error, setError] = useState(null);
+  const [done, setDone] = useState(false);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      await api('/auth/change-password', { method: 'POST', body: { current_password: current, new_password: next } });
+      setDone(true);
+      setTimeout(onClose, 900);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  return (
+    <Modal title="Change password" onClose={onClose}>
+      <form onSubmit={submit}>
+        <Field label="Current password">
+          <input className="input" type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoFocus />
+        </Field>
+        <Field label="New password" hint="At least 8 characters">
+          <input className="input" type="password" value={next} onChange={(e) => setNext(e.target.value)} />
+        </Field>
+        {error && <div className="form-error">{error}</div>}
+        {done && <div className="form-error" style={{ color: 'var(--ok-ink)' }}>Password updated.</div>}
+        <div className="modal-foot" style={{ padding: '4px 0 14px', borderTop: 'none' }}>
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn primary" disabled={done}>Update password</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+export default function Layout() {
+  const { user, logout, can } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [changingPw, setChangingPw] = useState(false);
+
+  const initials = (user?.full_name || '?')
+    .split(/\s+/)
+    .map((p) => p[0])
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
+
+  return (
+    <div className="shell">
+      <aside className={`sidebar ${open ? 'open' : ''}`}>
+        <div className="brand">
+          <div className="brand-mark"><BrandMark /></div>
+          <div>
+            <div className="brand-name">ARAGOCOR</div>
+            <div className="brand-sub">MINERALS</div>
+          </div>
+        </div>
+        <nav className="nav" onClick={() => setOpen(false)}>
+          {NAV.map((group, gi) => (
+            <div key={gi}>
+              {group.section && <div className="nav-section">{group.section}</div>}
+              {group.items.map((item) => (
+                <NavLink key={item.to} to={item.to} end={item.end}>
+                  <Icon name={item.icon} />
+                  {item.label}
+                </NavLink>
+              ))}
+            </div>
+          ))}
+          {can('admin') && (
+            <div>
+              <div className="nav-section">Administration</div>
+              <NavLink to="/users">
+                <Icon name="shield" />
+                Users & Access
+              </NavLink>
+            </div>
+          )}
+        </nav>
+        <div className="sidebar-user">
+          <div className="avatar">{initials}</div>
+          <div className="who">
+            <div className="name">{user?.full_name}</div>
+            <div className="role">{user?.role}</div>
+          </div>
+          <button className="icon-btn" title="Change password" onClick={() => setChangingPw(true)}>
+            <Icon name="key" size={15} />
+          </button>
+          <button className="icon-btn" title="Sign out" onClick={logout}>
+            <Icon name="logout" size={15} />
+          </button>
+        </div>
+      </aside>
+      <main className="main">
+        <Outlet />
+      </main>
+      <button className="menu-toggle" onClick={() => setOpen((o) => !o)} aria-label="Toggle menu">
+        <Icon name="menu" size={20} />
+      </button>
+      {changingPw && <ChangePasswordModal onClose={() => setChangingPw(false)} />}
+    </div>
+  );
+}

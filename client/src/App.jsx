@@ -1,0 +1,50 @@
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { AuthProvider, useAuth } from './auth.jsx';
+import Layout from './components/Layout.jsx';
+import Login from './pages/Login.jsx';
+import Dashboard from './pages/Dashboard.jsx';
+import Stock from './pages/Stock.jsx';
+import Minerals from './pages/Minerals.jsx';
+import Warehouses from './pages/Warehouses.jsx';
+import Customers from './pages/Customers.jsx';
+import Orders from './pages/Orders.jsx';
+import Invoices from './pages/Invoices.jsx';
+import Expenses from './pages/Expenses.jsx';
+import Sites from './pages/Sites.jsx';
+import Production from './pages/Production.jsx';
+import Shipments from './pages/Shipments.jsx';
+import Equipment from './pages/Equipment.jsx';
+import Users from './pages/Users.jsx';
+
+function Protected() {
+  const { user, loading } = useAuth();
+  if (loading) return <div className="splash">Loading…</div>;
+  if (!user) return <Navigate to="/login" replace />;
+  return <Layout />;
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route element={<Protected />}>
+          <Route path="/" element={<Dashboard />} />
+          <Route path="/stock" element={<Stock />} />
+          <Route path="/minerals" element={<Minerals />} />
+          <Route path="/warehouses" element={<Warehouses />} />
+          <Route path="/customers" element={<Customers />} />
+          <Route path="/orders" element={<Orders />} />
+          <Route path="/invoices" element={<Invoices />} />
+          <Route path="/expenses" element={<Expenses />} />
+          <Route path="/sites" element={<Sites />} />
+          <Route path="/production" element={<Production />} />
+          <Route path="/shipments" element={<Shipments />} />
+          <Route path="/equipment" element={<Equipment />} />
+          <Route path="/users" element={<Users />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+    </AuthProvider>
+  );
+}

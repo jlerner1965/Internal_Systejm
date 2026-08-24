@@ -1,0 +1,151 @@
+import { useCallback, useEffect, useState } from 'react';
+
+// ---- tiny icon set (16px stroke icons) --------------------------------------
+const ICON_PATHS = {
+  dashboard: 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z',
+  layers: 'M12 2 2 7l10 5 10-5-10-5zM2 12l10 5 10-5M2 17l10 5 10-5',
+  box: 'M21 8v8l-9 5-9-5V8l9-5 9 5zM3.3 8.3 12 13l8.7-4.7M12 13v9',
+  warehouse: 'M3 21V9l9-6 9 6v12M7 21v-8h10v8M10 17h4',
+  users: 'M17 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2M9.5 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM21 21v-2a4 4 0 0 0-3-3.87M15.5 3.13a4 4 0 0 1 0 7.75',
+  cart: 'M6 6h15l-1.5 9h-12zM6 6 5 3H2M8.5 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM17.5 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z',
+  invoice: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zM14 2v6h6M8 13h8M8 17h5',
+  mountain: 'M8 3 4 15l-2 6h20L15 6l-3 6-2.5-5L8 3z',
+  activity: 'M22 12h-4l-3 8-6-16-3 8H2',
+  truck: 'M1 3h15v13H1zM16 8h4l3 3v5h-7V8zM5.5 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18.5 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  wrench: 'M14.7 6.3a4.5 4.5 0 0 0-6.4 5.2L3 16.8V21h4.2l5.3-5.3a4.5 4.5 0 0 0 5.2-6.4L14 13l-3-3 3.7-3.7z',
+  shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM9 12l2 2 4-4',
+  logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
+  key: 'M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15 8m0 0 3 3 4-4-3-3-4 4z',
+  x: 'M18 6 6 18M6 6l12 12',
+  search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.35-4.35',
+  menu: 'M3 6h18M3 12h18M3 18h18',
+  plus: 'M12 5v14M5 12h14',
+  dollar: 'M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6',
+};
+
+export function Icon({ name, size = 16 }) {
+  return (
+    <svg
+      className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+    >
+      <path d={ICON_PATHS[name] || ''} />
+    </svg>
+  );
+}
+
+// ---- data loading hook ------------------------------------------------------
+export function useLoad(loader, deps = []) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [tick, setTick] = useState(0);
+  const reload = useCallback(() => setTick((t) => t + 1), []);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    loader()
+      .then((d) => alive && (setData(d), setError(null)))
+      .catch((e) => alive && setError(e.message))
+      .finally(() => alive && setLoading(false));
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tick, ...deps]);
+
+  return { data, error, loading, reload };
+}
+
+// ---- badges -----------------------------------------------------------------
+const STATUS_KIND = {
+  draft: 'muted', confirmed: 'info', fulfilled: 'ok', cancelled: 'muted',
+  unpaid: 'warn', partial: 'info', paid: 'ok', void: 'muted',
+  scheduled: 'info', in_transit: 'warn', delivered: 'ok',
+  active: 'ok', paused: 'warn', closed: 'muted',
+  operational: 'ok', maintenance: 'warn', out_of_service: 'danger',
+};
+
+export function Badge({ kind = 'muted', children }) {
+  return <span className={`badge ${kind}`}>{children}</span>;
+}
+
+export function StatusBadge({ status }) {
+  return <Badge kind={STATUS_KIND[status] || 'muted'}>{String(status).replace(/_/g, ' ')}</Badge>;
+}
+
+// ---- modal ------------------------------------------------------------------
+export function Modal({ title, onClose, children, footer, size }) {
+  useEffect(() => {
+    const onKey = (e) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`modal ${size || ''}`} role="dialog" aria-modal="true" aria-label={title}>
+        <div className="modal-head">
+          <h2>{title}</h2>
+          <button className="icon-btn" onClick={onClose} aria-label="Close">
+            <Icon name="x" />
+          </button>
+        </div>
+        <div className="modal-body">{children}</div>
+        {footer && <div className="modal-foot">{footer}</div>}
+      </div>
+    </div>
+  );
+}
+
+// ---- form bits --------------------------------------------------------------
+export function Field({ label, hint, children }) {
+  return (
+    <div className="field">
+      {label && <label>{label}</label>}
+      {children}
+      {hint && <span className="hint">{hint}</span>}
+    </div>
+  );
+}
+
+export function SelectInput({ value, onChange, options, placeholder, ...rest }) {
+  return (
+    <select className="input" value={value ?? ''} onChange={(e) => onChange(e.target.value)} {...rest}>
+      {placeholder !== undefined && <option value="">{placeholder}</option>}
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+export function SearchBox({ value, onChange, placeholder = 'Search…' }) {
+  return (
+    <div className="searchbox">
+      <Icon name="search" size={14} />
+      <input className="input" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
+    </div>
+  );
+}
+
+export function PageHeader({ title, sub, actions }) {
+  return (
+    <div className="page-header">
+      <div>
+        <h1>{title}</h1>
+        {sub && <div className="sub">{sub}</div>}
+      </div>
+      {actions && <div className="page-actions">{actions}</div>}
+    </div>
+  );
+}
+
+export function EmptyState({ children }) {
+  return <div className="empty">{children}</div>;
+}
+
+// Parses number inputs: returns undefined for empty so validation catches it.
+export const num = (v) => (v === '' || v === null || v === undefined ? undefined : Number(v));

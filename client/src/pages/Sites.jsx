@@ -1,0 +1,105 @@
+import { useState } from 'react';
+import { api } from '../api.js';
+import { useAuth } from '../auth.jsx';
+import { useLoad, PageHeader, Modal, Field, SelectInput, StatusBadge, EmptyState } from '../components/ui.jsx';
+
+function SiteForm({ initial, onClose, onSaved }) {
+  const isNew = !initial.id;
+  const [form, setForm] = useState({
+    name: initial.name || '', location: initial.location || '', status: initial.status || 'active',
+    manager_name: initial.manager_name || '', notes: initial.notes || '',
+  });
+  const [error, setError] = useState(null);
+  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      await api(isNew ? '/sites' : `/sites/${initial.id}`, { method: isNew ? 'POST' : 'PUT', body: form });
+      onSaved();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  return (
+    <Modal title={isNew ? 'Add site' : `Edit ${initial.name}`} onClose={onClose}>
+      <form onSubmit={submit}>
+        <div className="form-grid">
+          <Field label="Name"><input className="input" value={form.name} onChange={(e) => set('name', e.target.value)} autoFocus /></Field>
+          <Field label="Status">
+            <SelectInput value={form.status} onChange={(v) => set('status', v)} options={[
+              { value: 'active', label: 'Active' },
+              { value: 'paused', label: 'Paused / planned' },
+              { value: 'closed', label: 'Closed' },
+            ]} />
+          </Field>
+          <Field label="Location"><input className="input" value={form.location} onChange={(e) => set('location', e.target.value)} /></Field>
+          <Field label="Site lead"><input className="input" value={form.manager_name} onChange={(e) => set('manager_name', e.target.value)} /></Field>
+          <Field label="Notes"><textarea className="input full" value={form.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
+        </div>
+        {error && <div className="form-error">{error}</div>}
+        <div className="modal-foot" style={{ padding: '4px 0 14px', borderTop: 'none' }}>
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn primary">{isNew ? 'Add' : 'Save changes'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+export default function Sites() {
+  const { can } = useAuth();
+  const { data, error, reload } = useLoad(() => api('/sites'));
+  const [editing, setEditing] = useState(null);
+  const [banner, setBanner] = useState(null);
+
+  const remove = async (s) => {
+    if (!window.confirm(`Delete ${s.name}?`)) return;
+    setBanner(null);
+    try {
+      await api(`/sites/${s.id}`, { method: 'DELETE' });
+      reload();
+    } catch (err) {
+      setBanner(err.message);
+    }
+  };
+
+  return (
+    <>
+      <PageHeader
+        title="Sites"
+        sub="Processing facilities and material sources — the transferable site model"
+        actions={can('manager') && <button className="btn primary" onClick={() => setEditing({})}>Add site</button>}
+      />
+      {(error || banner) && <div className="banner error">{error || banner}</div>}
+      <div className="card table-wrap">
+        <table className="table">
+          <thead>
+            <tr><th>Name</th><th>Location</th><th>Status</th><th>Site lead</th><th>Notes</th>{can('manager') && <th />}</tr>
+          </thead>
+          <tbody>
+            {(data || []).map((s) => (
+              <tr key={s.id}>
+                <td className="strong">{s.name}</td>
+                <td className="dim">{s.location || '—'}</td>
+                <td><StatusBadge status={s.status} /></td>
+                <td>{s.manager_name || '—'}</td>
+                <td className="dim" style={{ maxWidth: 300 }}>{s.notes || '—'}</td>
+                {can('manager') && (
+                  <td className="row-actions">
+                    <button className="btn small ghost" onClick={() => setEditing(s)}>Edit</button>
+                    <button className="btn small ghost" onClick={() => remove(s)}>Delete</button>
+                  </td>
+                )}
+              </tr>
+            ))}
+            {data && data.length === 0 && <tr><td colSpan={6}><EmptyState>No sites yet.</EmptyState></td></tr>}
+          </tbody>
+        </table>
+      </div>
+      {editing && <SiteForm initial={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />}
+    </>
+  );
+}

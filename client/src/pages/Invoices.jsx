@@ -1,0 +1,259 @@
+import { useState } from 'react';
+import { api } from '../api.js';
+import { useAuth } from '../auth.jsx';
+import { useLoad, PageHeader, Modal, Field, SelectInput, StatusBadge, Badge, EmptyState, num } from '../components/ui.jsx';
+import { fmtMoney, fmtNum, fmtDate, todayISO } from '../format.js';
+
+function InvoiceForm({ customers, onClose, onSaved }) {
+  const [form, setForm] = useState({ customer_id: '', issue_date: todayISO(), due_date: '', notes: '' });
+  const [items, setItems] = useState([{ description: '', quantity: '', unit_price: '' }]);
+  const [error, setError] = useState(null);
+  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const setItem = (i, k, v) => setItems((l) => l.map((it, idx) => (idx === i ? { ...it, [k]: v } : it)));
+  const total = items.reduce((a, it) => a + (Number(it.quantity) || 0) * (Number(it.unit_price) || 0), 0);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      await api('/invoices', {
+        method: 'POST',
+        body: {
+          customer_id: num(form.customer_id), issue_date: form.issue_date, due_date: form.due_date || null, notes: form.notes,
+          items: items.map((it) => ({ description: it.description, quantity: num(it.quantity), unit_price: num(it.unit_price) })),
+        },
+      });
+      onSaved();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  return (
+    <Modal title="New invoice (standalone)" onClose={onClose} size="lg">
+      <form onSubmit={submit}>
+        <div className="form-grid">
+          <Field label="Customer">
+            <SelectInput value={form.customer_id} onChange={(v) => set('customer_id', v)} placeholder="Select customer…"
+              options={customers.map((c) => ({ value: c.id, label: c.name }))} />
+          </Field>
+          <Field label="Issue date"><input className="input" type="date" value={form.issue_date} onChange={(e) => set('issue_date', e.target.value)} /></Field>
+          <Field label="Due date"><input className="input" type="date" value={form.due_date} onChange={(e) => set('due_date', e.target.value)} /></Field>
+          <Field label="Notes"><input className="input" value={form.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
+        </div>
+        <div className="section-label">Line items</div>
+        <table className="line-items-table">
+          <thead><tr><th style={{ width: '46%' }}>Description</th><th>Quantity</th><th>Unit price</th><th className="num">Total</th><th /></tr></thead>
+          <tbody>
+            {items.map((it, i) => (
+              <tr key={i}>
+                <td><input className="input" value={it.description} onChange={(e) => setItem(i, 'description', e.target.value)} /></td>
+                <td><input className="input" type="number" step="any" min="0" value={it.quantity} onChange={(e) => setItem(i, 'quantity', e.target.value)} /></td>
+                <td><input className="input" type="number" step="any" min="0" value={it.unit_price} onChange={(e) => setItem(i, 'unit_price', e.target.value)} /></td>
+                <td className="num" style={{ paddingLeft: 10 }}>{fmtMoney((Number(it.quantity) || 0) * (Number(it.unit_price) || 0))}</td>
+                <td>
+                  {items.length > 1 && (
+                    <button type="button" className="btn small ghost" onClick={() => setItems((l) => l.filter((_, idx) => idx !== i))}>✕</button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <button type="button" className="btn small" onClick={() => setItems((l) => [...l, { description: '', quantity: '', unit_price: '' }])}>+ Add line</button>
+        <div className="total-row"><span>Total</span><span>{fmtMoney(total)}</span></div>
+        {error && <div className="form-error">{error}</div>}
+        <div className="modal-foot" style={{ padding: '10px 0 14px', borderTop: 'none' }}>
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn primary">Create invoice</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function InvoiceDetail({ invoiceId, onClose, onChanged }) {
+  const { can } = useAuth();
+  const { data: inv, error, reload } = useLoad(() => api(`/invoices/${invoiceId}`), [invoiceId]);
+  const [pay, setPay] = useState({ date: todayISO(), amount: '', method: 'bank_transfer', reference: '' });
+  const [actionError, setActionError] = useState(null);
+  const setP = (k, v) => setPay((f) => ({ ...f, [k]: v }));
+
+  if (error) return <Modal title="Invoice" onClose={onClose}><div className="banner error">{error}</div></Modal>;
+  if (!inv) return null;
+
+  const balance = inv.total - inv.paid;
+
+  const addPayment = async (e) => {
+    e.preventDefault();
+    setActionError(null);
+    try {
+      await api(`/invoices/${inv.id}/payments`, {
+        method: 'POST',
+        body: { date: pay.date, amount: num(pay.amount), method: pay.method, reference: pay.reference },
+      });
+      setPay({ date: todayISO(), amount: '', method: 'bank_transfer', reference: '' });
+      reload();
+      onChanged();
+    } catch (err) {
+      setActionError(err.message);
+    }
+  };
+
+  const act = async (fn) => {
+    setActionError(null);
+    try {
+      await fn();
+      reload();
+      onChanged();
+    } catch (err) {
+      setActionError(err.message);
+    }
+  };
+
+  return (
+    <Modal title={inv.invoice_number} onClose={onClose} size="lg">
+      <dl className="kv">
+        <dt>Status</dt>
+        <dd><StatusBadge status={inv.status} /> {inv.overdue && <Badge kind="danger">OVERDUE</Badge>}</dd>
+        <dt>Customer</dt><dd>{inv.customer}</dd>
+        {inv.order_number && (<><dt>Order</dt><dd>{inv.order_number}</dd></>)}
+        <dt>Issued</dt><dd>{fmtDate(inv.issue_date)}</dd>
+        <dt>Due</dt><dd>{fmtDate(inv.due_date)}</dd>
+        <dt>Balance</dt><dd>{fmtMoney(balance)} of {fmtMoney(inv.total)}</dd>
+      </dl>
+      <div className="table-wrap">
+        <table className="table">
+          <thead><tr><th>Description</th><th className="num">Qty</th><th className="num">Unit price</th><th className="num">Total</th></tr></thead>
+          <tbody>
+            {inv.items.map((it) => (
+              <tr key={it.id}>
+                <td>{it.description}</td>
+                <td className="num">{fmtNum(it.quantity)}</td>
+                <td className="num">{fmtMoney(it.unit_price)}</td>
+                <td className="num">{fmtMoney(it.quantity * it.unit_price)}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot><tr><td colSpan={3}>Total</td><td className="num">{fmtMoney(inv.total)}</td></tr></tfoot>
+        </table>
+      </div>
+
+      <div className="section-label">Payments</div>
+      {inv.payments.length === 0 ? (
+        <div className="dim" style={{ fontSize: 12.5, marginBottom: 10 }}>No payments recorded.</div>
+      ) : (
+        <div className="table-wrap" style={{ marginBottom: 10 }}>
+          <table className="table">
+            <thead><tr><th>Date</th><th className="num">Amount</th><th>Method</th><th>Reference</th>{can('manager') && <th />}</tr></thead>
+            <tbody>
+              {inv.payments.map((p) => (
+                <tr key={p.id}>
+                  <td className="dim">{fmtDate(p.date)}</td>
+                  <td className="num strong">{fmtMoney(p.amount)}</td>
+                  <td className="dim">{(p.method || '—').replace('_', ' ')}</td>
+                  <td className="dim">{p.reference || '—'}</td>
+                  {can('manager') && (
+                    <td className="row-actions">
+                      <button className="btn small ghost" onClick={() => act(() => api(`/invoices/${inv.id}/payments/${p.id}`, { method: 'DELETE' }))}>Delete</button>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {can('manager') && inv.status !== 'void' && inv.status !== 'paid' && (
+        <form onSubmit={addPayment}>
+          <div className="section-label">Record payment</div>
+          <div className="form-grid">
+            <Field label="Date"><input className="input" type="date" value={pay.date} onChange={(e) => setP('date', e.target.value)} /></Field>
+            <Field label="Amount" hint={`Outstanding: ${fmtMoney(balance)}`}>
+              <input className="input" type="number" step="any" min="0" value={pay.amount} onChange={(e) => setP('amount', e.target.value)} />
+            </Field>
+            <Field label="Method">
+              <SelectInput value={pay.method} onChange={(v) => setP('method', v)} options={[
+                { value: 'bank_transfer', label: 'Bank transfer' }, { value: 'check', label: 'Check' },
+                { value: 'cash', label: 'Cash' }, { value: 'other', label: 'Other' },
+              ]} />
+            </Field>
+            <Field label="Reference"><input className="input" value={pay.reference} onChange={(e) => setP('reference', e.target.value)} /></Field>
+          </div>
+          {actionError && <div className="form-error">{actionError}</div>}
+          <div className="modal-foot" style={{ padding: '0 0 14px', borderTop: 'none', justifyContent: 'space-between' }}>
+            <span>
+              {inv.payments.length === 0 && (
+                <>
+                  <button type="button" className="btn ghost" onClick={() => act(() => api(`/invoices/${inv.id}/void`, { method: 'POST' }))}>Void</button>{' '}
+                  <button type="button" className="btn ghost" onClick={async () => {
+                    if (window.confirm('Delete this invoice?')) {
+                      try {
+                        await api(`/invoices/${inv.id}`, { method: 'DELETE' });
+                        onChanged(); onClose();
+                      } catch (err) { setActionError(err.message); }
+                    }
+                  }}>Delete</button>
+                </>
+              )}
+            </span>
+            <button type="submit" className="btn primary">Record payment</button>
+          </div>
+        </form>
+      )}
+      {actionError && !can('manager') && <div className="form-error">{actionError}</div>}
+    </Modal>
+  );
+}
+
+export default function Invoices() {
+  const { can } = useAuth();
+  const { data, error, reload } = useLoad(() => api('/invoices'));
+  const { data: customers } = useLoad(() => api('/customers'));
+  const [openId, setOpenId] = useState(null);
+  const [creating, setCreating] = useState(false);
+
+  return (
+    <>
+      <PageHeader
+        title="Invoices"
+        sub="Billing and payment tracking; create invoices from orders or standalone"
+        actions={can('manager') && <button className="btn primary" onClick={() => setCreating(true)} disabled={!customers}>New invoice</button>}
+      />
+      {error && <div className="banner error">{error}</div>}
+      <div className="card table-wrap">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Invoice #</th><th>Order</th><th>Customer</th><th>Issued</th><th>Due</th>
+              <th className="num">Total</th><th className="num">Paid</th><th className="num">Balance</th><th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(data || []).map((i) => (
+              <tr key={i.id} className="clickable" onClick={() => setOpenId(i.id)}>
+                <td className="strong">{i.invoice_number}</td>
+                <td className="dim">{i.order_number || '—'}</td>
+                <td>{i.customer}</td>
+                <td className="dim">{fmtDate(i.issue_date)}</td>
+                <td className={i.overdue ? 'strong' : 'dim'} style={i.overdue ? { color: 'var(--danger-ink)' } : {}}>
+                  {fmtDate(i.due_date)}
+                </td>
+                <td className="num">{fmtMoney(i.total)}</td>
+                <td className="num">{fmtMoney(i.paid)}</td>
+                <td className="num strong">{fmtMoney(i.total - i.paid)}</td>
+                <td><StatusBadge status={i.status} /> {i.overdue && <Badge kind="danger">overdue</Badge>}</td>
+              </tr>
+            ))}
+            {data && data.length === 0 && <tr><td colSpan={9}><EmptyState>No invoices yet.</EmptyState></td></tr>}
+          </tbody>
+        </table>
+      </div>
+      {openId && <InvoiceDetail invoiceId={openId} onClose={() => setOpenId(null)} onChanged={reload} />}
+      {creating && customers && (
+        <InvoiceForm customers={customers} onClose={() => setCreating(false)} onSaved={() => { setCreating(false); reload(); }} />
+      )}
+    </>
+  );
+}
