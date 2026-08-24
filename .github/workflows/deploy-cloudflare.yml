@@ -1,0 +1,129 @@
+name: Deploy to Cloudflare
+
+on:
+  workflow_dispatch:
+    inputs:
+      cf_token:
+        description: Cloudflare API token (used for this run only, not stored)
+        required: true
+        type: string
+      seed:
+        description: Load demo data if the database is empty
+        required: false
+        default: demo
+        type: choice
+        options: [demo, skip]
+
+run-name: Deploy to Cloudflare (${{ inputs.seed }})
+concurrency: deploy-cloudflare
+permissions: {}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ inputs.cf_token }}
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: |
+          npm install --no-audit --no-fund --prefix ../client
+          npm install --no-audit --no-fund --prefix .
+
+      - name: Resolve account
+        id: account
+        run: |
+          set -euo pipefail
+          ACCOUNT_ID=$(npx wrangler whoami 2>/dev/null | grep -oE '[0-9a-f]{32}' | head -1)
+          if [ -z "$ACCOUNT_ID" ]; then echo "Could not resolve account from token"; exit 1; fi
+          echo "id=$ACCOUNT_ID" >> "$GITHUB_OUTPUT"
+          echo "Account resolved: ${ACCOUNT_ID:0:6}…"
+
+      - name: Database (create if missing, apply schema)
+        run: |
+          set -euo pipefail
+          npx wrangler d1 create aragocor 2>/dev/null || echo "database already exists"
+          DB_ID=$(npx wrangler d1 list --json | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const x=JSON.parse(d).find(r=>r.name==='aragocor');console.log(x?x.uuid:'')})")
+          if [ -z "$DB_ID" ]; then echo "No database id — does the token include Account / D1 / Edit?"; exit 1; fi
+          sed -i "s/PLACEHOLDER_D1_ID/$DB_ID/" wrangler.toml
+          node --disable-warning=ExperimentalWarning scripts/make-seed-sql.js
+          npx wrangler d1 execute aragocor --remote -y --file schema.sql
+
+      - name: Seed demo data (first deploy only)
+        id: seed
+        run: |
+          set -euo pipefail
+          USERS=$(npx wrangler d1 execute aragocor --remote -y --command "SELECT COUNT(*) AS c FROM users" --json | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>console.log(JSON.parse(d)[0].results[0].c))")
+          echo "existing user rows: $USERS"
+          if [ "$USERS" = "0" ] && [ "${{ inputs.seed }}" = "demo" ]; then
+            npx wrangler d1 execute aragocor --remote -y --file seed-demo.sql
+            CREDS=$(node scripts/randomize-passwords.js)
+            npx wrangler d1 execute aragocor --remote -y --file passwords.sql
+            {
+              echo "### Login credentials (save these)"
+              echo '```'
+              echo "$CREDS"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "CREDENTIALS_BEGIN"
+            echo "$CREDS"
+            echo "CREDENTIALS_END"
+          else
+            echo "seeding skipped"
+          fi
+
+      - name: Build client
+        run: npm run build --prefix ../client
+
+      - name: Ensure workers.dev subdomain
+        id: subdomain
+        run: |
+          set -euo pipefail
+          API="https://api.cloudflare.com/client/v4/accounts/${{ steps.account.outputs.id }}/workers/subdomain"
+          SUB=$(curl -fs -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{console.log(JSON.parse(d).result.subdomain||'')}catch{console.log('')}})")
+          if [ -z "$SUB" ]; then
+            for cand in aragocor aragocor-minerals aragocor-internal aragocor-sys-$RANDOM; do
+              if curl -fs -X PUT -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' \
+                   -d "{\"subdomain\":\"$cand\"}" "$API" >/dev/null 2>&1; then
+                SUB=$cand
+                break
+              fi
+            done
+          fi
+          if [ -z "$SUB" ]; then echo "Could not register a workers.dev subdomain"; exit 1; fi
+          echo "sub=$SUB" >> "$GITHUB_OUTPUT"
+          echo "workers.dev subdomain: $SUB"
+
+      - name: Deploy Worker
+        run: npx wrangler deploy
+
+      - name: Session secret (first deploy only)
+        run: |
+          set -euo pipefail
+          if ! npx wrangler secret list | grep -q JWT_SECRET; then
+            openssl rand -hex 32 | npx wrangler secret put JWT_SECRET
+          else
+            echo "JWT_SECRET already set"
+          fi
+
+      - name: Verify live
+        run: |
+          set -euo pipefail
+          URL="https://aragocor.${{ steps.subdomain.outputs.sub }}.workers.dev"
+          for i in 1 2 3 4 5; do
+            if curl -fsS "$URL/api/health"; then echo; break; fi
+            sleep 5
+            [ "$i" = 5 ] && { echo "health check failed"; exit 1; }
+          done
+          echo "LIVE_URL=$URL"
+          echo "### Deployed" >> "$GITHUB_STEP_SUMMARY"
+          echo "$URL" >> "$GITHUB_STEP_SUMMARY"

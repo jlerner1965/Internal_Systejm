@@ -8,4 +8,5 @@ server/data/
 .dev.vars
 worker/schema.sql
 worker/seed-*.sql
+worker/passwords.sql
 worker/.seed-scratch-*
