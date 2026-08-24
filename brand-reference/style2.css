@@ -1,0 +1,1030 @@
+/* AragoCor Minerals — shared site chrome (header + footer)
+ *
+ * Loaded by every site page. The tokens here are deliberately namespaced
+ * `--ac-*` rather than reusing `--ink` / `--sand` / `--font-sans`: the older
+ * hand-written pages load `styles.css`, which defines `--sand`, `--font-sans`
+ * and `--font-mono` as *different* things (HSL triplets consumed via
+ * `hsl(var(--sand))`, and the Inter/IBM Plex families). Sharing those names
+ * would break one group or the other depending on stylesheet order. These
+ * names collide with nothing, so the identical chrome markup renders the same
+ * on every page regardless of which page stylesheet is present.
+ */
+
+:root {
+  --ac-ink: #0E3540;
+  --ac-bone: #F7F4ED;
+  --ac-sand: #D7C59C;
+  --ac-bar: #0d141c;
+  --ac-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ac-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --ac-font-mono: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-display: "Source Serif 4", Georgia, serif;
+  --font-serif: "Source Serif 4", Georgia, serif;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+/* ---------- Long-word safety net ----------
+ *
+ * The pre-rendered pages carry their display type as inline `font-size`, and a
+ * heading long enough to beat its column will otherwise push the whole document
+ * sideways rather than wrap: `/about`'s h1 overflowed the viewport by 27px at
+ * 320px because "Application-focused." is wider than a 280px column at 64px and
+ * `overflow-wrap: normal` refuses to break it. The sizes are responsive now, so
+ * this is belt and braces — but it costs nothing and it means no future copy
+ * change can reintroduce a horizontally scrolling page.
+ */
+h1, h2, h3, h4, h5, h6 {
+  overflow-wrap: break-word;
+}
+
+/* ---------- Header ---------- */
+
+.ac-nav {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: rgba(247, 244, 237, 0.97);
+  border-bottom: 1px solid rgba(14, 53, 64, 0.14);
+  box-shadow: 0 8px 30px rgba(8, 20, 28, 0.08);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  font-family: var(--ac-font-sans);
+}
+.ac-nav__inner {
+  max-width: 1440px;
+  margin: 0 auto;
+  height: 74px;
+  padding: 0 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+.ac-nav__left { display: flex; align-items: center; gap: 36px; min-width: 0; }
+.ac-nav__logo { display: flex; align-items: center; border-bottom: none; flex-shrink: 0; }
+/* width: auto keeps the wordmark at its intrinsic 398:94 ratio even if the
+   width attribute and this height ever disagree again — the attribute once
+   said 150 and squeezed the mark 16% narrower on every page. */
+.ac-nav__logo img { height: 42px; width: auto; display: block; }
+
+.ac-nav__links {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ac-nav__item { position: relative; }
+.ac-nav__link {
+  color: rgba(14, 53, 64, 0.82);
+  font-size: 14.5px;
+  font-weight: 500;
+  min-height: 44px;
+  padding: 8px 0;
+  border-bottom: none;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  transition: color 220ms var(--ac-ease);
+}
+.ac-nav__link:hover,
+.ac-nav__link:focus-visible { color: var(--ac-ink); }
+.ac-nav__item[aria-current="page"] .ac-nav__link { color: var(--ac-ink); }
+.ac-nav__item[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: 100%;
+  height: 2px;
+  background: var(--ac-ink);
+}
+
+.ac-nav__cta {
+  background: transparent;
+  color: var(--ac-ink);
+  min-height: 44px;
+  padding: 8px 0 8px 24px;
+  border-radius: 0;
+  font-size: 14px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  border-left: 1px solid rgba(14, 53, 64, 0.18);
+  border-bottom: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+  text-decoration: none;
+  transition: background 220ms var(--ac-ease);
+}
+/* This used to restate the resting values — transparent background, ink text —
+   so the header's primary call to action had no hover response at all. A tint
+   in the same key as .btn-outline elsewhere on the site gives it one without
+   changing the flat, borderless treatment. */
+.ac-nav__cta:hover,
+.ac-nav__cta:focus-visible {
+  background: rgba(14, 53, 64, 0.06);
+  color: var(--ac-ink);
+}
+
+/* Mobile toggle — hidden on desktop. The previous design-system nav had no
+   mobile affordance at all and simply overflowed below ~900px. */
+.ac-nav__toggle {
+  display: none;
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid rgba(14, 53, 64, 0.24);
+  border-radius: 4px;
+  color: var(--ac-ink);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.ac-nav__toggle svg { width: 20px; height: 20px; display: block; }
+
+.ac-nav__mobile { display: none; }
+.ac-nav__mobile[hidden] { display: none !important; }
+
+@media (max-width: 1080px) {
+  .ac-nav__inner { padding: 0 20px; }
+  .ac-nav__links,
+  .ac-nav__cta { display: none; }
+  .ac-nav__toggle { display: inline-flex; }
+
+  .ac-nav__mobile {
+    display: block;
+    max-height: 0;
+    overflow: hidden;
+    background: rgba(247, 244, 237, 0.99);
+    border-top: 1px solid rgba(14, 53, 64, 0.14);
+    transition: max-height 260ms var(--ac-ease);
+  }
+  .ac-nav__mobile.is-open { max-height: 80vh; overflow-y: auto; }
+  .ac-nav__mobile ul,
+  .ac-nav__mobile li {
+    list-style: none;
+  }
+  .ac-nav__mobile ul { margin: 0; padding: 8px 20px 20px; }
+  .ac-nav__mobile a {
+    display: block;
+    padding: 14px 0;
+    color: rgba(14, 53, 64, 0.82);
+    font-size: 16px;
+    font-weight: 500;
+    text-decoration: none;
+    border-bottom: 1px solid rgba(14, 53, 64, 0.12);
+    min-height: 48px;
+  }
+  .ac-nav__mobile a:hover,
+  .ac-nav__mobile a:focus-visible { color: var(--ac-ink); }
+  .ac-nav__mobile a[aria-current="page"] {
+    color: var(--ac-ink);
+    font-weight: 700;
+    border-bottom-color: var(--ac-sand);
+  }
+  .ac-nav__mobile .ac-nav__mobile-cta {
+    margin-top: 16px;
+    background: var(--ac-ink);
+    color: var(--ac-bone);
+    border-radius: 4px;
+    text-align: center;
+    font-weight: 600;
+    border-bottom: none;
+  }
+}
+
+/* ---------- Footer ---------- */
+
+.ac-foot {
+  background: var(--ac-ink);
+  color: rgba(247, 244, 237, 0.75);
+  font-family: var(--ac-font-sans);
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+.ac-foot__inner {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 64px 40px 40px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 48px;
+}
+.ac-foot a { color: rgba(247, 244, 237, 0.78); text-decoration: none; border-bottom: none; }
+.ac-foot a:hover, .ac-foot a:focus-visible { color: var(--ac-bone); }
+.ac-foot img { display: block; }
+.ac-foot p { margin: 0; }
+.ac-foot__label {
+  font-family: var(--ac-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--ac-bone);
+  margin-bottom: 18px;
+}
+.ac-foot__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.ac-foot__list a,
+.ac-foot__bottom a { display: inline-flex; align-items: center; min-height: 44px; }
+.ac-foot__row { display: flex; gap: 10px; align-items: center; min-height: 44px; margin-bottom: 6px; }
+.ac-foot__row svg { flex-shrink: 0; margin-top: 2px; }
+.ac-foot__row a[href^="tel:"] { white-space: nowrap; }
+.ac-foot__bottom {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 24px 40px 40px;
+  border-top: 1px solid rgba(247, 244, 237, 0.14);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 28px;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: rgba(247, 244, 237, 0.72);
+}
+.ac-foot__bottom nav { display: flex; flex-wrap: wrap; gap: 20px; }
+@media (max-width: 960px) {
+  .ac-foot__inner { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 48px 20px 32px; gap: 36px; }
+  .ac-foot__bottom { padding-left: 20px; padding-right: 20px; }
+}
+@media (max-width: 560px) {
+  .ac-foot__inner { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---------- Brochure download rows ---------- */
+
+.ac-brochure-library {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 48px 40px 88px;
+  border-top: 1px solid var(--ac-sand);
+  border-bottom: 1px solid var(--ac-sand);
+  color: var(--ac-ink);
+  font-family: var(--ac-font-sans);
+}
+.ac-brochure-group {
+  padding: 32px;
+  background: var(--ac-bone);
+  border: 1px solid var(--ac-sand);
+  border-radius: 8px;
+}
+.ac-brochure-group + .ac-brochure-group { margin-top: 24px; }
+.ac-brochure-heading { margin-bottom: 20px; }
+.ac-brochure-eyebrow {
+  margin: 0;
+  color: var(--ac-ink);
+  font-family: var(--ac-font-mono);
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  line-height: 1.5;
+  text-transform: uppercase;
+  opacity: 0.72;
+}
+.ac-brochure-heading h2 {
+  margin: 10px 0 0;
+  color: var(--ac-ink);
+  font-family: var(--ac-font-sans);
+  font-size: 40px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.1;
+}
+.ac-brochure-list { display: grid; gap: 12px; }
+.ac-brochure-row {
+  min-width: 0;
+  min-height: 44px;
+  padding: 14px;
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 24px;
+  overflow: hidden;
+  background: var(--ac-bone);
+  border: 1px solid var(--ac-sand);
+  border-radius: 8px;
+  color: var(--ac-ink);
+  font-family: var(--ac-font-sans);
+  text-decoration: none;
+  transition: background 220ms var(--ac-ease), transform 220ms var(--ac-ease);
+}
+.ac-brochure-row__preview {
+  width: 120px;
+  aspect-ratio: 11 / 8.5;
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--ac-sand);
+  border-radius: 4px;
+}
+.ac-brochure-row__preview img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+.ac-brochure-row__copy {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+}
+.ac-brochure-row__category,
+.ac-brochure-row__meta {
+  color: var(--ac-ink);
+  font-family: var(--ac-font-mono);
+  line-height: 1.45;
+  opacity: 0.72;
+}
+.ac-brochure-row__category {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.ac-brochure-row__title {
+  color: var(--ac-ink);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.ac-brochure-row__meta {
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+}
+.ac-brochure-row__download {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  color: var(--ac-ink);
+  font-size: 14.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ac-brochure-row__download svg {
+  flex: 0 0 auto;
+  transition: transform 220ms var(--ac-ease);
+}
+.ac-brochure-context {
+  padding-block: 1.75rem;
+  border-bottom: 1px solid var(--ac-sand);
+}
+.ac-brochure-context__panel {
+  max-width: 1120px;
+  margin: 0 auto;
+}
+.ac-brochure-context .ac-brochure-row {
+  grid-template-columns: 128px minmax(0, 1fr) auto;
+  padding: 0;
+  overflow: visible;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.ac-brochure-context .ac-brochure-row__preview { width: 128px; }
+.ac-brochure-context__documents {
+  margin: 10px 0 0 152px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.ac-brochure-context__document {
+  min-height: 44px;
+  padding: 8px 16px;
+  display: inline-flex;
+  align-items: center;
+  background: var(--ac-bone);
+  border: 1px solid var(--ac-sand);
+  border-radius: 4px;
+  color: var(--ac-ink);
+  font-family: var(--ac-font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 220ms var(--ac-ease);
+}
+.ac-brochure-feature {
+  border-top: 1px solid var(--ac-sand);
+  border-bottom: 1px solid var(--ac-sand);
+  color: var(--ac-ink);
+  font-family: var(--ac-font-sans);
+}
+.ac-brochure-feature--sourcing {
+  width: 100%;
+  flex: 1 0 100%;
+  border: 0;
+}
+@media (hover: hover) {
+  .ac-brochure-row:hover {
+    background: var(--ac-sand);
+    transform: translateY(-2px);
+  }
+  .ac-brochure-context .ac-brochure-row:hover {
+    background: transparent;
+    transform: none;
+  }
+  .ac-brochure-context .ac-brochure-row:hover .ac-brochure-row__title {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+  .ac-brochure-row:hover .ac-brochure-row__download svg { transform: translateY(2px); }
+  .ac-brochure-context__document:hover { background: var(--ac-sand); }
+}
+@media (max-width: 780px) {
+  .ac-brochure-library { padding: 40px 24px 72px; }
+  .ac-brochure-group { padding: 24px; }
+  .ac-brochure-row {
+    grid-template-columns: 100px minmax(0, 1fr);
+    gap: 18px;
+  }
+  .ac-brochure-row__preview { width: 100px; }
+  .ac-brochure-row__download {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .ac-brochure-context .ac-brochure-row {
+    grid-template-columns: 104px minmax(0, 1fr);
+  }
+  .ac-brochure-context .ac-brochure-row__preview { width: 104px; }
+  .ac-brochure-context__documents { margin-left: 122px; }
+}
+@media (max-width: 480px) {
+  .ac-brochure-library { padding: 32px 20px 64px; }
+  .ac-brochure-group { padding: 20px; }
+  .ac-brochure-heading h2 { font-size: 32px; }
+  .ac-brochure-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 16px;
+  }
+  .ac-brochure-row__preview { display: none; }
+  .ac-brochure-row__download {
+    grid-column: 1;
+    justify-self: start;
+  }
+  .ac-brochure-context .ac-brochure-row { grid-template-columns: minmax(0, 1fr); }
+  .ac-brochure-context__documents {
+    margin-left: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ac-brochure-context__document { width: 100%; }
+}
+
+
+/* =================== Shared accessibility and responsive remediation =================== */
+.ac-skip {
+  position: fixed;
+  z-index: 10000;
+  top: 12px;
+  left: 12px;
+  transform: translateY(-160%);
+  padding: 10px 14px;
+  border-radius: 4px;
+  background: var(--ac-bone);
+  color: var(--ac-ink);
+  font-weight: 700;
+  box-shadow: 0 6px 24px rgba(0,0,0,.24);
+}
+.ac-skip:focus { transform: translateY(0); }
+.ac-visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+:where(a,button,input,select,textarea):focus-visible {
+  outline: 3px solid #2d9daf;
+  outline-offset: 3px;
+}
+img { max-width: 100%; }
+[id] { scroll-margin-top: 88px; }
+.ac-card-media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ac-layout-split,
+.ac-card-grid,
+.ac-stat-grid,
+.ac-process-grid,
+.ac-data-grid { min-width: 0; }
+.icard h3[id] { scroll-margin-top: 110px; }
+.ac-layout-split > *,
+.ac-card-grid > *,
+.ac-stat-grid > *,
+.ac-process-grid > * { min-width: 0; }
+.filter-chip,
+[data-comparison-filter] { min-height: 44px; }
+.icard { position: relative; }
+.icard__link {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border: 0;
+  border-radius: inherit;
+}
+.icard__link:focus-visible { outline-offset: -5px; }
+
+@media (max-width: 960px) {
+  .ac-layout-split { grid-template-columns: minmax(0, 1fr) !important; }
+  .ac-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .ac-stat-grid,
+  .ac-process-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .ac-data-grid { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  [style*="grid-template-columns: repeat(5, 1fr)"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  [style*="grid-template-columns: repeat(4, 1fr)"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  [style*="grid-template-columns: repeat(3, 1fr)"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  [style*="grid-template-columns: 1fr 1.05fr"],
+  [style*="grid-template-columns: 1.05fr 1fr"],
+  [style*="grid-template-columns: 1.1fr 1fr"],
+  [style*="grid-template-columns: 1.2fr 1fr"],
+  [style*="grid-template-columns: 1.25fr 1fr"],
+  [style*="grid-template-columns: 1.3fr 1fr"],
+  [style*="grid-template-columns: 1fr 1fr 1fr"],
+  [style*="grid-template-columns: 1fr 1fr"] {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  [style*="font-size: 84px"] { font-size: clamp(52px, 9vw, 72px) !important; }
+  [style*="font-size: 68px"] { font-size: clamp(48px, 8vw, 62px) !important; }
+  [style*="font-size: 56px"] { font-size: clamp(42px, 7vw, 54px) !important; }
+  [style*="padding: 96px 40px"],
+  [style*="padding: 88px 40px"],
+  [style*="padding: 80px 40px"],
+  [style*="padding: 72px 40px"] {
+    padding: 72px 28px !important;
+  }
+}
+
+@media (max-width: 600px) {
+  .ac-card-grid,
+  .ac-stat-grid,
+  .ac-process-grid { grid-template-columns: minmax(0, 1fr) !important; }
+  .ac-data-grid { grid-template-columns: minmax(0, 1fr) !important; }
+  [style*="grid-template-columns: repeat(5, 1fr)"],
+  [style*="grid-template-columns: repeat(4, 1fr)"],
+  [style*="grid-template-columns: repeat(3, 1fr)"],
+  [style*="grid-template-columns: repeat(2, 1fr)"] {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  [style*="padding: 0px 40px"],
+  [style*="padding: 40px"],
+  [style*="padding: 34px"],
+  [style*="padding: 32px"] {
+    padding-left: 20px !important;
+    padding-right: 20px !important;
+  }
+  [style*="padding: 96px 40px"],
+  [style*="padding: 88px 40px"],
+  [style*="padding: 80px 40px"],
+  [style*="padding: 72px 40px"],
+  [style*="padding: 64px 40px"] {
+    padding: 56px 20px !important;
+  }
+  [style*="font-size: 84px"],
+  [style*="font-size: 68px"] {
+    font-size: clamp(42px, 13vw, 56px) !important;
+    overflow-wrap: anywhere;
+  }
+  [style*="height: 660px"],
+  [style*="height: 620px"],
+  [style*="height: 560px"] {
+    height: auto !important;
+    min-height: 620px;
+  }
+  table { display: block; max-width: 100%; overflow-x: auto; }
+  .btn-ar, .btn { min-height: 44px; }
+}
+
+
+/* ---------- Homepage video hero ---------- */
+
+.ac-home-hero {
+  position: relative;
+  width: 100%;
+  height: calc(100vh - 74px);
+  height: calc(100svh - 74px);
+  min-height: 0;
+  max-height: 58rem;
+  overflow: hidden;
+  isolation: isolate;
+  /* Painted before the poster decodes, so no white flash can reach the eye.
+     Sampled from the footage itself (#42a7b9 is its mean colour), which also
+     means the swap to the poster is a change of detail, not of tone. */
+  background: #42a7b9;
+
+  /* Hero palette, scoped to the hero — deliberately NOT --ac-ink, which is the
+     site-wide token used 29 times in nav, footers and body copy.
+
+     The type is bone on a navy scrim rather than navy on a light wash. Both
+     directions measure fine; only one looks right on this footage. To lift dark
+     type off mid-luminance water you have to bleach the water, and at the 55%
+     white the previous wash used, saturated turquoise turns milky — a visible
+     pale patch with a soft edge that reads as fog rather than as design.
+     Darkening instead keeps the water's colour and deepens it. */
+  --ac-hero-fg: #F7F4ED;
+  --ac-hero-fg-rgb: 247, 244, 237;
+  /* Scrim navy. Deeper and bluer than --ac-ink so it darkens the turquoise
+     rather than tinting it toward the same cyan the water already is. */
+  --ac-hero-scrim-rgb: 7, 26, 43;
+  /* The filled CTA inverts on a dark ground: bone pill, navy label. */
+  --ac-hero-pill-ink: #0C2237;
+}
+
+.ac-home-hero__media {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  /* Poster-first paint: the video remains visually hidden until playback is
+     confirmed, so a browser-refused autoplay can never expose native media
+     controls over the hero. Same file as <video poster> and the preload in the
+     document head — one URL, one request, three references. */
+  background: #42a7b9 url("/images/aragocor-hero-poster.jpg") center center / cover no-repeat;
+}
+
+.ac-home-hero__video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  object-fit: cover;
+  object-position: center center;
+  z-index: 0;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  transition: opacity 180ms ease;
+}
+
+.ac-home-hero__video.is-ready {
+  opacity: 1;
+}
+
+/* Autoplay refused — Low Power Mode, Low Data Mode. Set from site-chrome.js
+   once the video has demonstrably not started. The poster is already visible;
+   this removes the unused media element after the startup grace period. */
+.ac-home-hero__media.is-poster-only {
+  background-image: url("/images/aragocor-hero-poster.jpg");
+  background-repeat: no-repeat;
+  background-size: cover;
+  background-position: center center;
+}
+
+.ac-home-hero__media.is-poster-only .ac-home-hero__video {
+  display: none;
+}
+
+.hero-video::-webkit-media-controls,
+.hero-video::-webkit-media-controls-start-playback-button,
+.ac-home-hero__video::-webkit-media-controls,
+.ac-home-hero__video::-webkit-media-controls-enclosure,
+.ac-home-hero__video::-webkit-media-controls-panel,
+.ac-home-hero__video::-webkit-media-controls-overlay-play-button,
+.ac-home-hero__video::-webkit-media-controls-start-playback-button {
+  display: none !important;
+  -webkit-appearance: none;
+}
+
+/* Navy scrim, weighted to the left where the copy sits, fading to nothing
+   before the right edge so most of the frame keeps the footage at full
+   saturation. Two stacked gradients rather than a gradient plus a mask: the
+   mask is what put a visible soft-edged boundary on the old white wash, and a
+   gradient that reaches true zero alpha has no edge to see. Full height, so
+   there is no horizontal seam across the middle of the hero either. */
+.ac-home-hero__wash {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    /* Anchored to the copy column, not the viewport. Two things move
+       independently here: the column is a fixed width (the description caps at
+       40rem, the headline at roughly 660px) and it is left-inset by 24px until
+       the viewport passes 1296px, after which .ac-home-hero__inner centres and
+       the text starts drifting right. A percentage falloff tracks neither — it
+       measured 3.88:1 at 768px — and flat px stops track only the first, which
+       left the headline at 4.05:1 once the column centred at 1920px.
+
+       `max(24px, 50% - 624px)` is that column's left edge at any width: 24px
+       while the container is fluid, half the overshoot once it caps at 78rem.
+       Every stop is expressed as an offset from it, so the scrim covers the
+       same span of text on every viewport and still clears the right of the
+       frame on wide ones. */
+    linear-gradient(
+      to right,
+      rgba(var(--ac-hero-scrim-rgb), 0.90) 0px,
+      rgba(var(--ac-hero-scrim-rgb), 0.84) max(24px, calc(50% - 624px)),
+      rgba(var(--ac-hero-scrim-rgb), 0.74) calc(max(24px, 50% - 624px) + 360px),
+      rgba(var(--ac-hero-scrim-rgb), 0.52) calc(max(24px, 50% - 624px) + 660px),
+      rgba(var(--ac-hero-scrim-rgb), 0.20) calc(max(24px, 50% - 624px) + 900px),
+      rgba(var(--ac-hero-scrim-rgb), 0) calc(max(24px, 50% - 624px) + 1120px)
+    ),
+    linear-gradient(
+      to top,
+      rgba(var(--ac-hero-scrim-rgb), 0.52) 0%,
+      rgba(var(--ac-hero-scrim-rgb), 0.20) 34%,
+      rgba(var(--ac-hero-scrim-rgb), 0) 62%
+    );
+}
+
+.ac-home-hero__inner {
+  /* Above both the media (-2) and the wash (-1). In-flow content already paints
+     over negative-z siblings; this states it so a later z-index on the media
+     cannot quietly bury the headline and CTAs. */
+  position: relative;
+  z-index: 1;
+  width: min(100% - 48px, 78rem);
+  height: 100%;
+  margin: 0 auto;
+  padding: 7rem 0 5.25rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  text-align: left;
+}
+
+/* Hero type scale. The sizes below were set against the previous footage, which
+   had a horizon the copy had to stay under. This footage has none — it is
+   overhead open water, uniform top to bottom — so the waterline no longer
+   constrains anything and the scale is kept for the constraint that remains:
+   the whole block (eyebrow through CTAs) has to finish inside the first
+   viewport at 375, 390, 768, 1024, 1440 and 1920. Verified at each. Grow these
+   and the CTAs start falling below the fold on short phones. */
+.ac-home-hero__eyebrow {
+  margin: 0 0 1.15rem;
+  color: var(--ac-hero-fg);
+  font-family: var(--font-mono, var(--ac-font-mono));
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.ac-home-hero h1 {
+  max-width: none;
+  margin: 0;
+  color: var(--ac-hero-fg);
+  font-family: var(--font-serif, Georgia, serif);
+  font-size: clamp(2.4rem, 4.45vw, 4rem);
+  font-weight: 700;
+  /* Tracking tightens as the display size grows; -0.032em holds the serif
+     together at 64px without the letters touching at the 2.4rem floor. */
+  letter-spacing: -0.032em;
+  line-height: 1.04;
+  text-wrap: balance;
+}
+
+.ac-home-hero__title-line {
+  display: block;
+}
+
+.ac-home-hero__title-line:first-child {
+  white-space: nowrap;
+}
+
+.ac-home-hero__description {
+  /* 40rem keeps the measure near 65 characters at the larger body size; the
+     old 38rem was tuned for 18.88px and reads short at 20.8px. */
+  max-width: 40rem;
+  margin: 1.3rem 0 0;
+  color: var(--ac-hero-fg);
+  font-size: clamp(1.05rem, 1.55vw, 1.3rem);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.ac-home-hero__actions {
+  margin-top: 2rem;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 1.25rem 1.5rem;
+  flex-wrap: wrap;
+}
+
+.ac-home-hero__primary,
+.ac-home-hero__data {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  min-height: 50px;
+  font-family: var(--font-sans, var(--ac-font-sans));
+  font-size: 0.95rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+/* Both CTAs sit on the navy scrim: bone pill with a navy label, bone
+   underline. */
+.ac-home-hero__primary {
+  padding: 0.8rem 1.5rem;
+  border: 1px solid var(--ac-hero-fg);
+  border-radius: 999px;
+  background: var(--ac-hero-fg);
+  color: var(--ac-hero-pill-ink);
+  box-shadow: 0 12px 30px rgba(4, 16, 28, 0.34);
+  transition: transform 180ms ease, background 180ms ease, box-shadow 180ms ease;
+}
+
+.ac-home-hero__primary:hover,
+.ac-home-hero__primary:focus-visible {
+  color: var(--ac-hero-pill-ink);
+  background: #FFFFFF;
+  transform: translateY(-1px);
+  box-shadow: 0 16px 34px rgba(4, 16, 28, 0.42);
+}
+
+.ac-home-hero__data {
+  color: var(--ac-hero-fg);
+  border-bottom: 1px solid rgba(var(--ac-hero-fg-rgb), 0.55);
+  transition: border-color 180ms ease, color 180ms ease;
+}
+
+.ac-home-hero__data:hover,
+.ac-home-hero__data:focus-visible {
+  color: var(--ac-hero-fg);
+  border-bottom-color: var(--ac-hero-fg);
+}
+
+@media (max-width: 767px) {
+  .ac-home-hero {
+    min-height: 0;
+    max-height: 52rem;
+  }
+
+  .ac-home-hero__inner {
+    width: min(100% - 36px, 42rem);
+    padding-top: 6rem;
+    padding-bottom: 2.25rem;
+  }
+
+  /* Sized so the eyebrow-through-CTA block finishes inside the first viewport
+     at 390x844 without the user scrolling to finish reading the hero. */
+  .ac-home-hero__eyebrow {
+    margin-bottom: 0.8rem;
+  }
+
+  /* 8.2vw puts the headline at 32px on a 390px screen, against the 24px it was.
+     The first title line is `nowrap`, so this is also the ceiling: at 320px it
+     resolves to 26px, where "Oolitic Aragonite" still fits the 284px column. */
+  .ac-home-hero h1 {
+    font-size: clamp(1.6rem, 8.2vw, 2.75rem);
+  }
+
+  /* Copy runs nearly full width here, so the left-to-right falloff would cut
+     across the subhead and buttons. Hold it near full strength across the
+     frame and let the bottom-up gradient do most of the work instead. */
+  .ac-home-hero__wash {
+    background:
+      linear-gradient(
+        to right,
+        rgba(var(--ac-hero-scrim-rgb), 0.86) 0%,
+        rgba(var(--ac-hero-scrim-rgb), 0.72) 60%,
+        rgba(var(--ac-hero-scrim-rgb), 0.52) 100%
+      ),
+      linear-gradient(
+        to top,
+        rgba(var(--ac-hero-scrim-rgb), 0.55) 0%,
+        rgba(var(--ac-hero-scrim-rgb), 0.18) 42%,
+        rgba(var(--ac-hero-scrim-rgb), 0) 72%
+      );
+  }
+
+  .ac-home-hero__description {
+    max-width: 32rem;
+    margin-top: 0.95rem;
+    font-size: 1.0625rem;
+    line-height: 1.5;
+  }
+
+  .ac-home-hero__actions {
+    margin-top: 1.4rem;
+  }
+}
+
+/* Short phones. The hero is `100svh - 74px`, so a 740px-tall device only gets a
+   666px hero — not enough room for the full type scale and the CTAs together.
+   Stepping the block down here keeps both inside the first viewport on small
+   devices while 390x844 and up keep the larger sizes. The description dropping
+   from four rendered lines back to three is most of the saving. */
+@media (max-width: 767px) and (max-height: 780px) {
+  .ac-home-hero__eyebrow {
+    margin-bottom: 0.6rem;
+  }
+
+  .ac-home-hero h1 {
+    font-size: clamp(1.5rem, 7.1vw, 2.2rem);
+  }
+
+  .ac-home-hero__description {
+    margin-top: 0.75rem;
+    font-size: 1rem;
+    line-height: 1.45;
+  }
+
+  .ac-home-hero__actions {
+    margin-top: 1.1rem;
+  }
+}
+
+@media (min-width: 768px) and (max-height: 760px) {
+  .ac-home-hero__inner {
+    padding-top: 2rem;
+    padding-bottom: 3.75rem;
+  }
+
+  .ac-home-hero__eyebrow {
+    margin-bottom: 0.65rem;
+  }
+
+  .ac-home-hero h1 {
+    font-size: clamp(2.1rem, 3.95vw, 3.4rem);
+  }
+
+  .ac-home-hero__description {
+    margin-top: 0.75rem;
+    line-height: 1.45;
+  }
+
+  .ac-home-hero__actions {
+    margin-top: 1rem;
+  }
+}
+
+@media (max-width: 960px) and (orientation: landscape) {
+  .ac-home-hero {
+    height: calc(100vh - 74px);
+    height: calc(100svh - 74px);
+    min-height: 0;
+    max-height: 34rem;
+  }
+
+  .ac-home-hero__inner {
+    padding-top: 1rem;
+    padding-bottom: 1.75rem;
+  }
+
+  /* Left at the pre-2026-08-12 sizes on purpose. A phone on its side gets a
+     316px hero, which the block already fills — there is no headroom to spend
+     on a larger scale. */
+  .ac-home-hero__eyebrow { margin-bottom: 0.35rem; font-size: 0.68rem; }
+  .ac-home-hero h1 { font-size: clamp(1.7rem, 5vw, 2.4rem); }
+  .ac-home-hero__description { margin-top: 0.55rem; font-size: 0.86rem; line-height: 1.35; }
+  .ac-home-hero__actions { margin-top: 0.65rem; }
+  .ac-home-hero__primary,
+  .ac-home-hero__data { min-height: 42px; }
+}
+
+@media (max-width: 420px) {
+  .ac-home-hero__actions {
+    width: 100%;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.75rem;
+  }
+
+  .ac-home-hero__primary,
+  .ac-home-hero__data {
+    width: min(100%, 19rem);
+    min-height: 46px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ac-home-hero__video {
+    display: none !important;
+  }
+
+  .ac-home-hero__media {
+    background-image: url("/images/aragocor-hero-poster.jpg");
+    background-repeat: no-repeat;
+    background-size: cover;
+    background-position: center center;
+  }
+
+  .ac-home-hero__primary,
+  .ac-home-hero__video {
+    transition: none;
+  }
+}
