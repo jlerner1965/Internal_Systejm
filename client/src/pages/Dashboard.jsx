@@ -149,7 +149,11 @@ export default function Dashboard() {
         <div className={`stat ${kpis.pendingExpenseCount > 0 ? 'alert' : ''}`}>
           <div className="label">Expenses awaiting approval</div>
           <div className="value">{kpis.pendingExpenseCount}</div>
-          <div className="sub">{fmtMoneyCompact(kpis.pendingExpenseAmount)} pending · <Link to="/expenses">review queue</Link></div>
+          <div className="sub">
+            {fmtMoneyCompact(kpis.pendingExpenseAmount)} pending
+            {kpis.escalatedExpenseCount > 0 ? ` · ${kpis.escalatedExpenseCount} over 48h` : ''}
+            {' · '}<Link to="/expenses">review queue</Link>
+          </div>
         </div>
       </div>
 

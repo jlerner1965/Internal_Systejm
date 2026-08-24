@@ -40,7 +40,7 @@ function BudgetMeters({ budgets }) {
 
 function ExpenseForm({ onClose, onSaved }) {
   const [form, setForm] = useState({
-    date: todayISO(), vendor: '', category: 'Other Operating', amount: '', purpose: '', site_code: 'Stockton', receipt_ref: '',
+    date: todayISO(), vendor: '', category: 'Other Operating', amount: '', purpose: '', site_code: 'CA-STK-01', receipt_ref: '',
   });
   const [error, setError] = useState(null);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
@@ -167,7 +167,17 @@ function ExpenseDetail({ expense, onClose, onChanged }) {
           <StatusBadge status={expense.status} />{' '}
           {expense.status === 'pending' && <span className="dim">{requirementLabel(expense)}</span>}
           {expense.requirement.overBudget && <Badge kind="danger">over budget — executive override needed</Badge>}
+          {expense.status === 'pending' && expense.escalated && <Badge kind="danger">pending over 48h — escalated (policy §6)</Badge>}
         </dd>
+        {expense.requirement.series && (
+          <>
+            <dt>Related series</dt>
+            <dd style={{ fontWeight: 400 }}>
+              {expense.requirement.series.entries} entries to this vendor in this category within 7 days total{' '}
+              {fmtMoney(expense.requirement.series.total)} — approved at the combined tier (policy §4).
+            </dd>
+          </>
+        )}
         <dt>Date</dt><dd>{fmtDate(expense.date)}</dd>
         <dt>Category</dt><dd>{expense.category}</dd>
         <dt>Amount</dt><dd>{fmtMoney(expense.amount)}</dd>
@@ -267,6 +277,8 @@ export default function Expenses() {
           <li>$2,501 – $10,000 — two approvers</li>
           <li>Over $10,000, or capital equipment over $2,500 — three approvers, at least two executives, written justification</li>
           <li>No self-approval · over-budget spend requires executive override · rejected items return with an explanation</li>
+          <li>Related purchases (same vendor &amp; category within 7 days) approve at the combined tier — splitting to dodge thresholds is prohibited</li>
+          <li>Requests pending over 48 hours are flagged as escalated on every approver's queue and the dashboard</li>
         </ul>
       </details>
 
@@ -297,6 +309,8 @@ export default function Expenses() {
                 <td>
                   <StatusBadge status={e.status} />{' '}
                   {e.status === 'pending' && e.requirement.overBudget && <Badge kind="danger">over budget</Badge>}
+                  {e.status === 'pending' && e.escalated && <Badge kind="danger">48h — escalated</Badge>}
+                  {e.status === 'pending' && e.requirement.series && <Badge kind="warn">series tier</Badge>}
                 </td>
               </tr>
             ))}

@@ -302,15 +302,36 @@ export async function budgetState(category, month) {
   return { budget: budget ? budget.amount : null, spent, pending };
 }
 
+// §4: thresholds apply per transaction "or related series of transactions" —
+// entries for the same vendor and category within a 7-day window count
+// together, so a split purchase is approved at the tier of the combined amount.
+export async function seriesState(expense) {
+  const row = await get(
+    `SELECT IFNULL(SUM(amount), 0) AS total, COUNT(*) AS n FROM expenses
+     WHERE vendor = ? COLLATE NOCASE AND category = ? AND id != ?
+       AND status != 'rejected' AND abs(julianday(date) - julianday(?)) <= 7`,
+    expense.vendor, expense.category, expense.id ?? -1, expense.date
+  );
+  return { total: row.total + expense.amount, entries: row.n + 1 };
+}
+
 export async function effectiveRequirement(expense) {
-  const req = approvalRequirement(expense.amount, expense.category);
+  const solo = approvalRequirement(expense.amount, expense.category);
+  const series = await seriesState(expense);
+  const seriesReq = approvalRequirement(series.total, expense.category);
+  const raisedBySeries =
+    series.entries > 1 && (seriesReq.count > solo.count || seriesReq.minAdmin > solo.minAdmin);
+  const req = raisedBySeries
+    ? { count: seriesReq.count, minAdmin: seriesReq.minAdmin }
+    : { count: solo.count, minAdmin: solo.minAdmin };
   const { budget, spent } = await budgetState(expense.category, String(expense.date).slice(0, 7));
   const alreadyCounted = expense.status === 'approved' ? expense.amount : 0;
   const overBudget = budget !== null && spent - alreadyCounted + expense.amount > budget + 1e-9;
   if (overBudget) {
-    return { count: Math.max(req.count, 1), minAdmin: Math.max(req.minAdmin, 1), overBudget: true };
+    req.count = Math.max(req.count, 1);
+    req.minAdmin = Math.max(req.minAdmin, 1);
   }
-  return { ...req, overBudget: false };
+  return { ...req, overBudget, series: raisedBySeries ? series : null };
 }
 
 export async function evaluateExpense(expenseId) {

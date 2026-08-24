@@ -7,6 +7,14 @@ import * as svc from '../services.js';
 // ---- /api/expenses ----------------------------------------------------------
 export const expenses = new Hono();
 
+// Policy §6: a request an approver has not acted on within 48 hours escalates —
+// it is flagged on every queue and counted on the executive dashboard.
+function pendingHours(expense) {
+  if (expense.status !== 'pending' || !expense.created_at) return 0;
+  const t = Date.parse(String(expense.created_at).replace(' ', 'T') + 'Z');
+  return Number.isFinite(t) ? (Date.now() - t) / 3600000 : 0;
+}
+
 async function withMeta(expense) {
   const approvals = await all(
     `SELECT ea.decision, ea.comment, ea.override, ea.created_at, u.full_name AS approver, u.role AS approver_role
@@ -17,7 +25,7 @@ async function withMeta(expense) {
   const requirement = await svc.effectiveRequirement(expense);
   const approvedCount = approvals.filter((a) => a.decision === 'approved').length;
   const adminApprovedCount = approvals.filter((a) => a.decision === 'approved' && a.approver_role === 'admin').length;
-  return { ...expense, approvals, requirement, approvedCount, adminApprovedCount };
+  return { ...expense, approvals, requirement, approvedCount, adminApprovedCount, escalated: pendingHours(expense) >= 48 };
 }
 
 expenses.get('/', async (c) => {
@@ -90,7 +98,11 @@ expenses.post('/:id/reject', requireRole('manager'), async (c) => {
 
 expenses.delete('/:id', requireRole('admin'), async (c) => {
   const id = Number(c.req.param('id'));
-  if (!(await get('SELECT id FROM expenses WHERE id = ?', id))) return c.json({ error: 'Expense not found' }, 404);
+  const row = await get('SELECT id, status FROM expenses WHERE id = ?', id);
+  if (!row) return c.json({ error: 'Expense not found' }, 404);
+  if (row.status === 'approved') {
+    return c.json({ error: 'Approved expenses are part of the audit record and cannot be deleted (policy §9) — post an adjusting entry instead' }, 409);
+  }
   await run('DELETE FROM expenses WHERE id = ?', id);
   return c.json({ ok: true });
 });

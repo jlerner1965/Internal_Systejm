@@ -31,6 +31,9 @@ router.get('/', async (c) => {
   const pendingExpenses = await get(
     `SELECT COUNT(*) AS c, IFNULL(SUM(amount), 0) AS amount FROM expenses WHERE status = 'pending'`
   );
+  const escalatedExpenses = await get(
+    `SELECT COUNT(*) AS c FROM expenses WHERE status = 'pending' AND julianday('now') - julianday(created_at) >= 2`
+  );
 
   const monthStart = today().slice(0, 7) + '-01';
   const monthProduction = (await get('SELECT IFNULL(SUM(quantity), 0) AS q FROM production_records WHERE date >= ?', monthStart)).q;
@@ -79,6 +82,7 @@ router.get('/', async (c) => {
       monthProduction,
       pendingExpenseCount: pendingExpenses.c,
       pendingExpenseAmount: pendingExpenses.amount,
+      escalatedExpenseCount: escalatedExpenses.c,
     },
     lowStock,
     productionByMonth,
