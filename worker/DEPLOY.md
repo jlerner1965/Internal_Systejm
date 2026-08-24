@@ -43,22 +43,28 @@ openssl rand -hex 32 | npx wrangler secret put JWT_SECRET
 curl https://aragocor.<subdomain>.workers.dev/api/health
 ```
 
-## Go-live (replacing demo data with a clean start)
+## Go-live (replacing practice data with real data)
+
+Automated: run the **Deploy to Cloudflare** GitHub Action with
+`seed: real` (done 2026-08-24, run 12). It wipes every table (`wipe.sql`,
+child-first; the old state stays restorable for ~30 days via D1 Time
+Travel), loads `seed-real.sql` — the six real accounts and the documented
+master data only, zero stock and zero transactions — randomizes all six
+passwords (printed once in the run log between `CREDENTIALS_BEGIN/END` and
+in the run summary), and rotates `JWT_SECRET` so every pre-go-live session
+is signed out.
+
+Manual clean-start alternative (admin account only, no master data):
 
 ```bash
 SEED_DEMO=0 ADMIN_PASSWORD='<choose one>' node scripts/make-seed-sql.js
-npx wrangler d1 execute aragocor --remote -y --command "PRAGMA defer_foreign_keys = on; \
-  DELETE FROM expense_approvals; DELETE FROM expenses; DELETE FROM budgets; \
-  DELETE FROM payments; DELETE FROM invoice_items; DELETE FROM invoices; \
-  DELETE FROM shipments; DELETE FROM order_items; DELETE FROM orders; \
-  DELETE FROM production_records; DELETE FROM stock_movements; DELETE FROM maintenance_logs; \
-  DELETE FROM equipment; DELETE FROM customers; DELETE FROM mine_sites; \
-  DELETE FROM warehouses; DELETE FROM minerals; DELETE FROM users"
+npx wrangler d1 execute aragocor --remote -y --file wipe.sql
 npx wrangler d1 execute aragocor --remote -y --file seed-clean.sql
 ```
 
-Then sign in as `admin`, change the password, create the real user accounts,
-and enter opening stock balances as `adjust` movements.
+After either path: sign in, change passwords (key icon, bottom of the
+sidebar), and enter opening stock balances from a physical count as
+`adjust` movements.
 
 ## Updates
 
