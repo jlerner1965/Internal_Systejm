@@ -334,13 +334,102 @@ function seedDemoData() {
   return true;
 }
 
-// SEED_DEMO=0 gives a clean production start: no demo data, a single admin
-// account whose password comes from ADMIN_PASSWORD or is generated and
-// printed once in the startup log.
+// Go-live seed: only what is documented in the source materials (payment
+// schedules + operating model). Real accounts and the master-data registry;
+// NO stock, transactions, or history — opening balances must be entered from
+// a physical count, and operational records accrue from real use.
+function seedRealMasterData() {
+  const addUser = (username, password, fullName, role) =>
+    Number(
+      run(
+        'INSERT INTO users (username, password_hash, full_name, role) VALUES (?, ?, ?, ?)',
+        username, hashPassword(password), fullName, role
+      ).lastInsertRowid
+    );
+  // Temporary passwords — the deploy pipeline replaces every hash with a
+  // per-account random password immediately after import.
+  addUser('admin', 'admin123', 'System Administrator', 'admin');
+  addUser('donald', 'donald123', 'Donald', 'admin');
+  addUser('amit', 'amit123', 'Amit', 'admin');
+  addUser('shane', 'shane123', 'Shane', 'manager');
+  addUser('nick', 'nick123', 'Nick', 'manager');
+  addUser('andrew', 'andrew123', 'Andrew', 'staff');
+
+  const addMineral = (name, code, grade, unit, price, minStock, description) =>
+    run(
+      'INSERT INTO minerals (name, code, grade, unit, price_per_unit, min_stock, description) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      name, code, grade, unit, price, minStock, description
+    );
+  addMineral('Aragonite — Raw Cargo', 'ARG-RAW', 'As-discharged, moist', 't', 161.94, 0,
+    'Marine oolitic aragonite as discharged. Valued at landed cost: $5,319,323 obligation over ~32,850 t = $161.94/t (operating model, Site Inputs E).');
+  addMineral('Aragonite — Bulk', 'ARG-B', 'Dried & screened, oolitic', 't', 260, 0,
+    'Processed bulk aragonite. $260/t is the evidenced GEO price (INV 2026005/06; April was $240/t).');
+  addMineral('Aragonite — Super Sacks', 'ARG-SS', 'Dried & screened, ~1 t sacks', 't', 270, 0,
+    'Cost-basis estimate only: bulk $260 + $10/t LSI filling. NO evidenced sack sales price — confirm before quoting.');
+  addMineral('Aragonite — 50 lb Bags', 'ARG-50', 'Retail-grade, 50 lb poly bags', 'bag', 7.5, 0,
+    'PRICE UNVERIFIED — $7.50/bag equals the operating model\'s $300/t upside case; no quoted bag price exists yet. 40 bags = 1 short ton.');
+  addMineral('Aragonite — Fines', 'ARG-F', 'Screening byproduct', 't', 45, 0,
+    'Estimate — no evidenced fines price. Soil amendment market; OMRI application filed (fee paid April).');
+
+  run('INSERT INTO warehouses (name, location, capacity, notes) VALUES (?, ?, ?, ?)',
+    'Port of Stockton — Pad', 'Concrete pad & laydown, Port of Stockton, CA', 20000, 'Leased from LSI (Transhold), $22,215.60/mo with warehouse. Capacity is a planning estimate.');
+  run('INSERT INTO warehouses (name, location, capacity, notes) VALUES (?, ?, ?, ?)',
+    'Stockton Plant Warehouse', 'Leased warehouse — dryer & screening line', 6000, 'Capacity is a planning estimate.');
+  run('INSERT INTO warehouses (name, location, capacity, notes) VALUES (?, ?, ?, ?)',
+    'Bagged Goods Store', 'Finished super sacks and 50 lb bags', 2500, 'Capacity is a planning estimate.');
+
+  const addSite = (name, location, status, manager, notes) =>
+    run('INSERT INTO mine_sites (name, location, status, manager_name, notes) VALUES (?, ?, ?, ?, ?)', name, location, status, N(manager), N(notes));
+  addSite('Stockton Processing Facility', 'Port of Stockton, California', 'active', 'Shane',
+    'Site code CA-STK-01. Dryer + portable Powerscreen line. Current ~1,500 t/mo; target 3,000 t/mo.');
+  addSite('Ocean Source — Marine Aragonite', 'Offshore dredge source (cargo by bulk vessel)', 'active', null,
+    'Raw material source. Landed obligation $5,319,323 (FOB $3,077,040 + ocean freight $2,242,283) over ~32,850 t; $150,000 paid to date. Paid down monthly.');
+  addSite('Site 2 — U.S. Expansion (planned)', 'To be selected — transferable site model', 'paused', null,
+    'Second processing & sales site replicating the Stockton model.');
+
+  run('INSERT INTO customers (name, country, notes) VALUES (?, ?, ?)',
+    'GEO', 'USA',
+    'Bulk offtake partner — 1,500 T/month at $260/t ($240/t in April). Currently 100% of revenue; concentration risk tracked in the operating model.');
+
+  const stockton = get(`SELECT id FROM mine_sites WHERE name = 'Stockton Processing Facility'`).id;
+  const addEquipment = (name, type, plate, status, notes) =>
+    run('INSERT INTO equipment (name, type, plate_or_serial, site_id, status, notes) VALUES (?, ?, ?, ?, ?, ?)',
+      name, type, N(plate), stockton, status, N(notes));
+  addEquipment('Rotary Dryer', 'dryer', 'DRY-01', 'operational',
+    'Natural gas fired (Pacific States). Payment count conflict in sources: "one payment to go" vs 3 × $9,178.50 — resolve with vendor amortization schedule.');
+  addEquipment('Portable Powerscreen', 'screen', 'PS-01', 'operational', '36-month lease-to-own — $18,530/mo incl. tax.');
+  addEquipment('Wheel Loader', 'loader', 'LDR-01', 'operational', 'Zaxis Finance lease — $5,568.69/mo, 36 months.');
+  addEquipment('Conveyor #1 (LSI rental)', 'conveyor', null, 'operational', 'Part of $6,000/mo LSI rental — to be replaced by owned conveyors on order.');
+  addEquipment('Conveyor #2 (LSI rental)', 'conveyor', null, 'operational', 'Part of $6,000/mo LSI rental.');
+  addEquipment('Bobcat Skid Steer (LSI rental)', 'skid-steer', null, 'operational', 'Part of $6,000/mo LSI rental.');
+  addEquipment('Generator (LSI rental)', 'generator', null, 'operational', 'Part of $6,000/mo LSI rental.');
+  addEquipment('Hopper-Auger', 'other', null, 'operational', 'American River — purchased (balance settled May).');
+  addEquipment('2× New Conveyors (on order)', 'conveyor', null, 'out_of_service',
+    'On order from PA supplier — $18,000 + ~$7,000 freight. Pending expense approval; replaces LSI rental.');
+  addEquipment('Automated Bagging System (planned)', 'bagging', null, 'out_of_service',
+    'No quote yet. Determines packaged output capacity for the 3,000 t/mo model.');
+  addEquipment('Bag House (planned)', 'other', null, 'out_of_service', 'No quote yet. Dust control required at higher throughput.');
+
+  // Budgets forward from the current month (operating model / policy sheet).
+  const BUDGETS = [
+    ['Equipment', 50000], ['FOB & Freight', 215389], ['Processing Supplies', 35000],
+    ['Marketing', 5000], ['Travel & Entertainment', 5000], ['Other Operating', 60000],
+  ];
+  for (const offset of [0, 1, 2]) {
+    for (const [category, amount] of BUDGETS) {
+      run('INSERT INTO budgets (category, month, amount) VALUES (?, ?, ?)', category, monthOffset(offset), amount);
+    }
+  }
+}
+
+// SEED_MODE selects the fresh-database seed: 'demo' (default), 'clean'
+// (admin account only; SEED_DEMO=0 is a back-compat alias) or 'real'
+// (go-live master data, no transactions).
 function maybeSeed() {
   const hasUsers = get('SELECT COUNT(*) AS c FROM users').c > 0;
   if (hasUsers) return null;
-  if (process.env.SEED_DEMO === '0') {
+  const mode = process.env.SEED_MODE || (process.env.SEED_DEMO === '0' ? 'clean' : 'demo');
+  if (mode === 'clean') {
     const crypto = require('node:crypto');
     const generated = process.env.ADMIN_PASSWORD ? null : crypto.randomBytes(6).toString('hex');
     run(
@@ -348,6 +437,10 @@ function maybeSeed() {
       'admin', hashPassword(process.env.ADMIN_PASSWORD || generated), 'System Administrator', 'admin'
     );
     return { mode: 'clean', generatedPassword: generated };
+  }
+  if (mode === 'real') {
+    seedRealMasterData();
+    return { mode: 'real' };
   }
   seedDemoData();
   return { mode: 'demo' };

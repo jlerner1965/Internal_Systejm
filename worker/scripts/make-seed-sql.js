@@ -4,6 +4,8 @@
 // Workers PBKDF2 format so the same demo logins work there.
 //
 //   node scripts/make-seed-sql.js            -> schema.sql + seed-demo.sql
+//   SEED_MODE=real node scripts/make-seed-sql.js
+//                                            -> schema.sql + seed-real.sql
 //   SEED_DEMO=0 [ADMIN_PASSWORD=...] node scripts/make-seed-sql.js
 //                                            -> schema.sql + seed-clean.sql
 import { createRequire } from 'node:module';
@@ -36,6 +38,8 @@ function pbkdf2Hash(password) {
   return `pbkdf2:${ITERATIONS}:${salt.toString('hex')}:${hash.toString('hex')}`;
 }
 
+// Same six accounts in demo and real mode; real deploys replace every hash
+// with a random per-account password (randomize-passwords.js) after import.
 const DEMO_PASSWORDS = {
   admin: 'admin123', donald: 'donald123', amit: 'amit123',
   shane: 'shane123', nick: 'nick123', andrew: 'andrew123',
@@ -79,7 +83,7 @@ for (const table of TABLES) {
   }
 }
 
-const mode = seeded?.mode === 'clean' ? 'clean' : 'demo';
+const mode = seeded?.mode || 'demo';
 const seedFile = path.join(workerDir, `seed-${mode}.sql`);
 fs.writeFileSync(seedFile, out);
 fs.writeFileSync(path.join(workerDir, 'schema.sql'), SCHEMA);
@@ -90,6 +94,8 @@ console.log(`schema.sql written (${SCHEMA.length} bytes)`);
 console.log(`${path.basename(seedFile)} written (${rowCount} rows across ${TABLES.length} tables)`);
 if (mode === 'clean') {
   console.log(`clean-start admin password: admin / ${cleanPassword}`);
+} else if (mode === 'real') {
+  console.log('real master data; temp passwords <name>123 — pipeline must randomize immediately after import');
 } else {
   console.log('demo logins unchanged: admin/admin123, donald/donald123, amit/amit123, shane/shane123, nick/nick123, andrew/andrew123');
 }
