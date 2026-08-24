@@ -1,0 +1,18 @@
+{
+  "name": "aragocor-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Aragocor Minerals internal system — Cloudflare Workers + D1 deployment",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "seed:sql": "node scripts/make-seed-sql.js"
+  },
+  "dependencies": {
+    "hono": "^4.6.14"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

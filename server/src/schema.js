@@ -214,4 +214,4 @@ function ensureSchema(db) {
   db.exec(SCHEMA);
 }
 
-module.exports = { ensureSchema };
+module.exports = { ensureSchema, SCHEMA };

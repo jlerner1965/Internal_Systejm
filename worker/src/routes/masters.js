@@ -1,0 +1,223 @@
+import { Hono } from 'hono';
+import { get, all, run, N } from '../db.js';
+import { requireRole } from '../auth.js';
+import { badReq, isStr, isNum, isNonNeg, isDate, isId, readBody } from '../validate.js';
+
+// Generic CRUD router for master-data entities, mirroring the Express factory.
+// Reads are open to all roles; writes require manager. `parse` returns a
+// column->value object or throws a 400. `inUse` returns a blocking message or null.
+function crudRouter({ table, orderBy = 'name', listSql, parse, inUse }) {
+  const router = new Hono();
+
+  const byId = (id) => get(`SELECT * FROM ${table} WHERE id = ?`, id);
+
+  router.get('/', async (c) =>
+    c.json(listSql ? await all(listSql) : await all(`SELECT * FROM ${table} ORDER BY ${orderBy}`))
+  );
+
+  router.post('/', requireRole('manager'), async (c) => {
+    const row = await parse(await readBody(c));
+    const cols = Object.keys(row);
+    try {
+      const r = await run(
+        `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`,
+        ...cols.map((col) => N(row[col]))
+      );
+      return c.json(await byId(Number(r.lastInsertRowid)), 201);
+    } catch (err) {
+      if (/UNIQUE constraint/.test(String(err?.message))) return c.json({ error: 'A record with that name/code already exists' }, 409);
+      throw err;
+    }
+  });
+
+  router.put('/:id', requireRole('manager'), async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!(await byId(id))) return c.json({ error: 'Not found' }, 404);
+    const row = await parse(await readBody(c));
+    const cols = Object.keys(row);
+    try {
+      await run(`UPDATE ${table} SET ${cols.map((col) => `${col} = ?`).join(', ')} WHERE id = ?`, ...cols.map((col) => N(row[col])), id);
+      return c.json(await byId(id));
+    } catch (err) {
+      if (/UNIQUE constraint/.test(String(err?.message))) return c.json({ error: 'A record with that name/code already exists' }, 409);
+      throw err;
+    }
+  });
+
+  router.delete('/:id', requireRole('manager'), async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!(await byId(id))) return c.json({ error: 'Not found' }, 404);
+    const blocked = inUse ? await inUse(id) : null;
+    if (blocked) return c.json({ error: blocked }, 409);
+    await run(`DELETE FROM ${table} WHERE id = ?`, id);
+    return c.json({ ok: true });
+  });
+
+  return router;
+}
+
+const count = async (sql, id) => (await get(sql, id)).c;
+
+// ---- minerals / products ----------------------------------------------------
+export const minerals = crudRouter({
+  table: 'minerals',
+  parse(b) {
+    if (!isStr(b.name)) throw badReq('Name is required');
+    if (!isStr(b.code)) throw badReq('Code is required');
+    if (!isNonNeg(b.price_per_unit)) throw badReq('Price per unit must be a number ≥ 0');
+    if (!isNonNeg(b.min_stock)) throw badReq('Minimum stock must be a number ≥ 0');
+    return {
+      name: b.name.trim(),
+      code: b.code.trim().toUpperCase(),
+      grade: b.grade?.trim(),
+      unit: isStr(b.unit) ? b.unit.trim() : 't',
+      price_per_unit: b.price_per_unit,
+      min_stock: b.min_stock,
+      description: b.description?.trim(),
+    };
+  },
+  async inUse(id) {
+    const m = await count('SELECT COUNT(*) AS c FROM stock_movements WHERE mineral_id = ?', id);
+    if (m) return `Cannot delete: product has ${m} stock movement(s)`;
+    const o = await count('SELECT COUNT(*) AS c FROM order_items WHERE mineral_id = ?', id);
+    if (o) return `Cannot delete: product is used in ${o} order line(s)`;
+    const p = await count('SELECT COUNT(*) AS c FROM production_records WHERE mineral_id = ?', id);
+    if (p) return `Cannot delete: product has ${p} production record(s)`;
+    return null;
+  },
+});
+
+// ---- warehouses -------------------------------------------------------------
+export const warehouses = crudRouter({
+  table: 'warehouses',
+  parse(b) {
+    if (!isStr(b.name)) throw badReq('Name is required');
+    if (b.capacity != null && b.capacity !== '' && !isNonNeg(b.capacity)) throw badReq('Capacity must be a number ≥ 0');
+    return {
+      name: b.name.trim(),
+      location: b.location?.trim(),
+      capacity: isNum(b.capacity) ? b.capacity : null,
+      notes: b.notes?.trim(),
+    };
+  },
+  async inUse(id) {
+    const m = await count('SELECT COUNT(*) AS c FROM stock_movements WHERE warehouse_id = ?', id);
+    if (m) return `Cannot delete: warehouse has ${m} stock movement(s)`;
+    const o = await count('SELECT COUNT(*) AS c FROM orders WHERE warehouse_id = ?', id);
+    if (o) return `Cannot delete: warehouse is used by ${o} order(s)`;
+    const p = await count('SELECT COUNT(*) AS c FROM production_records WHERE warehouse_id = ?', id);
+    if (p) return `Cannot delete: warehouse has ${p} production record(s)`;
+    const s = await count('SELECT COUNT(*) AS c FROM shipments WHERE origin_warehouse_id = ?', id);
+    if (s) return `Cannot delete: warehouse is used by ${s} shipment(s)`;
+    return null;
+  },
+});
+
+// ---- mine sites -------------------------------------------------------------
+const SITE_STATUSES = ['active', 'paused', 'closed'];
+export const sites = crudRouter({
+  table: 'mine_sites',
+  parse(b) {
+    if (!isStr(b.name)) throw badReq('Name is required');
+    if (!SITE_STATUSES.includes(b.status)) throw badReq('Status must be active, paused or closed');
+    return {
+      name: b.name.trim(),
+      location: b.location?.trim(),
+      status: b.status,
+      manager_name: b.manager_name?.trim(),
+      notes: b.notes?.trim(),
+    };
+  },
+  async inUse(id) {
+    const p = await count('SELECT COUNT(*) AS c FROM production_records WHERE site_id = ?', id);
+    if (p) return `Cannot delete: site has ${p} production record(s)`;
+    const e = await count('SELECT COUNT(*) AS c FROM equipment WHERE site_id = ?', id);
+    if (e) return `Cannot delete: ${e} equipment unit(s) are assigned to this site`;
+    return null;
+  },
+});
+
+// ---- customers --------------------------------------------------------------
+export const customers = crudRouter({
+  table: 'customers',
+  parse(b) {
+    if (!isStr(b.name)) throw badReq('Name is required');
+    return {
+      name: b.name.trim(),
+      contact_name: b.contact_name?.trim(),
+      email: b.email?.trim(),
+      phone: b.phone?.trim(),
+      address: b.address?.trim(),
+      country: b.country?.trim(),
+      notes: b.notes?.trim(),
+    };
+  },
+  async inUse(id) {
+    const o = await count('SELECT COUNT(*) AS c FROM orders WHERE customer_id = ?', id);
+    if (o) return `Cannot delete: customer has ${o} order(s)`;
+    const i = await count('SELECT COUNT(*) AS c FROM invoices WHERE customer_id = ?', id);
+    if (i) return `Cannot delete: customer has ${i} invoice(s)`;
+    const s = await count('SELECT COUNT(*) AS c FROM shipments WHERE customer_id = ?', id);
+    if (s) return `Cannot delete: customer has ${s} shipment(s)`;
+    return null;
+  },
+});
+
+// ---- equipment (+ maintenance logs) -----------------------------------------
+const EQUIPMENT_STATUSES = ['operational', 'maintenance', 'out_of_service'];
+export const equipment = crudRouter({
+  table: 'equipment',
+  listSql: `SELECT e.*, s.name AS site_name,
+              (SELECT COUNT(*) FROM maintenance_logs ml WHERE ml.equipment_id = e.id) AS maintenance_count,
+              (SELECT IFNULL(SUM(cost), 0) FROM maintenance_logs ml WHERE ml.equipment_id = e.id) AS maintenance_cost
+            FROM equipment e LEFT JOIN mine_sites s ON s.id = e.site_id ORDER BY e.name`,
+  async parse(b) {
+    if (!isStr(b.name)) throw badReq('Name is required');
+    if (!isStr(b.type)) throw badReq('Type is required');
+    if (!EQUIPMENT_STATUSES.includes(b.status)) throw badReq('Status must be operational, maintenance or out_of_service');
+    if (b.site_id != null && b.site_id !== '' && !(await get('SELECT id FROM mine_sites WHERE id = ?', b.site_id))) {
+      throw badReq('Unknown site');
+    }
+    return {
+      name: b.name.trim(),
+      type: b.type.trim(),
+      plate_or_serial: b.plate_or_serial?.trim(),
+      site_id: isId(b.site_id) ? b.site_id : null,
+      status: b.status,
+      notes: b.notes?.trim(),
+    };
+  },
+  async inUse(id) {
+    const s = await count('SELECT COUNT(*) AS c FROM shipments WHERE equipment_id = ?', id);
+    if (s) return `Cannot delete: equipment is assigned to ${s} shipment(s)`;
+    return null;
+  },
+});
+
+equipment.get('/:id/maintenance', async (c) => {
+  const id = Number(c.req.param('id'));
+  if (!(await get('SELECT id FROM equipment WHERE id = ?', id))) return c.json({ error: 'Equipment not found' }, 404);
+  return c.json(await all('SELECT * FROM maintenance_logs WHERE equipment_id = ? ORDER BY date DESC, id DESC', id));
+});
+
+equipment.post('/:id/maintenance', async (c) => {
+  const id = Number(c.req.param('id'));
+  if (!(await get('SELECT id FROM equipment WHERE id = ?', id))) return c.json({ error: 'Equipment not found' }, 404);
+  const b = await readBody(c);
+  if (!isDate(b.date)) throw badReq('Date is required (YYYY-MM-DD)');
+  if (!isStr(b.description)) throw badReq('Description is required');
+  if (b.cost != null && b.cost !== '' && !isNonNeg(b.cost)) throw badReq('Cost must be a number ≥ 0');
+  const r = await run(
+    'INSERT INTO maintenance_logs (equipment_id, date, description, cost, performed_by) VALUES (?, ?, ?, ?, ?)',
+    id, b.date, b.description.trim(), isNum(b.cost) ? b.cost : 0, N(b.performed_by?.trim())
+  );
+  return c.json(await get('SELECT * FROM maintenance_logs WHERE id = ?', Number(r.lastInsertRowid)), 201);
+});
+
+equipment.delete('/:id/maintenance/:logId', requireRole('manager'), async (c) => {
+  const logId = Number(c.req.param('logId'));
+  const log = await get('SELECT * FROM maintenance_logs WHERE id = ? AND equipment_id = ?', logId, Number(c.req.param('id')));
+  if (!log) return c.json({ error: 'Log not found' }, 404);
+  await run('DELETE FROM maintenance_logs WHERE id = ?', logId);
+  return c.json({ ok: true });
+});

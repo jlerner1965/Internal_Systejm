@@ -4,3 +4,8 @@ server/data/
 .env
 *.log
 .DS_Store
+.wrangler/
+.dev.vars
+worker/schema.sql
+worker/seed-*.sql
+worker/.seed-scratch-*

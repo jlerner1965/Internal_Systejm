@@ -1,0 +1,90 @@
+import { Hono } from 'hono';
+import { get, all } from '../db.js';
+import { today } from '../validate.js';
+
+const router = new Hono();
+
+router.get('/', async (c) => {
+  const totals = await all(
+    `SELECT m.id, m.name, m.code, m.unit, m.price_per_unit, m.min_stock,
+            IFNULL(SUM(CASE sm.type WHEN 'in' THEN sm.quantity WHEN 'out' THEN -sm.quantity ELSE sm.quantity END), 0) AS total
+     FROM minerals m LEFT JOIN stock_movements sm ON sm.mineral_id = m.id
+     GROUP BY m.id ORDER BY m.name`
+  );
+  // Tonnage only sums tonne-denominated products; bagged SKUs are counted separately.
+  const stockTonnage = totals.filter((t) => t.unit === 't').reduce((acc, t) => acc + t.total, 0);
+  const bagUnits = totals.filter((t) => t.unit !== 't').reduce((acc, t) => acc + t.total, 0);
+  const stockValue = totals.reduce((acc, t) => acc + t.total * t.price_per_unit, 0);
+  const lowStock = totals.filter((t) => t.min_stock > 0 && t.total < t.min_stock);
+
+  const openOrders = (await get(`SELECT COUNT(*) AS c FROM orders WHERE status IN ('draft','confirmed')`)).c;
+  const unpaid = await get(
+    `SELECT IFNULL(SUM(t.total - t.paid), 0) AS amount, COUNT(*) AS c FROM (
+       SELECT (SELECT IFNULL(SUM(quantity * unit_price), 0) FROM invoice_items WHERE invoice_id = i.id) AS total,
+              (SELECT IFNULL(SUM(amount), 0) FROM payments WHERE invoice_id = i.id) AS paid
+       FROM invoices i WHERE i.status IN ('unpaid','partial')
+     ) t`
+  );
+  const inTransit = (await get(`SELECT COUNT(*) AS c FROM shipments WHERE status = 'in_transit'`)).c;
+  const scheduledShipments = (await get(`SELECT COUNT(*) AS c FROM shipments WHERE status = 'scheduled'`)).c;
+  const equipmentDown = (await get(`SELECT COUNT(*) AS c FROM equipment WHERE status != 'operational'`)).c;
+  const pendingExpenses = await get(
+    `SELECT COUNT(*) AS c, IFNULL(SUM(amount), 0) AS amount FROM expenses WHERE status = 'pending'`
+  );
+
+  const monthStart = today().slice(0, 7) + '-01';
+  const monthProduction = (await get('SELECT IFNULL(SUM(quantity), 0) AS q FROM production_records WHERE date >= ?', monthStart)).q;
+
+  // Production by month, last 6 calendar months including the current one.
+  const months = [];
+  const now = new Date();
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  }
+  const grouped = await all(
+    `SELECT substr(date, 1, 7) AS ym, SUM(quantity) AS q FROM production_records WHERE date >= ? GROUP BY ym`,
+    `${months[0]}-01`
+  );
+  const byMonth = new Map(grouped.map((g) => [g.ym, g.q]));
+  const productionByMonth = months.map((ym) => ({ month: ym, quantity: byMonth.get(ym) || 0 }));
+
+  const recentMovements = await all(
+    `SELECT sm.id, sm.type, sm.quantity, sm.date, sm.source, sm.reference,
+            m.name AS mineral, w.name AS warehouse
+     FROM stock_movements sm
+     JOIN minerals m ON m.id = sm.mineral_id
+     JOIN warehouses w ON w.id = sm.warehouse_id
+     ORDER BY sm.date DESC, sm.id DESC LIMIT 8`
+  );
+
+  const upcomingShipments = await all(
+    `SELECT s.id, s.shipment_number, s.status, s.scheduled_date, s.destination, s.tonnage, c.name AS customer
+     FROM shipments s LEFT JOIN customers c ON c.id = s.customer_id
+     WHERE s.status IN ('scheduled', 'in_transit')
+     ORDER BY s.scheduled_date, s.id LIMIT 6`
+  );
+
+  return c.json({
+    kpis: {
+      stockTonnage,
+      bagUnits,
+      stockValue,
+      openOrders,
+      unpaidAmount: unpaid.amount,
+      unpaidCount: unpaid.c,
+      inTransit,
+      scheduledShipments,
+      equipmentDown,
+      monthProduction,
+      pendingExpenseCount: pendingExpenses.c,
+      pendingExpenseAmount: pendingExpenses.amount,
+    },
+    lowStock,
+    productionByMonth,
+    recentMovements,
+    upcomingShipments,
+  });
+});
+
+export default router;

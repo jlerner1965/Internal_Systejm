@@ -23,7 +23,27 @@ database is one file you can download (backup) and restore anywhere.
 
 ---
 
-## Free Option 1 — Google Cloud free VM (recommended)
+## Free Option 0 — Cloudflare, deployed for you (chosen path)
+
+The `worker/` directory contains a full port of the system to Cloudflare
+Workers + D1, built so that Claude can deploy and operate it end-to-end.
+Free permanently on Cloudflare's Workers Free plan (business use permitted),
+no credit card, no server to maintain, HTTPS built in, and the database has
+30-day point-in-time recovery (D1 Time Travel) plus the in-app backup button.
+
+The operator's entire part (~3 minutes, once):
+
+1. Sign up free at **cloudflare.com** (email + password only).
+2. Dashboard → **My Profile → API Tokens → Create Token** → use the
+   **"Edit Cloudflare Workers"** template → under Permissions make sure there
+   is a row **Account · D1 · Edit** (add it if missing) → Create Token.
+3. Hand the token to Claude, who runs the steps in `worker/DEPLOY.md` and
+   returns the live URL (e.g. `https://aragocor.<name>.workers.dev`).
+
+Free-plan headroom vs. this team's usage: 100,000 requests/day and a
+5 GB database — hundreds of times more than a six-person operation needs.
+
+## Free Option 1 — Google Cloud free VM (self-hosted alternative)
 
 Google's Compute Engine free tier includes one **e2-micro** VM per month, free
 permanently, in **us-west1 (Oregon)**, us-central1 or us-east1 — including its

@@ -1,0 +1,120 @@
+import { Hono } from 'hono';
+import { get, all, run, N } from '../db.js';
+import { requireRole } from '../auth.js';
+import { badReq, isStr, isPos, isNonNeg, isDate, isId, today, readBody } from '../validate.js';
+import * as svc from '../services.js';
+
+const router = new Hono();
+
+const LIST_SQL = `
+  SELECT i.*, c.name AS customer, o.order_number,
+         (SELECT IFNULL(SUM(ii.quantity * ii.unit_price), 0) FROM invoice_items ii WHERE ii.invoice_id = i.id) AS total,
+         (SELECT IFNULL(SUM(p.amount), 0) FROM payments p WHERE p.invoice_id = i.id) AS paid
+  FROM invoices i
+  JOIN customers c ON c.id = i.customer_id
+  LEFT JOIN orders o ON o.id = i.order_id`;
+
+const withOverdue = (inv) => ({
+  ...inv,
+  overdue: !['paid', 'void'].includes(inv.status) && !!inv.due_date && inv.due_date < today(),
+});
+
+router.get('/', async (c) => c.json((await all(`${LIST_SQL} ORDER BY i.id DESC`)).map(withOverdue)));
+
+router.get('/:id', async (c) => {
+  const id = Number(c.req.param('id'));
+  const invoice = await get(`${LIST_SQL} WHERE i.id = ?`, id);
+  if (!invoice) return c.json({ error: 'Invoice not found' }, 404);
+  invoice.items = await all('SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY id', id);
+  invoice.payments = await all('SELECT * FROM payments WHERE invoice_id = ? ORDER BY date, id', id);
+  return c.json(withOverdue(invoice));
+});
+
+router.post('/', requireRole('manager'), async (c) => {
+  const b = await readBody(c);
+  if (!isId(b.customer_id) || !(await get('SELECT id FROM customers WHERE id = ?', b.customer_id))) throw badReq('Unknown customer');
+  if (!isDate(b.issue_date)) throw badReq('Issue date is required (YYYY-MM-DD)');
+  if (b.due_date != null && b.due_date !== '' && !isDate(b.due_date)) throw badReq('Due date must be YYYY-MM-DD');
+  if (!Array.isArray(b.items) || b.items.length === 0) throw badReq('At least one line item is required');
+  for (const it of b.items) {
+    if (!isStr(it.description)) throw badReq('Each line needs a description');
+    if (!isPos(it.quantity)) throw badReq('Line quantity must be greater than 0');
+    if (!isNonNeg(it.unit_price)) throw badReq('Line unit price must be ≥ 0');
+  }
+  const id = await svc.withDocNumberRetry(async () => {
+    const number = await svc.nextDocNumber('INV', 'invoices', 'invoice_number', b.issue_date);
+    const r = await run(
+      `INSERT INTO invoices (invoice_number, customer_id, issue_date, due_date, notes, created_by)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      number, b.customer_id, b.issue_date, N(b.due_date), N(b.notes?.trim()), c.get('user').id
+    );
+    const invId = Number(r.lastInsertRowid);
+    try {
+      for (const it of b.items) {
+        await run(
+          'INSERT INTO invoice_items (invoice_id, mineral_id, description, quantity, unit_price) VALUES (?, ?, ?, ?, ?)',
+          invId, isId(it.mineral_id) ? it.mineral_id : null, it.description.trim(), it.quantity, it.unit_price
+        );
+      }
+    } catch (err) {
+      await run('DELETE FROM invoices WHERE id = ?', invId); // items cascade
+      throw err;
+    }
+    return invId;
+  });
+  return c.json(withOverdue(await get(`${LIST_SQL} WHERE i.id = ?`, id)), 201);
+});
+
+router.post('/:id/payments', requireRole('manager'), async (c) => {
+  const id = Number(c.req.param('id'));
+  const b = await readBody(c);
+  if (!isDate(b.date)) throw badReq('Payment date is required (YYYY-MM-DD)');
+  if (!isPos(b.amount)) throw badReq('Amount must be greater than 0');
+  const invoice = await get('SELECT id FROM invoices WHERE id = ?', id);
+  if (!invoice) return c.json({ error: 'Invoice not found' }, 404);
+  const { total, paid } = await svc.invoiceTotals(id);
+  if (b.amount > total - paid + 1e-9) {
+    return c.json({ error: `Payment exceeds outstanding balance ($${(total - paid).toFixed(2)})` }, 409);
+  }
+  await svc.addPayment(id, {
+    date: b.date, amount: b.amount,
+    method: isStr(b.method) ? b.method : null,
+    reference: isStr(b.reference) ? b.reference.trim() : null,
+    notes: isStr(b.notes) ? b.notes.trim() : null,
+  });
+  return c.json(withOverdue(await get(`${LIST_SQL} WHERE i.id = ?`, id)), 201);
+});
+
+router.delete('/:id/payments/:paymentId', requireRole('manager'), async (c) => {
+  const id = Number(c.req.param('id'));
+  const payment = await get('SELECT * FROM payments WHERE id = ? AND invoice_id = ?', Number(c.req.param('paymentId')), id);
+  if (!payment) return c.json({ error: 'Payment not found' }, 404);
+  await run('DELETE FROM payments WHERE id = ?', payment.id);
+  await svc.recomputeInvoiceStatus(id);
+  return c.json({ ok: true });
+});
+
+router.post('/:id/void', requireRole('manager'), async (c) => {
+  const id = Number(c.req.param('id'));
+  const invoice = await get('SELECT * FROM invoices WHERE id = ?', id);
+  if (!invoice) return c.json({ error: 'Invoice not found' }, 404);
+  if (invoice.status === 'void') return c.json({ error: 'Invoice is already void' }, 409);
+  if (await get('SELECT id FROM payments WHERE invoice_id = ? LIMIT 1', id)) {
+    return c.json({ error: 'Cannot void an invoice with recorded payments' }, 409);
+  }
+  await run(`UPDATE invoices SET status = 'void' WHERE id = ?`, id);
+  return c.json(withOverdue(await get(`${LIST_SQL} WHERE i.id = ?`, id)));
+});
+
+router.delete('/:id', requireRole('manager'), async (c) => {
+  const id = Number(c.req.param('id'));
+  const invoice = await get('SELECT * FROM invoices WHERE id = ?', id);
+  if (!invoice) return c.json({ error: 'Invoice not found' }, 404);
+  if (await get('SELECT id FROM payments WHERE invoice_id = ? LIMIT 1', id)) {
+    return c.json({ error: 'Cannot delete an invoice with recorded payments' }, 409);
+  }
+  await run('DELETE FROM invoices WHERE id = ?', id);
+  return c.json({ ok: true });
+});
+
+export default router;
