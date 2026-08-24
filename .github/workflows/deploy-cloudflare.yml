@@ -83,6 +83,16 @@ jobs:
             echo "seeding skipped (user rows: $USERS)"
           fi
 
+      - name: Apply data patches (if any)
+        run: |
+          set -euo pipefail
+          if [ -s patches/live.sql ]; then
+            npx wrangler d1 execute aragocor --remote -y --file patches/live.sql
+            echo "patches applied"
+          else
+            echo "no pending patches"
+          fi
+
       - name: Build client
         run: npm run build --prefix ../client
 
