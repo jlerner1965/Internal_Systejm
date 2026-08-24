@@ -12,11 +12,11 @@ on:
         required: false
         type: string
       seed:
-        description: Load demo data if the database is empty
+        description: demo = load demo data if DB empty · skip = never touch data · real = GO-LIVE (wipe everything, load real master data, new passwords)
         required: false
         default: demo
         type: choice
-        options: [demo, skip]
+        options: [demo, skip, real]
 
 run-name: Deploy to Cloudflare (${{ inputs.seed }})
 concurrency: deploy-cloudflare
@@ -57,6 +57,7 @@ jobs:
       - name: Database schema (skips without D1 permission — already applied)
         env:
           CLOUDFLARE_API_TOKEN: ${{ inputs.cf_d1_token || inputs.cf_token }}
+          SEED_MODE: ${{ inputs.seed == 'real' && 'real' || 'demo' }}
         run: |
           set -euo pipefail
           npx wrangler d1 create aragocor 2>/dev/null || echo "database exists (or token lacks D1 — fine, it is provisioned)"
@@ -67,15 +68,42 @@ jobs:
             echo "schema step skipped — token lacks D1 permission and the schema is already in place"
           fi
 
-      - name: Seed demo data (first deploy only)
+      - name: Seed data
         id: seed
         env:
           CLOUDFLARE_API_TOKEN: ${{ inputs.cf_d1_token || inputs.cf_token }}
         run: |
           set -euo pipefail
+          COUNT_SQL="SELECT 'users' AS t, COUNT(*) AS c FROM users UNION ALL SELECT 'minerals', COUNT(*) FROM minerals UNION ALL SELECT 'warehouses', COUNT(*) FROM warehouses UNION ALL SELECT 'mine_sites', COUNT(*) FROM mine_sites UNION ALL SELECT 'customers', COUNT(*) FROM customers UNION ALL SELECT 'equipment', COUNT(*) FROM equipment UNION ALL SELECT 'budgets', COUNT(*) FROM budgets UNION ALL SELECT 'stock_movements', COUNT(*) FROM stock_movements UNION ALL SELECT 'production_records', COUNT(*) FROM production_records UNION ALL SELECT 'orders', COUNT(*) FROM orders UNION ALL SELECT 'invoices', COUNT(*) FROM invoices UNION ALL SELECT 'shipments', COUNT(*) FROM shipments UNION ALL SELECT 'expenses', COUNT(*) FROM expenses"
+          counts() {
+            npx wrangler d1 execute aragocor --remote -y --command "$COUNT_SQL" --json \
+              | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{for(const r of JSON.parse(d)[0].results)console.log(r.t+'='+r.c)})"
+          }
           USERS=$(npx wrangler d1 execute aragocor --remote -y --command "SELECT COUNT(*) AS c FROM users" --json 2>/dev/null | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>console.log(JSON.parse(d)[0].results[0].c))" || echo "unknown")
           echo "existing user rows: $USERS"
-          if [ "$USERS" = "0" ] && [ "${{ inputs.seed }}" = "demo" ]; then
+          if [ "${{ inputs.seed }}" = "real" ]; then
+            echo "GO-LIVE: wiping ALL existing rows (restorable ~30 days via D1 Time Travel), then loading real master data."
+            echo "--- row counts BEFORE wipe ---"; counts || true
+            npx wrangler d1 execute aragocor --remote -y --file wipe.sql
+            npx wrangler d1 execute aragocor --remote -y --file seed-real.sql
+            CREDS=$(node scripts/randomize-passwords.js)
+            npx wrangler d1 execute aragocor --remote -y --file passwords.sql
+            echo "--- row counts AFTER go-live seed ---"
+            AFTER=$(counts); echo "$AFTER"
+            {
+              echo "### GO-LIVE complete — new login credentials (save these)"
+              echo '```'
+              echo "$CREDS"
+              echo '```'
+              echo "Row counts after seed:"
+              echo '```'
+              echo "$AFTER"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "CREDENTIALS_BEGIN"
+            echo "$CREDS"
+            echo "CREDENTIALS_END"
+          elif [ "$USERS" = "0" ] && [ "${{ inputs.seed }}" = "demo" ]; then
             npx wrangler d1 execute aragocor --remote -y --file seed-demo.sql
             CREDS=$(node scripts/randomize-passwords.js)
             npx wrangler d1 execute aragocor --remote -y --file passwords.sql
@@ -123,10 +151,14 @@ jobs:
           set -euo pipefail
           npx wrangler deploy 2>&1 | tee deploy.log
 
-      - name: Session secret (first deploy only)
+      - name: Session secret
         run: |
           set -euo pipefail
-          if ! npx wrangler secret list | grep -q JWT_SECRET; then
+          if [ "${{ inputs.seed }}" = "real" ]; then
+            # Go-live: rotate so every practice-era login cookie is invalidated.
+            openssl rand -hex 32 | npx wrangler secret put JWT_SECRET
+            echo "JWT_SECRET rotated — all existing sessions signed out"
+          elif ! npx wrangler secret list | grep -q JWT_SECRET; then
             openssl rand -hex 32 | npx wrangler secret put JWT_SECRET
           else
             echo "JWT_SECRET already set"
