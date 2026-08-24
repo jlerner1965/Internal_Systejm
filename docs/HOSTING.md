@@ -3,23 +3,94 @@
 The system is a Node.js server with its database in a single SQLite file, so it
 needs a host with a **persistent disk**. Serverless platforms (Vercel, Netlify,
 AWS Lambda) wipe local files on every restart and would lose your data — do not
-deploy there without first migrating the database layer.
+deploy there without first migrating the database layer. The same applies to
+**free tiers of Render/Railway/Fly**: their free instances have no persistent
+disk, so the database would be erased on every restart. Do not use them.
 
 ## Where to host — comparison
 
 | Option | Cost | Effort | Best when |
 |---|---|---|---|
-| **Render** (recommended) | ~$7/mo | ~10 min, no server admin | You want a URL for the whole team with HTTPS, auto-deploy on every git push, and zero maintenance |
-| **Railway** | ~$5/mo usage-based | ~10 min | Same idea as Render; slightly more hands-on volume setup |
-| **VPS with Docker** (DigitalOcean, Lightsail, Hetzner) | ~$6–12/mo | ~30–45 min, some Linux comfort | You want full control and your own server |
-| **Office PC with Docker** | $0 | ~15 min | Only people on the office network need access |
+| **Oracle Cloud Always Free VM** | **$0 forever** | ~30 min once | You want free with 24/7 access for the whole team (card required at signup for identity, not charged) |
+| **Google Cloud free e2-micro VM** | **$0 forever** | ~30 min once | Same as Oracle; alternative if Oracle signup gives trouble |
+| **Office PC with Docker** | $0 | ~15 min | A PC at the site stays on; simplest free option |
+| **Render** | ~$7/mo | ~10 min | You want zero server admin: managed HTTPS URL, auto-deploy on git push |
+| **Railway** | ~$5/mo usage-based | ~10 min | Same idea as Render |
+| **VPS** (DigitalOcean, Lightsail, Hetzner) | ~$6–12/mo | ~30 min | Paid server with more headroom |
 
-All four run the identical code; you can start on Render and move later — the
+All options run the identical code; you can start free and move later — the
 database is one file you can download (backup) and restore anywhere.
 
 ---
 
-## Option A — Render (recommended)
+## Free Option 1 — Oracle Cloud Always Free server (recommended free)
+
+Oracle's Always Free tier includes small VMs that are free permanently (not a
+trial). Signup requires a credit card for identity verification — it is not
+charged on Always Free resources.
+
+1. **Get a free domain name** (2 min): go to **duckdns.org**, sign in with
+   Google or GitHub, and create a subdomain, e.g. `aragocor.duckdns.org`.
+   Leave the tab open — you'll paste the server IP into it in step 3.
+2. **Create the free server** (~15 min):
+   - Sign up at **oracle.com/cloud/free** (choose a home region near you,
+     e.g. US West — San Jose).
+   - Console → **Compute → Instances → Create instance**.
+   - Image: **Ubuntu 24.04**. Shape: **Ampere A1.Flex** (up to 4 cores /
+     24 GB is free — pick 2 cores / 8 GB; if "out of capacity", use
+     **VM.Standard.E2.1.Micro** instead).
+   - Under Networking, keep the defaults ("Create new VCN", assign a public
+     IPv4 address). Download/generate the SSH key it offers. Create.
+   - Open the web ports: on the instance page click the **subnet** → its
+     **security list** → **Add Ingress Rules**: Source `0.0.0.0/0`, protocol
+     TCP, destination ports `80,443`.
+3. **Point your DuckDNS name at the server**: copy the instance's public IP
+   into the "current ip" box on duckdns.org.
+4. **Install the system** — SSH in (`ssh -i <key> ubuntu@<public-ip>`, or use
+   the browser-based Cloud Shell console connection) and run:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/jlerner1965/Internal_Systejm/claude/aragocor-minerals-system-38y24z/deploy/setup-server.sh -o setup-server.sh
+   sudo DOMAIN=aragocor.duckdns.org bash setup-server.sh
+   ```
+
+   The script installs Docker, adds swap on small VMs, opens the firewall,
+   downloads the code and starts the system behind automatic HTTPS
+   (Let's Encrypt via Caddy). First build takes a few minutes.
+5. Open `https://aragocor.duckdns.org`, sign in, and **change every password
+   immediately**.
+
+**Updating later:** SSH in and run the same `sudo DOMAIN=... bash
+setup-server.sh` again — it pulls the latest code and rebuilds.
+
+Google Cloud works the same way: create the always-free **e2-micro** VM
+(regions us-west1 / us-central1 / us-east1, standard persistent disk ≤ 30 GB),
+allow HTTP/HTTPS traffic in its firewall settings, then run the same script.
+
+## Free Option 2 — a PC at the office
+
+If a PC at the site stays on, install **Docker Desktop**, then in a terminal:
+
+```bash
+git clone https://github.com/jlerner1965/Internal_Systejm.git
+cd Internal_Systejm
+docker compose up -d --build
+```
+
+Everyone on the office network can use `http://<that-PC's-IP>:4000`. For
+access from outside the office, prefer Free Option 1 — exposing a home/office
+PC to the internet safely requires extra setup (a Cloudflare Tunnel with your
+own domain, or router port-forwarding plus the HTTPS compose file).
+
+**Free-hosting honesty note:** free servers come with you being the backup
+plan. Use **Users & Access → Download backup** weekly and keep the file
+somewhere safe (the expense policy's 7-year retention depends on it). If the
+team would rather never think about servers, Render at ~$7/month below is the
+managed version of exactly this setup.
+
+---
+
+## Option A — Render (easiest managed option, ~$7/mo)
 
 The repository already contains `render.yaml`, so setup is a "Blueprint"
 deploy:
@@ -112,6 +183,10 @@ then set `COOKIE_SECURE=1` and `TRUST_PROXY=1` in `docker-compose.yml` and
 
 ## Go-live checklist
 
+0. **Make the GitHub repository private** (repo → Settings → General → Danger
+   Zone → Change visibility): it contains the business plan and operating
+   figures. If a free server clones the repo after that, use a fine-grained
+   read-only personal access token in `REPO_URL` (see `deploy/setup-server.sh`).
 1. Deploy with `SEED_DEMO=1` first and let the team practice on the demo data.
 2. When ready for real records: set `SEED_DEMO=0` (and optionally
    `ADMIN_PASSWORD`), delete the database file on the disk, and redeploy —

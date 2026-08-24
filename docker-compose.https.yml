@@ -1,0 +1,35 @@
+# HTTPS deployment behind Caddy (automatic Let's Encrypt certificates).
+# Needs a public domain pointing at this server — a free DuckDNS name works.
+#
+#   DOMAIN=aragocor.duckdns.org docker compose -f docker-compose.https.yml up -d --build
+#
+services:
+  aragocor:
+    build: .
+    restart: unless-stopped
+    environment:
+      - COOKIE_SECURE=1
+      - TRUST_PROXY=1
+      - SEED_DEMO=${SEED_DEMO:-1}
+    volumes:
+      - aragocor-data:/data
+    expose:
+      - "4000"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - aragocor
+    ports:
+      - "80:80"
+      - "443:443"
+    command: caddy reverse-proxy --from ${DOMAIN} --to aragocor:4000
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  aragocor-data:
+  caddy-data:
+  caddy-config:
