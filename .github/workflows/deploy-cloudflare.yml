@@ -16,7 +16,8 @@ on:
 
 run-name: Deploy to Cloudflare (${{ inputs.seed }})
 concurrency: deploy-cloudflare
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   deploy:
