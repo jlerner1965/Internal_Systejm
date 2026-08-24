@@ -94,18 +94,6 @@ jobs:
           GETRESP=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API")
           echo "GET subdomain: $GETRESP"
           SUB=$(echo "$GETRESP" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{console.log(JSON.parse(d).result.subdomain||'')}catch{console.log('')}})")
-          if [ -z "$SUB" ]; then
-            for cand in aragocor-minerals aragocor aragocor-internal; do
-              RESP=$(curl -s -X PUT -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' \
-                       -d "{\"subdomain\":\"$cand\"}" "$API")
-              echo "PUT $cand: $RESP"
-              OK=$(echo "$RESP" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{console.log(JSON.parse(d).success===true?'yes':'no')}catch{console.log('no')}})")
-              if [ "$OK" = "yes" ]; then
-                SUB=$cand
-                break
-              fi
-            done
-          fi
           echo "sub=$SUB" >> "$GITHUB_OUTPUT"
           echo "workers.dev subdomain: ${SUB:-<none — claim one in the dashboard>}"
 
@@ -142,6 +130,15 @@ jobs:
             sleep 6
             [ "$i" = 12 ] && { echo "health check failed"; exit 1; }
           done
+          # Full login-stack check: a wrong password must return the clean 401
+          # JSON (exercises routing, the D1 user lookup, and PBKDF2 within the
+          # Workers CPU budget). Anything else is a real failure.
+          LOGIN=$(curl -s -X POST "$URL/api/auth/login" -H 'Content-Type: application/json' \
+                    -d '{"username":"admin","password":"definitely-not-the-password"}')
+          echo "login probe: $LOGIN"
+          echo "$LOGIN" | grep -q 'Invalid username or password' || { echo "login stack check failed"; exit 1; }
+          SPA=$(curl -fsS "$URL/" | head -c 100)
+          echo "$SPA" | grep -qi '<!doctype html>' || { echo "SPA shell check failed"; exit 1; }
           echo "LIVE_URL=$URL"
-          echo "### Deployed" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Deployed and verified" >> "$GITHUB_STEP_SUMMARY"
           echo "$URL" >> "$GITHUB_STEP_SUMMARY"
