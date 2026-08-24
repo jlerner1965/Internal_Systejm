@@ -74,35 +74,43 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ inputs.cf_d1_token || inputs.cf_token }}
         run: |
           set -euo pipefail
-          COUNT_SQL="SELECT 'users' AS t, COUNT(*) AS c FROM users UNION ALL SELECT 'minerals', COUNT(*) FROM minerals UNION ALL SELECT 'warehouses', COUNT(*) FROM warehouses UNION ALL SELECT 'mine_sites', COUNT(*) FROM mine_sites UNION ALL SELECT 'customers', COUNT(*) FROM customers UNION ALL SELECT 'equipment', COUNT(*) FROM equipment UNION ALL SELECT 'budgets', COUNT(*) FROM budgets UNION ALL SELECT 'stock_movements', COUNT(*) FROM stock_movements UNION ALL SELECT 'production_records', COUNT(*) FROM production_records UNION ALL SELECT 'orders', COUNT(*) FROM orders UNION ALL SELECT 'invoices', COUNT(*) FROM invoices UNION ALL SELECT 'shipments', COUNT(*) FROM shipments UNION ALL SELECT 'expenses', COUNT(*) FROM expenses"
+          # D1 rejected a 13-way UNION ALL over --command (run 11), so counts
+          # use one row of scalar subqueries — the single-SELECT shape that has
+          # worked in every run — and are best-effort: they must never be able
+          # to fail the step, least of all before credentials are printed.
+          COUNT_SQL="SELECT (SELECT COUNT(*) FROM users) AS users, (SELECT COUNT(*) FROM minerals) AS minerals, (SELECT COUNT(*) FROM warehouses) AS warehouses, (SELECT COUNT(*) FROM mine_sites) AS mine_sites, (SELECT COUNT(*) FROM customers) AS customers, (SELECT COUNT(*) FROM equipment) AS equipment, (SELECT COUNT(*) FROM budgets) AS budgets, (SELECT COUNT(*) FROM stock_movements) AS stock_movements, (SELECT COUNT(*) FROM production_records) AS production_records, (SELECT COUNT(*) FROM orders) AS orders, (SELECT COUNT(*) FROM invoices) AS invoices, (SELECT COUNT(*) FROM shipments) AS shipments, (SELECT COUNT(*) FROM expenses) AS expenses"
           counts() {
-            npx wrangler d1 execute aragocor --remote -y --command "$COUNT_SQL" --json \
-              | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{for(const r of JSON.parse(d)[0].results)console.log(r.t+'='+r.c)})"
+            npx wrangler d1 execute aragocor --remote -y --command "$COUNT_SQL" --json 2>/dev/null \
+              | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{const j=JSON.parse(d);const row=(Array.isArray(j)?j[0]:j).results[0];for(const k of Object.keys(row))console.log(k+'='+row[k])}catch(e){console.log('counts unavailable')}})" \
+              || echo "counts unavailable"
           }
           USERS=$(npx wrangler d1 execute aragocor --remote -y --command "SELECT COUNT(*) AS c FROM users" --json 2>/dev/null | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>console.log(JSON.parse(d)[0].results[0].c))" || echo "unknown")
           echo "existing user rows: $USERS"
           if [ "${{ inputs.seed }}" = "real" ]; then
             echo "GO-LIVE: wiping ALL existing rows (restorable ~30 days via D1 Time Travel), then loading real master data."
-            echo "--- row counts BEFORE wipe ---"; counts || true
             npx wrangler d1 execute aragocor --remote -y --file wipe.sql
             npx wrangler d1 execute aragocor --remote -y --file seed-real.sql
             CREDS=$(node scripts/randomize-passwords.js)
             npx wrangler d1 execute aragocor --remote -y --file passwords.sql
-            echo "--- row counts AFTER go-live seed ---"
-            AFTER=$(counts); echo "$AFTER"
+            # Credentials first — nothing that can fail may run before this.
             {
               echo "### GO-LIVE complete — new login credentials (save these)"
               echo '```'
               echo "$CREDS"
               echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "CREDENTIALS_BEGIN"
+            echo "$CREDS"
+            echo "CREDENTIALS_END"
+            echo "--- row counts AFTER go-live seed ---"
+            AFTER=$(counts) || AFTER="counts unavailable"
+            echo "$AFTER"
+            {
               echo "Row counts after seed:"
               echo '```'
               echo "$AFTER"
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
-            echo "CREDENTIALS_BEGIN"
-            echo "$CREDS"
-            echo "CREDENTIALS_END"
           elif [ "$USERS" = "0" ] && [ "${{ inputs.seed }}" = "demo" ]; then
             npx wrangler d1 execute aragocor --remote -y --file seed-demo.sql
             CREDS=$(node scripts/randomize-passwords.js)
