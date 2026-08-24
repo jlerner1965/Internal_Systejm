@@ -11,8 +11,8 @@ disk, so the database would be erased on every restart. Do not use them.
 
 | Option | Cost | Effort | Best when |
 |---|---|---|---|
-| **Oracle Cloud Always Free VM** | **$0 forever** | ~30 min once | You want free with 24/7 access for the whole team (card required at signup for identity, not charged) |
-| **Google Cloud free e2-micro VM** | **$0 forever** | ~30 min once | Same as Oracle; alternative if Oracle signup gives trouble |
+| **Google Cloud free e2-micro VM** (recommended) | **$0 forever** | ~30 min once | You want free with 24/7 team access and the smoothest setup (card at signup for identity, not charged; browser SSH built in) |
+| **Oracle Cloud Always Free VM** | **$0 forever** | ~30 min once | More powerful free hardware (Ampere), but clunkier signup and console |
 | **Office PC with Docker** | $0 | ~15 min | A PC at the site stays on; simplest free option |
 | **Render** | ~$7/mo | ~10 min | You want zero server admin: managed HTTPS URL, auto-deploy on git push |
 | **Railway** | ~$5/mo usage-based | ~10 min | Same idea as Render |
@@ -23,7 +23,67 @@ database is one file you can download (backup) and restore anywhere.
 
 ---
 
-## Free Option 1 — Oracle Cloud Always Free server (recommended free)
+## Free Option 1 — Google Cloud free VM (recommended)
+
+Google's Compute Engine free tier includes one **e2-micro** VM per month, free
+permanently, in **us-west1 (Oregon)**, us-central1 or us-east1 — including its
+external IP address (exempt from Google's IPv4 charge). Signup requires a card
+for identity verification; the free-tier VM itself is not charged. The only
+metered item is network traffic beyond 1 GB/month to North America — this
+system's pages are tiny, so a 6-person team stays comfortably under it
+(worst case: a few cents).
+
+### One-time setup (~30 minutes)
+
+1. **Free domain** (2 min): at **duckdns.org**, sign in with Google and create
+   a subdomain, e.g. `aragocor.duckdns.org`. Leave the tab open.
+2. **Google Cloud account**: sign up at **cloud.google.com/free** (card for
+   identity). Signup starts a 90-day $300 trial — at some point the console
+   will offer **"Activate full account"**: do it (before the 90 days end),
+   otherwise Google *stops* the VM when the trial expires. The free tier
+   continues after activation; you only ever pay for non-free usage, which
+   this setup avoids.
+3. **Create the server**: Console → **Compute Engine → VM instances** (enable
+   the API when prompted) → **Create instance**:
+   - Name `aragocor`; Region **us-west1 (Oregon)**, any zone.
+   - Machine: series **E2**, type **e2-micro** (the free-tier size).
+   - **OS and storage → Change**: Ubuntu **24.04 LTS**, size **30 GB**, and
+     switch disk type to **Standard persistent disk** — the default
+     "Balanced" disk is *not* in the free tier.
+   - **Networking**: check **Allow HTTP traffic** and **Allow HTTPS traffic**.
+   - Create.
+4. **Make the IP permanent**: Console → **VPC network → IP addresses** → next
+   to the VM's external IP choose **Reserve** (name it `aragocor-ip`). A
+   reserved IP attached to the running free VM stays free; without this, the
+   address changes if the VM is ever stopped and your domain breaks.
+5. **Point the domain at it**: copy the VM's **External IP** into the
+   "current ip" box on duckdns.org → update.
+6. **Install the system**: on the VM instances page click **SSH** (a browser
+   terminal opens — no keys needed) and paste, using your own DuckDNS name:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/jlerner1965/Internal_Systejm/claude/aragocor-minerals-system-38y24z/deploy/setup-server.sh -o setup-server.sh
+   sudo DOMAIN=aragocor.duckdns.org bash setup-server.sh
+   ```
+
+   The script installs Docker, adds swap for the small VM, downloads the code
+   and starts everything behind automatic HTTPS. First build takes ~5–10
+   minutes on this machine — let it finish.
+7. Open `https://<your-name>.duckdns.org`, sign in, and **change every
+   password immediately** (Users & Access). Optional but wise: Console →
+   **Billing → Budgets & alerts** → create a $1 budget so you'd be emailed if
+   anything ever started costing money.
+
+**Updating later:** click SSH again and re-run the same
+`sudo DOMAIN=... bash setup-server.sh` — it pulls the latest code and rebuilds.
+
+**Note on repo visibility:** the install command above downloads from the
+GitHub repo, so it works while the repo is public. If you make the repo
+private first (recommended once deployed), use a fine-grained read-only
+personal access token via `REPO_URL` — see the header of
+`deploy/setup-server.sh`.
+
+## Free Option 2 — Oracle Cloud Always Free server
 
 Oracle's Always Free tier includes small VMs that are free permanently (not a
 trial). Signup requires a credit card for identity verification — it is not
@@ -63,11 +123,7 @@ charged on Always Free resources.
 **Updating later:** SSH in and run the same `sudo DOMAIN=... bash
 setup-server.sh` again — it pulls the latest code and rebuilds.
 
-Google Cloud works the same way: create the always-free **e2-micro** VM
-(regions us-west1 / us-central1 / us-east1, standard persistent disk ≤ 30 GB),
-allow HTTP/HTTPS traffic in its firewall settings, then run the same script.
-
-## Free Option 2 — a PC at the office
+## Free Option 3 — a PC at the office
 
 If a PC at the site stays on, install **Docker Desktop**, then in a terminal:
 
