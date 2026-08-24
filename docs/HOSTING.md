@@ -58,30 +58,29 @@ system's pages are tiny, so a 6-person team stays comfortably under it
    address changes if the VM is ever stopped and your domain breaks.
 5. **Point the domain at it**: copy the VM's **External IP** into the
    "current ip" box on duckdns.org → update.
-6. **Install the system**: on the VM instances page click **SSH** (a browser
-   terminal opens — no keys needed) and paste, using your own DuckDNS name:
+6. **Get the code onto the server** (works with the private repo — no tokens):
+   - On your computer, open the GitHub repo while signed in →
+     green **Code** button → **Download ZIP**.
+   - In the VM's browser window click **SSH**. In that window's top-right
+     menu (gear icon) choose **Upload file** and pick the ZIP you downloaded.
+   - Then paste this (replace the domain with your own DuckDNS name):
 
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/jlerner1965/Internal_Systejm/claude/aragocor-minerals-system-38y24z/deploy/setup-server.sh -o setup-server.sh
-   sudo DOMAIN=aragocor.duckdns.org bash setup-server.sh
+   sudo DOMAIN=aragocor.duckdns.org bash -c 'set -e; apt-get -qq update; apt-get -qq install -y unzip >/dev/null; Z=$(ls -t /home/*/Internal_Systejm-*.zip | head -1); rm -rf /opt/aragocor /opt/aragocor-unzip; unzip -q "$Z" -d /opt/aragocor-unzip; mv /opt/aragocor-unzip/* /opt/aragocor; bash /opt/aragocor/deploy/setup-server.sh'
    ```
 
-   The script installs Docker, adds swap for the small VM, downloads the code
-   and starts everything behind automatic HTTPS. First build takes ~5–10
-   minutes on this machine — let it finish.
+   The script installs Docker, adds swap for the small VM, and starts
+   everything behind automatic HTTPS. First build takes ~5–10 minutes on this
+   machine — let it finish.
 7. Open `https://<your-name>.duckdns.org`, sign in, and **change every
    password immediately** (Users & Access). Optional but wise: Console →
    **Billing → Budgets & alerts** → create a $1 budget so you'd be emailed if
    anything ever started costing money.
 
-**Updating later:** click SSH again and re-run the same
-`sudo DOMAIN=... bash setup-server.sh` — it pulls the latest code and rebuilds.
-
-**Note on repo visibility:** the install command above downloads from the
-GitHub repo, so it works while the repo is public. If you make the repo
-private first (recommended once deployed), use a fine-grained read-only
-personal access token via `REPO_URL` — see the header of
-`deploy/setup-server.sh`.
+**Updating later:** repeat step 6 with a freshly downloaded ZIP — same three
+actions, same pasted command. (If updates become frequent, a read-only GitHub
+deploy key or fine-grained token lets the server pull updates itself with one
+command — see the header of `deploy/setup-server.sh`.)
 
 ## Free Option 2 — Oracle Cloud Always Free server
 
@@ -106,16 +105,11 @@ charged on Always Free resources.
      TCP, destination ports `80,443`.
 3. **Point your DuckDNS name at the server**: copy the instance's public IP
    into the "current ip" box on duckdns.org.
-4. **Install the system** — SSH in (`ssh -i <key> ubuntu@<public-ip>`, or use
-   the browser-based Cloud Shell console connection) and run:
-
-   ```bash
-   curl -fsSL https://raw.githubusercontent.com/jlerner1965/Internal_Systejm/claude/aragocor-minerals-system-38y24z/deploy/setup-server.sh -o setup-server.sh
-   sudo DOMAIN=aragocor.duckdns.org bash setup-server.sh
-   ```
-
-   The script installs Docker, adds swap on small VMs, opens the firewall,
-   downloads the code and starts the system behind automatic HTTPS
+4. **Install the system** — SSH in (`ssh -i <key> ubuntu@<public-ip>`) and get
+   the code aboard the same way as Free Option 1 step 6: download the repo ZIP
+   from GitHub on your computer, copy it to the server (`scp`), and run the
+   same pasted command. The script installs Docker, adds swap on small VMs,
+   opens the firewall and starts the system behind automatic HTTPS
    (Let's Encrypt via Caddy). First build takes a few minutes.
 5. Open `https://aragocor.duckdns.org`, sign in, and **change every password
    immediately**.

@@ -59,9 +59,15 @@ if command -v ufw >/dev/null 2>&1; then
 fi
 
 # --- get / update the code ---------------------------------------------------
+# Three ways the code can be here:
+#   1. already a git clone            -> pull the latest
+#   2. unpacked from an uploaded ZIP  -> use as-is (private-repo flow, no token)
+#   3. nothing yet                    -> clone (public repo, or tokenized REPO_URL)
 if [ -d "$APP_DIR/.git" ]; then
   echo "==> Updating existing install…"
   git -C "$APP_DIR" pull
+elif [ -f "$APP_DIR/docker-compose.yml" ]; then
+  echo "==> Using the uploaded copy in $APP_DIR (no git — update by uploading a new ZIP)."
 else
   echo "==> Downloading the system…"
   git clone "$REPO_URL" "$APP_DIR"
