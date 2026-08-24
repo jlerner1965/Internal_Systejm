@@ -118,7 +118,12 @@ export default function Users() {
       <PageHeader
         title="Users & Access"
         sub="Accounts and roles — approval authority follows the expense policy matrix"
-        actions={<button className="btn primary" onClick={() => setEditing({})}>New user</button>}
+        actions={
+          <>
+            <a className="btn" href="/api/backup" title="Download a snapshot of the database">Download backup</a>
+            <button className="btn primary" onClick={() => setEditing({})}>New user</button>
+          </>
+        }
       />
       {error && <div className="banner error">{error}</div>}
       <div className="card table-wrap">

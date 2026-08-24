@@ -7,10 +7,18 @@ const { ensureSchema } = require('./schema');
 ensureSchema(db);
 
 const { maybeSeed } = require('./seed');
-if (maybeSeed()) {
+const seeded = maybeSeed();
+if (seeded?.mode === 'demo') {
   console.log('Fresh database detected — seeded demo data for the Stockton operation.');
   console.log('Demo logins: admin/admin123 · donald/donald123 · amit/amit123 (admins) · shane/shane123 · nick/nick123 (managers) · andrew/andrew123 (staff)');
   console.log('Change every password after first sign-in.');
+} else if (seeded?.mode === 'clean') {
+  console.log('Fresh database — clean start (SEED_DEMO=0), no demo data.');
+  console.log(
+    seeded.generatedPassword
+      ? `Admin account created: admin / ${seeded.generatedPassword}  — sign in and change it immediately.`
+      : 'Admin account created with the password from ADMIN_PASSWORD.'
+  );
 }
 
 const { authRequired } = require('./auth');
@@ -18,6 +26,7 @@ const masters = require('./routes/masters');
 
 const app = express();
 app.disable('x-powered-by');
+if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1); // hosted behind a TLS proxy
 app.use(express.json());
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
@@ -36,6 +45,7 @@ app.use('/api/shipments', authRequired, require('./routes/shipments'));
 const expenseRoutes = require('./routes/expenses');
 app.use('/api/expenses', authRequired, expenseRoutes.expenses);
 app.use('/api/budgets', authRequired, expenseRoutes.budgets);
+app.use('/api/backup', authRequired, require('./routes/backup'));
 app.use('/api/dashboard', authRequired, require('./routes/dashboard'));
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 

@@ -2,7 +2,11 @@ const { DatabaseSync } = require('node:sqlite');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const DATA_DIR = path.join(__dirname, '..', 'data');
+// Data directory: with DB_PATH set (hosted deployments) the JWT secret and
+// backups live alongside the database on the same persistent volume.
+const DATA_DIR =
+  process.env.DATA_DIR ||
+  (process.env.DB_PATH ? path.dirname(process.env.DB_PATH) : path.join(__dirname, '..', 'data'));
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const DB_PATH = process.env.DB_PATH || path.join(DATA_DIR, 'aragocor.db');

@@ -84,12 +84,15 @@ function requireRole(minRole) {
   };
 }
 
+// Set COOKIE_SECURE=1 when serving over HTTPS (any hosted deployment).
+const SECURE_FLAG = process.env.COOKIE_SECURE === '1' ? '; Secure' : '';
+
 function setAuthCookie(res, token) {
-  res.setHeader('Set-Cookie', `token=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${12 * 3600}`);
+  res.setHeader('Set-Cookie', `token=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${12 * 3600}${SECURE_FLAG}`);
 }
 
 function clearAuthCookie(res) {
-  res.setHeader('Set-Cookie', 'token=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0');
+  res.setHeader('Set-Cookie', `token=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0${SECURE_FLAG}`);
 }
 
 module.exports = {

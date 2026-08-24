@@ -37,6 +37,10 @@ of the sidebar):
 
 To start from a clean slate, stop the server and delete `server/data/`.
 
+**Hosting for the whole team:** see [docs/HOSTING.md](docs/HOSTING.md) — a
+ready-made Render blueprint (`render.yaml`), Docker/`docker-compose.yml` for
+Railway/VPS/office PC, backups, and the go-live checklist.
+
 ### Development mode (hot reload)
 
 ```bash

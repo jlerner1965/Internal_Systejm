@@ -1,0 +1,7 @@
+node_modules
+**/node_modules
+server/data
+client/dist
+.git
+docs
+*.md

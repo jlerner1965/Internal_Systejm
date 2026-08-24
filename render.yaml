@@ -1,0 +1,25 @@
+# Render Blueprint — deploys the AragoCor internal system with HTTPS and a
+# persistent disk for the SQLite database.
+# On render.com: New + → Blueprint → select this repository → Apply.
+services:
+  - type: web
+    name: aragocor-internal-system
+    runtime: docker
+    plan: starter # persistent disks require a paid instance (~$7/mo)
+    healthCheckPath: /api/health
+    disk:
+      name: aragocor-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: JWT_SECRET
+        generateValue: true
+      - key: COOKIE_SECURE
+        value: "1"
+      - key: TRUST_PROXY
+        value: "1"
+      # First deploy ships with the Stockton demo data so the team can explore.
+      # For the real go-live: set SEED_DEMO=0 (and optionally ADMIN_PASSWORD),
+      # then wipe the disk or delete /data/aragocor.db — see docs/HOSTING.md.
+      - key: SEED_DEMO
+        value: "1"

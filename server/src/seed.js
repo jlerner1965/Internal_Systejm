@@ -327,11 +327,23 @@ function seedDemoData() {
   return true;
 }
 
+// SEED_DEMO=0 gives a clean production start: no demo data, a single admin
+// account whose password comes from ADMIN_PASSWORD or is generated and
+// printed once in the startup log.
 function maybeSeed() {
   const hasUsers = get('SELECT COUNT(*) AS c FROM users').c > 0;
-  if (hasUsers) return false;
+  if (hasUsers) return null;
+  if (process.env.SEED_DEMO === '0') {
+    const crypto = require('node:crypto');
+    const generated = process.env.ADMIN_PASSWORD ? null : crypto.randomBytes(6).toString('hex');
+    run(
+      'INSERT INTO users (username, password_hash, full_name, role) VALUES (?, ?, ?, ?)',
+      'admin', hashPassword(process.env.ADMIN_PASSWORD || generated), 'System Administrator', 'admin'
+    );
+    return { mode: 'clean', generatedPassword: generated };
+  }
   seedDemoData();
-  return true;
+  return { mode: 'demo' };
 }
 
 module.exports = { maybeSeed };

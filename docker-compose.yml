@@ -1,0 +1,19 @@
+# Run anywhere Docker runs (VPS, office PC):  docker compose up -d --build
+# The database lives in the named volume `aragocor-data`.
+services:
+  aragocor:
+    build: .
+    ports:
+      - "4000:4000"
+    volumes:
+      - aragocor-data:/data
+    environment:
+      # Set COOKIE_SECURE=1 and TRUST_PROXY=1 once behind an HTTPS reverse proxy.
+      - COOKIE_SECURE=0
+      - TRUST_PROXY=0
+      # SEED_DEMO=0 for a clean production start (single admin account).
+      - SEED_DEMO=1
+    restart: unless-stopped
+
+volumes:
+  aragocor-data:
