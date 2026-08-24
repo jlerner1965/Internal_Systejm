@@ -91,17 +91,22 @@ jobs:
           set -euo pipefail
           API="https://api.cloudflare.com/client/v4/accounts/${{ steps.account.outputs.id }}/workers/subdomain"
           # No -f: a 404 here just means no subdomain is registered yet.
-          SUB=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{console.log(JSON.parse(d).result.subdomain||'')}catch{console.log('')}})")
+          GETRESP=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API")
+          echo "GET subdomain: $GETRESP"
+          SUB=$(echo "$GETRESP" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{console.log(JSON.parse(d).result.subdomain||'')}catch{console.log('')}})")
           if [ -z "$SUB" ]; then
-            for cand in aragocor aragocor-minerals aragocor-internal aragocor-sys-$RANDOM; do
-              if curl -fs -X PUT -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' \
-                   -d "{\"subdomain\":\"$cand\"}" "$API" >/dev/null 2>&1; then
+            for cand in aragocor aragocor-minerals aragocor-internal; do
+              RESP=$(curl -s -X PUT -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' \
+                       -d "{\"subdomain\":\"$cand\"}" "$API")
+              echo "PUT $cand: $RESP"
+              OK=$(echo "$RESP" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{console.log(JSON.parse(d).success===true?'yes':'no')}catch{console.log('no')}})")
+              if [ "$OK" = "yes" ]; then
                 SUB=$cand
                 break
               fi
             done
           fi
-          if [ -z "$SUB" ]; then echo "Could not register a workers.dev subdomain"; exit 1; fi
+          if [ -z "$SUB" ]; then echo "Could not register a workers.dev subdomain — see responses above"; exit 1; fi
           echo "sub=$SUB" >> "$GITHUB_OUTPUT"
           echo "workers.dev subdomain: $SUB"
 
