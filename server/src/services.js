@@ -316,7 +316,7 @@ function createExpense(e, userId) {
       `INSERT INTO expenses (expense_number, date, vendor, category, amount, purpose, site_code, receipt_ref, submitted_by)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       number, e.date, e.vendor, e.category, e.amount, e.purpose,
-      e.site_code || 'Stockton', N(e.receipt_ref), userId
+      e.site_code || 'CA-STK-01', N(e.receipt_ref), userId
     );
     const id = Number(r.lastInsertRowid);
     evaluateExpense(id); // auto-approves the under-$500, within-budget tier

@@ -45,14 +45,14 @@ function seedDemoData() {
         name, code, grade, unit, price, minStock, description
       ).lastInsertRowid
     );
-  const pRaw = addMineral('Aragonite — Raw Cargo', 'ARG-RAW', 'As-discharged, moist', 't', 180, 1000,
-    'Marine oolitic aragonite as discharged from vessel, before drying and screening.');
+  const pRaw = addMineral('Aragonite — Raw Cargo', 'ARG-RAW', 'As-discharged, moist', 't', 161.94, 1000,
+    'Marine oolitic aragonite as discharged from vessel. Valued at landed cost: $5,319,323 obligation over 32,850 t = $161.94/t (operating model, Site Inputs E).');
   const pBulk = addMineral('Aragonite — Bulk', 'ARG-B', 'Dried & screened, oolitic', 't', 260, 500,
     'Processed bulk aragonite. Current offtake: GEO at 1,500 T/month.');
   const pSack = addMineral('Aragonite — Super Sacks', 'ARG-SS', 'Dried & screened, ~1 t sacks', 't', 280, 200,
     'Bulk product filled into super sacks (LSI filling line, $10/t).');
-  const pBag = addMineral('Aragonite — 50 lb Bags', 'ARG-50', 'Retail-grade, 50 lb poly bags', 'bag', 9.5, 2000,
-    'Launch SKU for aquarium / landscape / ag channels. 40 bags ≈ 1 tonne.');
+  const pBag = addMineral('Aragonite — 50 lb Bags', 'ARG-50', 'Retail-grade, 50 lb poly bags', 'bag', 7.5, 2000,
+    'Launch SKU for aquarium / landscape / ag channels. 40 bags = 1 short ton. PRICE UNVERIFIED — $7.50/bag equals the operating model\'s $300/t upside case; no quoted bag price exists yet.');
   const pFines = addMineral('Aragonite — Fines', 'ARG-F', 'Screening byproduct', 't', 45, 0,
     'Fine fraction from screening — soil amendment market (OMRI application filed).');
 
@@ -69,7 +69,7 @@ function seedDemoData() {
   const siteStockton = addSite('Stockton Processing Facility', 'Port of Stockton, California', 'active', 'Shane',
     'Dryer + portable Powerscreen line. Current ~1,500 t/mo; target 3,000 t/mo.');
   addSite('Ocean Source — Marine Aragonite', 'Offshore dredge source (cargo by bulk vessel)', 'active', null,
-    'Raw material source. Cargo FOB + ocean freight paid down monthly.');
+    'Raw material source. Landed obligation $5,319,323 (FOB $3,077,040 + ocean freight $2,242,283) over ~32,850 t; $150,000 paid to date. Paid down monthly.');
   addSite('Site 2 — U.S. Expansion (planned)', 'To be selected — transferable site model', 'paused', null,
     'Second processing & sales site replicating the Stockton model.');
 
@@ -266,9 +266,14 @@ function seedDemoData() {
   confirm(oWater);
 
   // ---- monthly budgets (policy §7) -------------------------------------------
+  // Caps per the operating model: Equipment $50,000 (placeholder pending S2);
+  // FOB & Freight $215,389 = CEILING(($5,319,323 − $150,000 paid) / 24 months);
+  // Marketing $5,000 = the model's proposed commercial planning allowance
+  // (only $312.25/mo is evidenced spend — budget needs management approval).
+  // Processing Supplies / T&E / Other Operating remain management-set estimates.
   const BUDGETS = [
-    ['Equipment', 50000], ['FOB & Freight', 260000], ['Processing Supplies', 35000],
-    ['Marketing', 7500], ['Travel & Entertainment', 5000], ['Other Operating', 60000],
+    ['Equipment', 50000], ['FOB & Freight', 215389], ['Processing Supplies', 35000],
+    ['Marketing', 5000], ['Travel & Entertainment', 5000], ['Other Operating', 60000],
   ];
   for (const offset of [0, -1, -2]) {
     for (const [category, amount] of BUDGETS) {
@@ -279,7 +284,7 @@ function seedDemoData() {
   // ---- expenses (mirroring the July actual payment schedule) ------------------
   const expense = (submitter, ago, vendor, category, amount, purpose, receipt, approvers = [], reject = null) => {
     const id = svc.createExpense(
-      { date: daysAgo(ago), vendor, category, amount, purpose, site_code: 'Stockton', receipt_ref: receipt },
+      { date: daysAgo(ago), vendor, category, amount, purpose, site_code: 'CA-STK-01', receipt_ref: receipt },
       submitter.id
     );
     for (const a of approvers) svc.decideExpense(id, a, 'approved', null);
@@ -301,6 +306,8 @@ function seedDemoData() {
   expense(uShane, 12, 'LSI (Transhold)', 'Processing Supplies', 5760, 'Super sack filling — $10/t × 576 t', 'LSI-SS-08', [uNick, uDonald]);
   expense(uAndrew, 15, 'DP Engineering', 'Processing Supplies', 800, 'Material lab — glass-grade samples', 'DPE-08', [uShane]);
   expense(uShane, 23, 'Insurer', 'Other Operating', 1949, 'Monthly insurance installment ($60,000 annual)', 'INS-08', [uNick]);
+  expense(uShane, 22, 'Office & IT vendors', 'Other Operating', 3700, 'Office, computer & software systems — monthly', 'OFF-08', [uNick, uDonald]);
+  expense(uNick, 17, 'Cargo Insurer', 'Other Operating', 5300, 'Cargo insurance premium — quarterly ($1,767/mo accrual)', 'CINS-Q3', [uDonald, uAmit]);
   expense(uNick, 23, 'Shane', 'Other Operating', 10000, 'Site lead compensation — in lieu of BRS processing fee', 'SH-08', [uDonald, uAmit]);
   expense(uAndrew, 18, 'Andrew', 'Marketing', 312.25, 'Sample shipping & collateral', 'AND-08', []); // auto-approved (<$500)
 

@@ -62,7 +62,7 @@ expenses.post('/', async (c) => {
   const id = await svc.createExpense(
     {
       date: b.date, vendor: b.vendor.trim(), category: b.category, amount: b.amount,
-      purpose: b.purpose.trim(), site_code: isStr(b.site_code) ? b.site_code.trim() : 'Stockton',
+      purpose: b.purpose.trim(), site_code: isStr(b.site_code) ? b.site_code.trim() : 'CA-STK-01',
       receipt_ref: isStr(b.receipt_ref) ? b.receipt_ref.trim() : null,
     },
     c.get('user').id
