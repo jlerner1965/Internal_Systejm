@@ -276,6 +276,16 @@ export default function Expenses() {
         actions={
           <>
             <input className="input" type="month" value={month} onChange={(e) => setMonth(e.target.value)} style={{ width: 'auto' }} />
+            {can('manager') && (
+              <>
+                <a className="btn" href={`/api/backup/quickbooks/expenses.csv?month=${month}`} title="Approved expenses for this month, ready for QuickBooks">
+                  QB expenses CSV
+                </a>
+                <a className="btn" href={`/api/backup/quickbooks/bank.csv?month=${month}`} title="Money in and out for this month as a bank-style feed (QuickBooks Online imports this under Transactions)">
+                  QB bank feed
+                </a>
+              </>
+            )}
             {can('manager') && <button className="btn" onClick={() => setEditingBudgets(true)} disabled={!budgets}>Set budgets</button>}
             <button className="btn primary" onClick={() => setSubmitting(true)}>Submit expense</button>
           </>

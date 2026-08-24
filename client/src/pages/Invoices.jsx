@@ -222,7 +222,13 @@ export default function Invoices() {
       <PageHeader
         title="Invoices"
         sub="Billing and payment tracking; create invoices from orders or standalone"
-        actions={can('manager') && <button className="btn primary" onClick={() => setCreating(true)} disabled={!customers}>New invoice</button>}
+        actions={can('manager') && (
+          <>
+            <a className="btn" href="/api/backup/quickbooks/invoices.csv" title="All invoices with line items, ready for QuickBooks import">QB invoices CSV</a>
+            <a className="btn" href="/api/backup/quickbooks/payments.csv" title="All received payments, ready for QuickBooks">QB payments CSV</a>
+            <button className="btn primary" onClick={() => setCreating(true)} disabled={!customers}>New invoice</button>
+          </>
+        )}
       />
       {error && <div className="banner error">{error}</div>}
       <div className="card table-wrap">
