@@ -90,7 +90,8 @@ jobs:
         run: |
           set -euo pipefail
           API="https://api.cloudflare.com/client/v4/accounts/${{ steps.account.outputs.id }}/workers/subdomain"
-          SUB=$(curl -fs -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{console.log(JSON.parse(d).result.subdomain||'')}catch{console.log('')}})")
+          # No -f: a 404 here just means no subdomain is registered yet.
+          SUB=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{console.log(JSON.parse(d).result.subdomain||'')}catch{console.log('')}})")
           if [ -z "$SUB" ]; then
             for cand in aragocor aragocor-minerals aragocor-internal aragocor-sys-$RANDOM; do
               if curl -fs -X PUT -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' \
@@ -120,10 +121,10 @@ jobs:
         run: |
           set -euo pipefail
           URL="https://aragocor.${{ steps.subdomain.outputs.sub }}.workers.dev"
-          for i in 1 2 3 4 5; do
+          for i in $(seq 1 12); do
             if curl -fsS "$URL/api/health"; then echo; break; fi
-            sleep 5
-            [ "$i" = 5 ] && { echo "health check failed"; exit 1; }
+            sleep 6
+            [ "$i" = 12 ] && { echo "health check failed"; exit 1; }
           done
           echo "LIVE_URL=$URL"
           echo "### Deployed" >> "$GITHUB_STEP_SUMMARY"
