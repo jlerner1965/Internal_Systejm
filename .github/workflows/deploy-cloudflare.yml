@@ -85,17 +85,16 @@ jobs:
       - name: Build client
         run: npm run build --prefix ../client
 
-      - name: Ensure workers.dev subdomain
+      - name: Try workers.dev subdomain via API (non-blocking)
         id: subdomain
         run: |
           set -euo pipefail
           API="https://api.cloudflare.com/client/v4/accounts/${{ steps.account.outputs.id }}/workers/subdomain"
-          # No -f: a 404 here just means no subdomain is registered yet.
           GETRESP=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API")
           echo "GET subdomain: $GETRESP"
           SUB=$(echo "$GETRESP" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{console.log(JSON.parse(d).result.subdomain||'')}catch{console.log('')}})")
           if [ -z "$SUB" ]; then
-            for cand in aragocor aragocor-minerals aragocor-internal; do
+            for cand in aragocor-minerals aragocor aragocor-internal; do
               RESP=$(curl -s -X PUT -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' \
                        -d "{\"subdomain\":\"$cand\"}" "$API")
               echo "PUT $cand: $RESP"
@@ -106,12 +105,13 @@ jobs:
               fi
             done
           fi
-          if [ -z "$SUB" ]; then echo "Could not register a workers.dev subdomain — see responses above"; exit 1; fi
           echo "sub=$SUB" >> "$GITHUB_OUTPUT"
-          echo "workers.dev subdomain: $SUB"
+          echo "workers.dev subdomain: ${SUB:-<none — claim one in the dashboard>}"
 
       - name: Deploy Worker
-        run: npx wrangler deploy
+        run: |
+          set -euo pipefail
+          npx wrangler deploy 2>&1 | tee deploy.log
 
       - name: Session secret (first deploy only)
         run: |
@@ -125,7 +125,17 @@ jobs:
       - name: Verify live
         run: |
           set -euo pipefail
-          URL="https://aragocor.${{ steps.subdomain.outputs.sub }}.workers.dev"
+          URL=$(grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' deploy.log | head -1 || true)
+          if [ -z "$URL" ] && [ -n "${{ steps.subdomain.outputs.sub }}" ]; then
+            URL="https://aragocor.${{ steps.subdomain.outputs.sub }}.workers.dev"
+          fi
+          if [ -z "$URL" ]; then
+            echo "Worker deployed and secret set, but no workers.dev subdomain is claimed yet."
+            echo "Claim one in the Cloudflare dashboard (Workers & Pages → choose a workers.dev subdomain);"
+            echo "the site then goes live at https://aragocor.<your-subdomain>.workers.dev with no redeploy."
+            echo "### Deployed — waiting for a workers.dev subdomain (claim in dashboard)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           for i in $(seq 1 12); do
             if curl -fsS "$URL/api/health"; then echo; break; fi
             sleep 6
