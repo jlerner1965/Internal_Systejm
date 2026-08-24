@@ -37,14 +37,7 @@ const NAV = [
   },
 ];
 
-function BrandMark() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 32 32" aria-hidden="true">
-      <path d="M8 24 L16 6 L24 24 Z" fill="#b45326" />
-      <path d="M12.5 24 L16 16.5 L19.5 24 Z" fill="#f4f5f7" />
-    </svg>
-  );
-}
+import brandLogo from '../assets/aragocor-logo.png';
 
 function ChangePasswordModal({ onClose }) {
   const [current, setCurrent] = useState('');
@@ -100,11 +93,8 @@ export default function Layout() {
     <div className="shell">
       <aside className={`sidebar ${open ? 'open' : ''}`}>
         <div className="brand">
-          <div className="brand-mark"><BrandMark /></div>
-          <div>
-            <div className="brand-name">ARAGOCOR</div>
-            <div className="brand-sub">MINERALS</div>
-          </div>
+          <img className="brand-logo" src={brandLogo} alt="AragoCor Minerals" />
+          <div className="brand-sub">Internal System</div>
         </div>
         <nav className="nav" onClick={() => setOpen(false)}>
           {NAV.map((group, gi) => (

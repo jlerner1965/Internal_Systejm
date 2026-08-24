@@ -5,8 +5,9 @@ import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, Badge, StatusBadge } from '../components/ui.jsx';
 import { fmtNum, fmtQty, fmtMoneyCompact, fmtMoney, fmtDate, monthLabel } from '../format.js';
 
-const BAR = '#b45326';
-const BAR_HOVER = '#c96a3c';
+// Brand teal stepped into the chart-legal lightness/chroma band (validated).
+const BAR = '#0e87a8';
+const BAR_HOVER = '#2b9bb8';
 
 function niceStep(rough) {
   const pow = 10 ** Math.floor(Math.log10(rough || 1));

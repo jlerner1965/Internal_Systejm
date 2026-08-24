@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
 import { Field } from '../components/ui.jsx';
+import brandLogo from '../assets/aragocor-logo.png';
 
 export default function Login() {
   const { user, login } = useAuth();
@@ -28,16 +29,8 @@ export default function Login() {
     <div className="login-page">
       <div className="login-card">
         <div className="login-brand">
-          <div className="brand-mark">
-            <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true">
-              <path d="M8 24 L16 6 L24 24 Z" fill="#b45326" />
-              <path d="M12.5 24 L16 16.5 L19.5 24 Z" fill="#f4f5f7" />
-            </svg>
-          </div>
-          <div>
-            <div className="brand-name">ARAGOCOR</div>
-            <div className="brand-sub">MINERALS · INTERNAL SYSTEM</div>
-          </div>
+          <img className="brand-logo" src={brandLogo} alt="AragoCor Minerals" />
+          <div className="brand-sub">Internal Operations System</div>
         </div>
         <form onSubmit={submit}>
           <Field label="Username">
@@ -51,10 +44,6 @@ export default function Login() {
             {busy ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
-        <div className="demo-creds">
-          <strong>Demo accounts</strong> (change after first login):<br />
-          <code>admin / admin123</code> · <code>mtorres / manager123</code> · <code>jperez / staff123</code>
-        </div>
       </div>
     </div>
   );
