@@ -208,6 +208,19 @@ CREATE TABLE IF NOT EXISTS budgets (
   amount REAL NOT NULL,
   UNIQUE (category, month)
 );
+
+CREATE TABLE IF NOT EXISTS attachments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  parent_type TEXT NOT NULL CHECK (parent_type IN ('expense','invoice')),
+  parent_id INTEGER NOT NULL,
+  filename TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  data BLOB NOT NULL,
+  uploaded_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_attachments_parent ON attachments(parent_type, parent_id);
 `;
 
 function ensureSchema(db) {

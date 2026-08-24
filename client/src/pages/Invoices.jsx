@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, Modal, Field, SelectInput, StatusBadge, Badge, EmptyState, num } from '../components/ui.jsx';
 import { fmtMoney, fmtNum, fmtDate, todayISO } from '../format.js';
+import Attachments from '../components/Attachments.jsx';
 
 function InvoiceForm({ customers, onClose, onSaved }) {
   const [form, setForm] = useState({ customer_id: '', issue_date: todayISO(), due_date: '', notes: '' });
@@ -138,6 +139,8 @@ function InvoiceDetail({ invoiceId, onClose, onChanged }) {
           <tfoot><tr><td colSpan={3}>Total</td><td className="num">{fmtMoney(inv.total)}</td></tr></tfoot>
         </table>
       </div>
+
+      <Attachments parentType="invoice" parentId={inv.id} locked={inv.status === 'paid'} />
 
       <div className="section-label">Payments</div>
       {inv.payments.length === 0 ? (

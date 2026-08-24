@@ -12,6 +12,7 @@ import ordersRoutes from './routes/orders.js';
 import invoicesRoutes from './routes/invoices.js';
 import shipmentsRoutes from './routes/shipments.js';
 import { expenses, budgets } from './routes/expenses.js';
+import attachmentsRoutes from './routes/attachments.js';
 import backupRoutes from './routes/backup.js';
 import dashboardRoutes from './routes/dashboard.js';
 
@@ -35,6 +36,7 @@ app.route('/api/invoices', invoicesRoutes);
 app.route('/api/shipments', shipmentsRoutes);
 app.route('/api/expenses', expenses);
 app.route('/api/budgets', budgets);
+app.route('/api/attachments', attachmentsRoutes);
 app.route('/api/backup', backupRoutes);
 app.route('/api/dashboard', dashboardRoutes);
 app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));

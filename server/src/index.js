@@ -30,7 +30,7 @@ const masters = require('./routes/masters');
 const app = express();
 app.disable('x-powered-by');
 if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1); // hosted behind a TLS proxy
-app.use(express.json());
+app.use(express.json({ limit: '2mb' })); // base64 document uploads
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 app.use('/api/auth', require('./routes/auth-routes'));
@@ -48,6 +48,7 @@ app.use('/api/shipments', authRequired, require('./routes/shipments'));
 const expenseRoutes = require('./routes/expenses');
 app.use('/api/expenses', authRequired, expenseRoutes.expenses);
 app.use('/api/budgets', authRequired, expenseRoutes.budgets);
+app.use('/api/attachments', authRequired, require('./routes/attachments'));
 app.use('/api/backup', authRequired, require('./routes/backup'));
 app.use('/api/dashboard', authRequired, require('./routes/dashboard'));
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));

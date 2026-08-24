@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, Modal, Field, SelectInput, StatusBadge, Badge, EmptyState, num } from '../components/ui.jsx';
 import { fmtMoney, fmtDate, todayISO } from '../format.js';
+import Attachments, { uploadDocument } from '../components/Attachments.jsx';
 
 const CATEGORIES = ['Equipment', 'FOB & Freight', 'Processing Supplies', 'Marketing', 'Travel & Entertainment', 'Other Operating'];
 
@@ -42,18 +43,34 @@ function ExpenseForm({ onClose, onSaved }) {
   const [form, setForm] = useState({
     date: todayISO(), vendor: '', category: 'Other Operating', amount: '', purpose: '', site_code: 'CA-STK-01', receipt_ref: '',
   });
+  const [files, setFiles] = useState([]);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
   const submit = async (e) => {
     e.preventDefault();
     setError(null);
+    setBusy(true);
+    let saved;
     try {
-      const saved = await api('/expenses', { method: 'POST', body: { ...form, amount: num(form.amount) } });
-      onSaved(saved);
+      saved = await api('/expenses', { method: 'POST', body: { ...form, amount: num(form.amount) } });
     } catch (err) {
       setError(err.message);
+      setBusy(false);
+      return;
     }
+    let warning = null;
+    for (const file of files) {
+      try {
+        await uploadDocument('expense', saved.id, file);
+      } catch (err) {
+        warning = `the document upload failed (${err.message}) — open the expense to attach it`;
+        break;
+      }
+    }
+    setBusy(false);
+    onSaved(saved, warning);
   };
 
   const amt = Number(form.amount) || 0;
@@ -80,6 +97,10 @@ function ExpenseForm({ onClose, onSaved }) {
           <Field label="Receipt / invoice ref" hint="Itemized receipt or invoice reference (policy §5)">
             <input className="input" value={form.receipt_ref} onChange={(e) => set('receipt_ref', e.target.value)} />
           </Field>
+          <Field label="Receipt photo / PDF" hint="Photos are compressed automatically; attaches after submit">
+            <input className="input" type="file" multiple accept="image/*,application/pdf"
+              onChange={(e) => setFiles(Array.from(e.target.files || []))} />
+          </Field>
           <Field label="Business purpose / justification">
             <textarea className="input full" value={form.purpose} onChange={(e) => set('purpose', e.target.value)}
               placeholder="Clear business purpose; for capital equipment, link the purchase to the operating model or budget" />
@@ -88,7 +109,7 @@ function ExpenseForm({ onClose, onSaved }) {
         {error && <div className="form-error">{error}</div>}
         <div className="modal-foot" style={{ padding: '4px 0 14px', borderTop: 'none' }}>
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn primary">Submit for approval</button>
+          <button type="submit" className="btn primary" disabled={busy}>{busy ? 'Submitting…' : 'Submit for approval'}</button>
         </div>
       </form>
     </Modal>
@@ -205,6 +226,7 @@ function ExpenseDetail({ expense, onClose, onChanged }) {
           </ul>
         </>
       )}
+      <Attachments parentType="expense" parentId={expense.id} locked={expense.status === 'approved'} />
       {error && <div className="form-error">{error}</div>}
       {canDecide && !rejecting && (
         <div className="modal-foot" style={{ padding: '4px 0 14px', borderTop: 'none' }}>
@@ -322,11 +344,12 @@ export default function Expenses() {
       {submitting && (
         <ExpenseForm
           onClose={() => setSubmitting(false)}
-          onSaved={(saved) => {
+          onSaved={(saved, warning) => {
             setSubmitting(false);
-            setNotice(saved.status === 'approved'
+            const base = saved.status === 'approved'
               ? `${saved.expense_number} auto-approved (under $500, within budget).`
-              : `${saved.expense_number} submitted — ${requirementLabel(saved)}.`);
+              : `${saved.expense_number} submitted — ${requirementLabel(saved)}.`;
+            setNotice(warning ? `${base} Note: ${warning}.` : base);
             refresh();
           }}
         />
