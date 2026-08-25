@@ -154,7 +154,7 @@ export default function Dashboard() {
             {kpis.escalatedExpenseCount > 0 ? ` · ${kpis.escalatedExpenseCount} escalated (48h — executive can decide alone)` : ''}
             {kpis.lateExpenseCount > 0 ? ` · ${kpis.lateExpenseCount} late-submitted` : ''}
             {kpis.draftExpenseCount > 0 ? ` · ${kpis.draftExpenseCount} draft` : ''}
-            {' · '}<Link to="/expenses">review queue</Link>
+            {' · '}<Link to="/expenses?view=pending">review all pending</Link>
           </div>
         </div>
       </div>

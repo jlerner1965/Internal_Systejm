@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import {
@@ -406,6 +407,11 @@ function ExpenseDetail({ expense, sites, onClose, onChanged, onEditDraft }) {
 
 export default function Expenses() {
   const { can } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Queue view (?view=pending): every pending approval across all months and
+  // sites — so the dashboard counter always leads somewhere findable, even
+  // when an item is dated outside the month on the picker.
+  const queueView = searchParams.get('view') === 'pending';
   const [month, setMonth] = useState(todayISO().slice(0, 7));
   const [site, setSite] = useState('CA-STK-01');
   const [status, setStatus] = useState('');
@@ -419,27 +425,39 @@ export default function Expenses() {
   const query = new URLSearchParams({ month, site });
   if (status) query.set('status', status);
   const { data: expenses, error, reload } = useLoad(() => api(`/expenses?${query.toString()}`), [month, status, site]);
+  const { data: allPending, reload: reloadPending } = useLoad(() => api('/expenses?status=pending'), []);
   const { data: budgets, reload: reloadBudgets } = useLoad(() => api(`/budgets?month=${month}&site=${site}`), [month, site]);
 
   const refresh = () => {
     reload();
     reloadBudgets();
+    reloadPending();
   };
 
   const siteList = sites || [{ code: 'CA-STK-01', name: 'Stockton Processing Facility' }];
+  // Pending approvals the current month/site view would hide.
+  const hiddenPending = (allPending || []).filter(
+    (e) => e.date.slice(0, 7) !== month || e.site_code !== site
+  );
+  const rows = queueView ? allPending : expenses;
 
   return (
     <>
       <PageHeader
-        title="Expenses & Budgets"
-        sub="Expense Authorization & Approval Policy v1.1 — coded categories, tiered approvals, monthly budget controls"
+        title={queueView ? 'Pending approvals' : 'Expenses & Budgets'}
+        sub={queueView
+          ? 'Every expense awaiting approval, across all months and sites'
+          : 'Expense Authorization & Approval Policy v1.1 — coded categories, tiered approvals, monthly budget controls'}
         actions={
           <>
-            {siteList.length > 1 && (
+            {queueView && <button className="btn" onClick={() => setSearchParams({})}>Back to monthly view</button>}
+            {!queueView && siteList.length > 1 && (
               <SelectInput value={site} onChange={setSite} options={siteList.map((s) => ({ value: s.code, label: s.code }))} style={{ width: 'auto' }} />
             )}
-            <input className="input" type="month" value={month} onChange={(e) => setMonth(e.target.value)} style={{ width: 'auto' }} />
-            {can('manager') && (
+            {!queueView && (
+              <input className="input" type="month" value={month} onChange={(e) => setMonth(e.target.value)} style={{ width: 'auto' }} />
+            )}
+            {!queueView && can('manager') && (
               <>
                 <a className="btn" href={`/api/plan/${site}/payment-schedule.xlsx?month=${month}`} title="The monthly payment schedule: approved expenses by vendor, receipts, shortfall/surplus — as a spreadsheet">
                   Payment schedule XLSX
@@ -455,21 +473,28 @@ export default function Expenses() {
                 </a>
               </>
             )}
-            {can('manager') && <button className="btn" onClick={() => setEditingBudgets(true)} disabled={!budgets}>Set budgets</button>}
+            {!queueView && can('manager') && <button className="btn" onClick={() => setEditingBudgets(true)} disabled={!budgets}>Set budgets</button>}
             <button className="btn primary" onClick={() => setSubmitting(true)}>Submit expense</button>
           </>
         }
       />
       {error && <div className="banner error">{error}</div>}
       {notice && <div className="banner" style={{ background: 'var(--ok-bg)', color: 'var(--ok-ink)', border: '1px solid #bfe3cf' }}>{notice}</div>}
-      {budgets && budgets.needsNumbers.length > 0 && (
+      {!queueView && hiddenPending.length > 0 && (
+        <div className="banner warn">
+          {hiddenPending.length} pending approval{hiddenPending.length === 1 ? ' is' : 's are'} outside this view
+          ({hiddenPending.map((e) => `${e.expense_number} · ${e.date.slice(0, 7)}`).join(', ')}).{' '}
+          <button className="btn small" onClick={() => setSearchParams({ view: 'pending' })}>Show all pending</button>
+        </div>
+      )}
+      {!queueView && budgets && budgets.needsNumbers.length > 0 && (
         <div className="banner warn">
           {budgets.needsNumbers.join(', ')} {budgets.needsNumbers.length === 1 ? 'needs' : 'need'} a number: no cap is set for {month},
           so budget control is not enforced there. An admin sets caps under “Set budgets”.
         </div>
       )}
 
-      {budgets && (
+      {!queueView && budgets && (
         <div className="card" style={{ marginBottom: 14 }}>
           <div className="card-title">Monthly budget — {site} · {month} <span className="hint">approved spend vs budget per category</span></div>
           <div className="card-body"><BudgetMeters budgets={budgets} /></div>
@@ -491,10 +516,12 @@ export default function Expenses() {
         </ul>
       </details>
 
-      <div className="filters-row">
-        <SelectInput value={status} onChange={setStatus} placeholder="All statuses"
-          options={['pending', 'draft', 'approved', 'rejected'].map((s) => ({ value: s, label: s }))} />
-      </div>
+      {!queueView && (
+        <div className="filters-row">
+          <SelectInput value={status} onChange={setStatus} placeholder="All statuses"
+            options={['pending', 'draft', 'approved', 'rejected'].map((s) => ({ value: s, label: s }))} />
+        </div>
+      )}
 
       <div className="card table-wrap">
         <table className="table">
@@ -505,7 +532,7 @@ export default function Expenses() {
             </tr>
           </thead>
           <tbody>
-            {(expenses || []).map((e) => (
+            {(rows || []).map((e) => (
               <tr key={e.id} className="clickable" onClick={() => setOpenExpense(e)}>
                 <td className="strong">{e.expense_number}</td>
                 <td className="dim">{fmtDate(e.date)}</td>
@@ -524,7 +551,9 @@ export default function Expenses() {
                 </td>
               </tr>
             ))}
-            {expenses && expenses.length === 0 && <tr><td colSpan={9}><EmptyState>No expenses in this month.</EmptyState></td></tr>}
+            {rows && rows.length === 0 && (
+              <tr><td colSpan={9}><EmptyState>{queueView ? 'Nothing is waiting for approval.' : 'No expenses in this month.'}</EmptyState></td></tr>
+            )}
           </tbody>
         </table>
       </div>
