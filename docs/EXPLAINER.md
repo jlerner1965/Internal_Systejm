@@ -60,6 +60,32 @@ equipment schedule) is labeled with exactly one of:
 Each number carries a **source note** saying where it came from
 (e.g. "GEO invoices Apr–Jun 2026"). If you change a number, say why in the note.
 
+## Fixing mistakes and clearing practice entries
+
+Typos and test entries made while learning the system can be removed — the
+one hard line is that **an approved expense can never be deleted** (it's the
+audit record, policy §9): post an adjusting entry instead, or clear its paid
+mark if only that was wrong.
+
+- **Wrong expense** — open it: a *draft* is deletable by whoever created it;
+  a *pending or rejected* entry is deletable by an admin ("Delete entry").
+- **Clicked Approve by mistake** — open the expense while it's still
+  pending → "Withdraw my approval". Once the expense is decided, votes stay.
+- **Wrong budget cap** — Set budgets: clear the amount with status
+  Estimate/Confirmed to remove the cap for that month, or just type the
+  right number. ("Needs a number" + empty keeps the warning placeholder.)
+- **Stock/movement typo** — Stock & Movements → Delete on the line
+  (a transfer removes both legs; the delete refuses if stock would go
+  negative; production- and order-linked movements are handled through
+  their production record / order instead).
+- **Production, maintenance, payments** — each has its own Delete, with the
+  same can't-go-negative guards.
+- **Orders and shipments** — deletable while draft/scheduled, or after
+  cancelling; an invoice is deletable until it has payments (void it
+  otherwise).
+- **Plan figures** — set the row back to "Needs a number", or remove the
+  market / equipment-schedule line.
+
 ## Opening a new site
 
 Admin → Sites → **New site (full setup)**: name it, give it a site code

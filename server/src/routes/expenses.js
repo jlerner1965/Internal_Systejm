@@ -169,6 +169,14 @@ expenses.post('/:id/reject', requireRole('manager'), (req, res) => {
   res.json(withMeta(fullRow(id)));
 });
 
+// Withdraw your own approval from a still-pending expense (a mis-click, or
+// an entry made while learning the system). Decided expenses keep every vote.
+expenses.delete('/:id/approvals/mine', requireRole('manager'), (req, res) => {
+  const id = Number(req.params.id);
+  svc.retractApproval(id, req.user.id);
+  res.json(withMeta(fullRow(id)));
+});
+
 // Payment marking feeds the plan-vs-actual view and the payment schedule:
 // approved is a commitment, paid is cash out.
 expenses.post('/:id/paid', requireRole('manager'), (req, res) => {

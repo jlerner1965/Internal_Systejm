@@ -494,6 +494,22 @@ export async function decideExpense(expenseId, approver, decision, comment) {
   }
 }
 
+// A mistaken approval can be withdrawn while the expense is still pending.
+// Once the expense is decided (approved or rejected), every vote is part of
+// the audit record (§9) and stays. On a pending expense every recorded vote
+// is an approval — a rejection decides the expense immediately — so this can
+// only ever withdraw an approval.
+export async function retractApproval(expenseId, userId) {
+  const expense = await get('SELECT * FROM expenses WHERE id = ?', expenseId);
+  if (!expense) throw new ApiError(404, 'Expense not found');
+  if (expense.status !== 'pending') {
+    throw new ApiError(409, `Votes on a decided expense are part of the audit record (policy §9) — this expense is already ${expense.status}`);
+  }
+  const vote = await get('SELECT id FROM expense_approvals WHERE expense_id = ? AND approver_id = ?', expenseId, userId);
+  if (!vote) throw new ApiError(404, 'You have not voted on this expense');
+  await run('DELETE FROM expense_approvals WHERE id = ?', vote.id);
+}
+
 export async function setExpensePaid(expenseId, paidDate) {
   const expense = await get('SELECT * FROM expenses WHERE id = ?', expenseId);
   if (!expense) throw new ApiError(404, 'Expense not found');

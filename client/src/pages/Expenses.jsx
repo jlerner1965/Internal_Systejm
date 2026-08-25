@@ -201,7 +201,9 @@ function BudgetsModal({ month, site, budgets, onClose, onSaved }) {
       <p className="dim" style={{ fontSize: 12.5, marginTop: 0 }}>
         Per policy §7: expenses exceeding the remaining monthly budget in their category require executive override approval.
         A budget marked “{SOURCE_LABELS.needs_number}” is a placeholder — shown with a warning, never enforced — until an
-        admin gives it a real cap. Note where each number comes from.
+        admin gives it a real cap. Note where each number comes from. To <b>remove</b> a mistaken cap for this month
+        entirely, clear the amount and set the status to {SOURCE_LABELS.estimate} or {SOURCE_LABELS.confirmed}; clearing it
+        with “{SOURCE_LABELS.needs_number}” keeps the warning placeholder instead.
       </p>
       {CATEGORIES.map((category) => (
         <div key={category} className="form-grid" style={{ marginBottom: 4 }}>
@@ -237,11 +239,40 @@ function ExpenseDetail({ expense, sites, onClose, onChanged, onEditDraft }) {
   const canDecide = can('manager') && expense.status === 'pending' && expense.submitted_by_name !== user.full_name && !alreadyVoted;
   const isDraft = expense.status === 'draft';
   const ownDraft = isDraft && expense.submitted_by_name === user.full_name;
+  // Cleanup of mistakes and practice entries: own drafts are deletable by
+  // their owner, anything not yet approved by an admin; approved expenses are
+  // audit records and can never be deleted. A vote can be withdrawn while the
+  // expense is still pending.
+  const canDelete = (isDraft && (ownDraft || can('admin'))) || (['pending', 'rejected'].includes(expense.status) && can('admin'));
+  const canWithdrawVote = can('manager') && expense.status === 'pending' && alreadyVoted;
 
   const act = async (path, body) => {
     setError(null);
     try {
       await api(path, { method: 'POST', body });
+      onChanged();
+      onClose();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const withdrawVote = async () => {
+    setError(null);
+    try {
+      await api(`/expenses/${expense.id}/approvals/mine`, { method: 'DELETE' });
+      onChanged();
+      onClose();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const removeExpense = async () => {
+    if (!window.confirm(`Delete ${expense.expense_number}? This removes the entry entirely — use it for mistakes and practice entries, not for real spend.`)) return;
+    setError(null);
+    try {
+      await api(`/expenses/${expense.id}`, { method: 'DELETE' });
       onChanged();
       onClose();
     } catch (err) {
@@ -327,16 +358,35 @@ function ExpenseDetail({ expense, sites, onClose, onChanged, onEditDraft }) {
       )}
       <Attachments parentType="expense" parentId={expense.id} locked={expense.status === 'approved'} />
       {error && <div className="form-error">{error}</div>}
+      {expense.status === 'approved' && can('manager') && (
+        <p className="dim" style={{ fontSize: 12, margin: '4px 0 10px' }}>
+          Approved expenses are part of the audit record and cannot be deleted (policy §9) — post an adjusting
+          entry if the figure is wrong.
+        </p>
+      )}
       {isDraft && (ownDraft || can('manager')) && !rejecting && (
         <div className="modal-foot" style={{ padding: '4px 0 14px', borderTop: 'none' }}>
+          {canDelete && <button className="btn danger" onClick={removeExpense}>Delete draft</button>}
           <button className="btn" onClick={() => onEditDraft(expense)}>Edit draft…</button>
           <button className="btn primary" onClick={() => act(`/expenses/${expense.id}/submit`, {})}>Submit for approval</button>
         </div>
       )}
-      {canDecide && !rejecting && (
+      {!isDraft && (canDecide || canDelete || canWithdrawVote) && !rejecting && (
         <div className="modal-foot" style={{ padding: '4px 0 14px', borderTop: 'none' }}>
-          <button className="btn danger" onClick={() => setRejecting(true)}>Reject…</button>
-          <button className="btn primary" onClick={() => act(`/expenses/${expense.id}/approve`, {})}>Approve</button>
+          {canDelete && (
+            <button className="btn danger" onClick={removeExpense}
+              title="Remove a mistaken or practice entry entirely (admin; approved expenses can never be deleted)">
+              Delete entry
+            </button>
+          )}
+          {canWithdrawVote && (
+            <button className="btn" onClick={withdrawVote}
+              title="Take back your approval while the expense is still pending — the vote is removed from its history">
+              Withdraw my approval
+            </button>
+          )}
+          {canDecide && <button className="btn danger" onClick={() => setRejecting(true)}>Reject…</button>}
+          {canDecide && <button className="btn primary" onClick={() => act(`/expenses/${expense.id}/approve`, {})}>Approve</button>}
         </div>
       )}
       {canDecide && rejecting && (
