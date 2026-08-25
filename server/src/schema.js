@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS warehouses (
 CREATE TABLE IF NOT EXISTS mine_sites (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL UNIQUE,
+  code TEXT UNIQUE,
   location TEXT,
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused','closed')),
   manager_name TEXT,
@@ -126,6 +127,7 @@ CREATE TABLE IF NOT EXISTS invoices (
   invoice_number TEXT NOT NULL UNIQUE,
   order_id INTEGER REFERENCES orders(id),
   customer_id INTEGER NOT NULL REFERENCES customers(id),
+  site_code TEXT NOT NULL DEFAULT 'CA-STK-01',
   issue_date TEXT NOT NULL,
   due_date TEXT,
   status TEXT NOT NULL DEFAULT 'unpaid' CHECK (status IN ('unpaid','partial','paid','void')),
@@ -173,22 +175,33 @@ CREATE TABLE IF NOT EXISTS shipments (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Expenses: vendor/amount are enforced from submission on; a draft (a planning
+-- placeholder awaiting real figures, e.g. the Phase 2 intake) may leave them
+-- empty. source_status is used on drafts only ('Needs a number' rows have no
+-- amount); once submitted the expense is a request, not a planning figure.
 CREATE TABLE IF NOT EXISTS expenses (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   expense_number TEXT NOT NULL UNIQUE,
   date TEXT NOT NULL,
-  vendor TEXT NOT NULL,
+  vendor TEXT,
   category TEXT NOT NULL CHECK (category IN ('Equipment','FOB & Freight','Processing Supplies','Marketing','Travel & Entertainment','Other Operating')),
-  amount REAL NOT NULL,
+  amount REAL,
+  is_capital INTEGER NOT NULL DEFAULT 0,
   purpose TEXT NOT NULL,
-  site_code TEXT NOT NULL DEFAULT 'Stockton',
+  site_code TEXT NOT NULL DEFAULT 'CA-STK-01',
   receipt_ref TEXT,
-  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  source_status TEXT CHECK (source_status IN ('confirmed','estimate','needs_number')),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('draft','pending','approved','rejected')),
   submitted_by INTEGER NOT NULL REFERENCES users(id),
+  submitted_at TEXT,
+  late_submission INTEGER NOT NULL DEFAULT 0,
+  paid_date TEXT,
   decided_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (status = 'draft' OR (vendor IS NOT NULL AND amount IS NOT NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_expenses_month ON expenses(category, date);
+CREATE INDEX IF NOT EXISTS idx_expenses_site ON expenses(site_code, date);
 
 CREATE TABLE IF NOT EXISTS expense_approvals (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -197,16 +210,20 @@ CREATE TABLE IF NOT EXISTS expense_approvals (
   decision TEXT NOT NULL CHECK (decision IN ('approved','rejected')),
   comment TEXT,
   override INTEGER NOT NULL DEFAULT 0,
+  escalated INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (expense_id, approver_id)
 );
 
 CREATE TABLE IF NOT EXISTS budgets (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  site_code TEXT NOT NULL DEFAULT 'CA-STK-01',
   category TEXT NOT NULL,
   month TEXT NOT NULL,
   amount REAL NOT NULL,
-  UNIQUE (category, month)
+  source_status TEXT NOT NULL DEFAULT 'estimate' CHECK (source_status IN ('confirmed','estimate','needs_number')),
+  source_note TEXT,
+  UNIQUE (site_code, category, month)
 );
 
 CREATE TABLE IF NOT EXISTS attachments (
@@ -221,10 +238,141 @@ CREATE TABLE IF NOT EXISTS attachments (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_attachments_parent ON attachments(parent_type, parent_id);
+
+-- ---- Plan module: the structured planning tables (operating model figures) --
+-- Every planning figure carries a source status (confirmed / estimate /
+-- needs_number) and a source note saying where the number came from.
+
+CREATE TABLE IF NOT EXISTS site_inputs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  site_code TEXT NOT NULL,
+  input_key TEXT NOT NULL,
+  value TEXT,
+  unit TEXT,
+  source_status TEXT NOT NULL DEFAULT 'needs_number' CHECK (source_status IN ('confirmed','estimate','needs_number')),
+  source_note TEXT,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (site_code, input_key)
+);
+
+CREATE TABLE IF NOT EXISTS site_markets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  site_code TEXT NOT NULL,
+  market TEXT NOT NULL,
+  pct_tons REAL NOT NULL DEFAULT 0,
+  price_per_ton REAL,
+  source_status TEXT NOT NULL DEFAULT 'needs_number' CHECK (source_status IN ('confirmed','estimate','needs_number')),
+  source_note TEXT,
+  UNIQUE (site_code, market)
+);
+
+CREATE TABLE IF NOT EXISTS equipment_schedule (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  site_code TEXT NOT NULL,
+  item TEXT NOT NULL,
+  planned_month TEXT,
+  cost REAL,
+  source_status TEXT NOT NULL DEFAULT 'needs_number' CHECK (source_status IN ('confirmed','estimate','needs_number')),
+  source_note TEXT,
+  expense_id INTEGER REFERENCES expenses(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_equipment_schedule_site ON equipment_schedule(site_code);
+
+-- FOB & freight obligation: the two opening totals are the only inputs;
+-- drawdown and running balance are computed from approved FOB & Freight
+-- expenses for the site.
+CREATE TABLE IF NOT EXISTS site_obligations (
+  site_code TEXT PRIMARY KEY,
+  fob_cargo_total REAL NOT NULL DEFAULT 0,
+  ocean_freight_total REAL NOT NULL DEFAULT 0,
+  source_status TEXT NOT NULL DEFAULT 'needs_number' CHECK (source_status IN ('confirmed','estimate','needs_number')),
+  source_note TEXT
+);
 `;
+
+// ---- in-place upgrade of pre-Plan-module databases --------------------------
+// Fresh databases get the full shape from SCHEMA above. Databases created
+// before this update (a persistent Express deployment, or the live D1 — which
+// runs the SQL equivalent of this in worker/patches/) are upgraded here.
+// Every step is idempotent: it checks for the column before touching anything.
+
+function hasColumn(db, table, column) {
+  return !!db.prepare(`SELECT 1 FROM pragma_table_info(?) WHERE name = ?`).get(table, column);
+}
+
+function migrate(db) {
+  if (!hasColumn(db, 'expenses', 'is_capital')) {
+    // The status CHECK gains 'draft' and vendor/amount become draft-nullable,
+    // so the table is rebuilt. submitted_at backfills from created_at (every
+    // pre-upgrade expense was submitted the moment it was created).
+    db.exec('PRAGMA foreign_keys = OFF');
+    db.exec(`
+      CREATE TABLE expenses_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        expense_number TEXT NOT NULL UNIQUE,
+        date TEXT NOT NULL,
+        vendor TEXT,
+        category TEXT NOT NULL CHECK (category IN ('Equipment','FOB & Freight','Processing Supplies','Marketing','Travel & Entertainment','Other Operating')),
+        amount REAL,
+        is_capital INTEGER NOT NULL DEFAULT 0,
+        purpose TEXT NOT NULL,
+        site_code TEXT NOT NULL DEFAULT 'CA-STK-01',
+        receipt_ref TEXT,
+        source_status TEXT CHECK (source_status IN ('confirmed','estimate','needs_number')),
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('draft','pending','approved','rejected')),
+        submitted_by INTEGER NOT NULL REFERENCES users(id),
+        submitted_at TEXT,
+        late_submission INTEGER NOT NULL DEFAULT 0,
+        paid_date TEXT,
+        decided_at TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        CHECK (status = 'draft' OR (vendor IS NOT NULL AND amount IS NOT NULL))
+      );
+      INSERT INTO expenses_new (id, expense_number, date, vendor, category, amount, purpose, site_code, receipt_ref, status, submitted_by, submitted_at, decided_at, created_at)
+        SELECT id, expense_number, date, vendor, category, amount, purpose, site_code, receipt_ref, status, submitted_by, created_at, decided_at, created_at FROM expenses;
+      DROP TABLE expenses;
+      ALTER TABLE expenses_new RENAME TO expenses;
+      CREATE INDEX IF NOT EXISTS idx_expenses_month ON expenses(category, date);
+      CREATE INDEX IF NOT EXISTS idx_expenses_site ON expenses(site_code, date);
+    `);
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+  if (!hasColumn(db, 'expense_approvals', 'escalated')) {
+    db.exec('ALTER TABLE expense_approvals ADD COLUMN escalated INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!hasColumn(db, 'budgets', 'site_code')) {
+    // UNIQUE(category, month) becomes UNIQUE(site_code, category, month).
+    db.exec(`
+      CREATE TABLE budgets_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        site_code TEXT NOT NULL DEFAULT 'CA-STK-01',
+        category TEXT NOT NULL,
+        month TEXT NOT NULL,
+        amount REAL NOT NULL,
+        source_status TEXT NOT NULL DEFAULT 'estimate' CHECK (source_status IN ('confirmed','estimate','needs_number')),
+        source_note TEXT,
+        UNIQUE (site_code, category, month)
+      );
+      INSERT INTO budgets_new (id, site_code, category, month, amount)
+        SELECT id, 'CA-STK-01', category, month, amount FROM budgets;
+      DROP TABLE budgets;
+      ALTER TABLE budgets_new RENAME TO budgets;
+    `);
+  }
+  if (!hasColumn(db, 'mine_sites', 'code')) {
+    db.exec('ALTER TABLE mine_sites ADD COLUMN code TEXT');
+    db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_mine_sites_code ON mine_sites(code)');
+    db.exec(`UPDATE mine_sites SET code = 'CA-STK-01' WHERE name LIKE 'Stockton%'`);
+  }
+  if (!hasColumn(db, 'invoices', 'site_code')) {
+    db.exec(`ALTER TABLE invoices ADD COLUMN site_code TEXT NOT NULL DEFAULT 'CA-STK-01'`);
+  }
+}
 
 function ensureSchema(db) {
   db.exec(SCHEMA);
+  migrate(db);
 }
 
 module.exports = { ensureSchema, SCHEMA };

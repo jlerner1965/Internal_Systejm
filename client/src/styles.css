@@ -105,6 +105,7 @@ a { color: var(--accent); text-decoration: none; }
 
 .banner { padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 13px; }
 .banner.error { background: var(--danger-bg); color: var(--danger-ink); border: 1px solid #f0c9c2; }
+.banner.warn { background: var(--warn-bg); color: var(--warn-ink); border: 1px solid #e4d3a8; }
 
 /* ---- tables ----------------------------------------------------------------- */
 .table-wrap { overflow-x: auto; border-radius: var(--radius); }

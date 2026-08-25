@@ -37,6 +37,8 @@ router.post('/', requireRole('manager'), (req, res) => {
   if (!isId(b.customer_id) || !get('SELECT id FROM customers WHERE id = ?', b.customer_id)) return bad(res, 'Unknown customer');
   if (!isDate(b.issue_date)) return bad(res, 'Issue date is required (YYYY-MM-DD)');
   if (b.due_date != null && b.due_date !== '' && !isDate(b.due_date)) return bad(res, 'Due date must be YYYY-MM-DD');
+  const site_code = isStr(b.site_code) ? b.site_code.trim() : 'CA-STK-01';
+  if (!get('SELECT id FROM mine_sites WHERE code = ?', site_code)) return bad(res, `Unknown site code ${site_code}`);
   if (!Array.isArray(b.items) || b.items.length === 0) return bad(res, 'At least one line item is required');
   for (const it of b.items) {
     if (!isStr(it.description)) return bad(res, 'Each line needs a description');
@@ -46,9 +48,9 @@ router.post('/', requireRole('manager'), (req, res) => {
   const id = tx(() => {
     const number = svc.nextDocNumber('INV', 'invoices', 'invoice_number', b.issue_date);
     const r = run(
-      `INSERT INTO invoices (invoice_number, customer_id, issue_date, due_date, notes, created_by)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      number, b.customer_id, b.issue_date, N(b.due_date), N(b.notes?.trim()), req.user.id
+      `INSERT INTO invoices (invoice_number, customer_id, site_code, issue_date, due_date, notes, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      number, b.customer_id, site_code, b.issue_date, N(b.due_date), N(b.notes?.trim()), req.user.id
     );
     const invId = Number(r.lastInsertRowid);
     for (const it of b.items) {

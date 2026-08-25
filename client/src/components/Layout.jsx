@@ -24,7 +24,10 @@ const NAV = [
   },
   {
     section: 'Finance',
-    items: [{ to: '/expenses', label: 'Expenses & Budgets', icon: 'dollar' }],
+    items: [
+      { to: '/expenses', label: 'Expenses & Budgets', icon: 'dollar' },
+      { to: '/plan', label: 'Plan', icon: 'compass' },
+    ],
   },
   {
     section: 'Operations',

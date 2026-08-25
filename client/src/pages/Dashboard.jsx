@@ -151,7 +151,9 @@ export default function Dashboard() {
           <div className="value">{kpis.pendingExpenseCount}</div>
           <div className="sub">
             {fmtMoneyCompact(kpis.pendingExpenseAmount)} pending
-            {kpis.escalatedExpenseCount > 0 ? ` · ${kpis.escalatedExpenseCount} over 48h` : ''}
+            {kpis.escalatedExpenseCount > 0 ? ` · ${kpis.escalatedExpenseCount} escalated (48h — executive can decide alone)` : ''}
+            {kpis.lateExpenseCount > 0 ? ` · ${kpis.lateExpenseCount} late-submitted` : ''}
+            {kpis.draftExpenseCount > 0 ? ` · ${kpis.draftExpenseCount} draft` : ''}
             {' · '}<Link to="/expenses">review queue</Link>
           </div>
         </div>

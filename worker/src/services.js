@@ -273,65 +273,114 @@ export async function setShipmentStatus(id, status, date) {
   );
 }
 
-// ---- expense authorization (Expense Authorization & Approval Policy v1.0) ---
+// ---- expense authorization (Expense Authorization & Approval Policy v1.1) ---
 export const EXPENSE_CATEGORIES = [
   'Equipment', 'FOB & Freight', 'Processing Supplies', 'Marketing', 'Travel & Entertainment', 'Other Operating',
 ];
 
-export function isCapitalTier(amount, category) {
-  return amount > 10000 || (category === 'Equipment' && amount > 2500);
+// Source statuses (§1.5 of the update brief): every planning figure carries
+// exactly one of these.
+export const SOURCE_STATUSES = ['confirmed', 'estimate', 'needs_number'];
+export const SOURCE_LABELS = { confirmed: 'Confirmed', estimate: 'Estimate', needs_number: 'Needs a number' };
+
+// Approval matrix (§4): <$500 auto-approved · $500–2,500 one approver ·
+// $2,500.01–10,000 two approvers · over $10,000 three approvers of whom at
+// least two must be admins (executives), with written justification.
+// Capital equipment (an Equipment purchase flagged capital — a purchase, not a
+// rental) routes to the executive tier REGARDLESS of amount; Equipment rentals
+// follow the normal amount tiers. Over-budget spend additionally requires an
+// admin (executive override).
+export function isCapitalTier(amount, category, isCapital) {
+  return Number(amount) > 10000 || (category === 'Equipment' && !!isCapital);
 }
 
-export function approvalRequirement(amount, category) {
-  if (isCapitalTier(amount, category)) return { count: 3, minAdmin: 2 };
+export function approvalRequirement(amount, category, isCapital) {
+  if (isCapitalTier(amount, category, isCapital)) return { count: 3, minAdmin: 2 };
   if (amount > 2500) return { count: 2, minAdmin: 0 };
   if (amount >= 500) return { count: 1, minAdmin: 0 };
   return { count: 0, minAdmin: 0 };
 }
 
-export async function budgetState(category, month) {
-  const budget = await get('SELECT amount FROM budgets WHERE category = ? AND month = ?', category, month);
+// Budgets are per site, per category, per month. A budget whose source status
+// is needs_number is a placeholder, not a cap: it displays with a warning but
+// never triggers the over-budget escalation.
+export async function budgetState(siteCode, category, month) {
+  const budget = await get(
+    'SELECT amount, source_status, source_note FROM budgets WHERE site_code = ? AND category = ? AND month = ?',
+    siteCode, category, month
+  );
   const spent = (await get(
-    `SELECT IFNULL(SUM(amount), 0) AS s FROM expenses WHERE category = ? AND substr(date, 1, 7) = ? AND status = 'approved'`,
-    category, month
+    `SELECT IFNULL(SUM(amount), 0) AS s FROM expenses WHERE site_code = ? AND category = ? AND substr(date, 1, 7) = ? AND status = 'approved'`,
+    siteCode, category, month
   )).s;
   const pending = (await get(
-    `SELECT IFNULL(SUM(amount), 0) AS s FROM expenses WHERE category = ? AND substr(date, 1, 7) = ? AND status = 'pending'`,
-    category, month
+    `SELECT IFNULL(SUM(amount), 0) AS s FROM expenses WHERE site_code = ? AND category = ? AND substr(date, 1, 7) = ? AND status = 'pending'`,
+    siteCode, category, month
   )).s;
-  return { budget: budget ? budget.amount : null, spent, pending };
+  return {
+    budget: budget ? budget.amount : null,
+    source_status: budget ? budget.source_status : null,
+    source_note: budget ? budget.source_note : null,
+    enforced: !!budget && budget.source_status !== 'needs_number',
+    spent,
+    pending,
+  };
 }
 
 // §4: thresholds apply per transaction "or related series of transactions" —
 // entries for the same vendor and category within a 7-day window count
-// together, so a split purchase is approved at the tier of the combined amount.
+// together (across all sites — splitting across sites is still splitting), so
+// a split purchase is approved at the tier of the combined amount. The linked
+// entries are returned so the approver can see why the tier jumped.
 export async function seriesState(expense) {
-  const row = await get(
-    `SELECT IFNULL(SUM(amount), 0) AS total, COUNT(*) AS n FROM expenses
+  const linked = await all(
+    `SELECT id, expense_number, date, amount, status FROM expenses
      WHERE vendor = ? COLLATE NOCASE AND category = ? AND id != ?
-       AND status != 'rejected' AND abs(julianday(date) - julianday(?)) <= 7`,
+       AND status NOT IN ('rejected','draft') AND abs(julianday(date) - julianday(?)) <= 7
+     ORDER BY date, id`,
     expense.vendor, expense.category, expense.id ?? -1, expense.date
   );
-  return { total: row.total + expense.amount, entries: row.n + 1 };
+  const total = linked.reduce((acc, r) => acc + (r.amount || 0), 0) + (expense.amount || 0);
+  return { total, entries: linked.length + 1, linked };
 }
 
 export async function effectiveRequirement(expense) {
-  const solo = approvalRequirement(expense.amount, expense.category);
+  const solo = approvalRequirement(expense.amount, expense.category, expense.is_capital);
   const series = await seriesState(expense);
-  const seriesReq = approvalRequirement(series.total, expense.category);
+  const seriesReq = approvalRequirement(series.total, expense.category, expense.is_capital);
   const raisedBySeries =
     series.entries > 1 && (seriesReq.count > solo.count || seriesReq.minAdmin > solo.minAdmin);
   const req = raisedBySeries
     ? { count: seriesReq.count, minAdmin: seriesReq.minAdmin }
     : { count: solo.count, minAdmin: solo.minAdmin };
-  const { budget, spent } = await budgetState(expense.category, String(expense.date).slice(0, 7));
+  const budget = await budgetState(expense.site_code || 'CA-STK-01', expense.category, String(expense.date).slice(0, 7));
   const alreadyCounted = expense.status === 'approved' ? expense.amount : 0;
-  const overBudget = budget !== null && spent - alreadyCounted + expense.amount > budget + 1e-9;
+  const overBudget =
+    budget.enforced && budget.spent - alreadyCounted + (expense.amount || 0) > budget.budget + 1e-9;
   if (overBudget) {
     req.count = Math.max(req.count, 1);
     req.minAdmin = Math.max(req.minAdmin, 1);
   }
   return { ...req, overBudget, series: raisedBySeries ? series : null };
+}
+
+// §6 escalation: a request nobody has acted on for 48 hours escalates to the
+// next role up — an executive (admin) may then complete the approval alone.
+// The one thing escalation never relaxes is the two-executive minimum on the
+// capital tier. The clock restarts on every recorded decision.
+export const ESCALATION_HOURS = 48;
+
+export async function escalationState(expense) {
+  if (expense.status !== 'pending') return { escalated: false, hours: 0 };
+  const lastAction = (await get(
+    'SELECT MAX(created_at) AS t FROM expense_approvals WHERE expense_id = ?',
+    expense.id
+  ))?.t;
+  const anchor = lastAction || expense.submitted_at || expense.created_at;
+  if (!anchor) return { escalated: false, hours: 0 };
+  const t = Date.parse(String(anchor).replace(' ', 'T') + 'Z');
+  const hours = Number.isFinite(t) ? (Date.now() - t) / 3600000 : 0;
+  return { escalated: hours >= ESCALATION_HOURS, hours };
 }
 
 export async function evaluateExpense(expenseId) {
@@ -344,24 +393,83 @@ export async function evaluateExpense(expenseId) {
     expenseId
   );
   const adminCount = approvals.filter((a) => a.role === 'admin').length;
-  if (approvals.length >= req.count && adminCount >= req.minAdmin) {
+  const met = approvals.length >= req.count && adminCount >= req.minAdmin;
+  // Escalated executive decision: an admin vote cast after the 48-hour window
+  // completes the approval alone — except on the capital tier (minAdmin 2).
+  const escalatedAdmin =
+    req.minAdmin < 2 && approvals.some((a) => a.escalated && a.role === 'admin');
+  if (met || escalatedAdmin) {
     await run(`UPDATE expenses SET status = 'approved', decided_at = datetime('now') WHERE id = ?`, expenseId);
   }
 }
 
-export async function createExpense(e, userId) {
+// Submission-deadline check (§5): more than 10 business days between the
+// expense date and its submission is allowed but flagged.
+export const LATE_AFTER_BUSINESS_DAYS = 10;
+
+export function businessDaysBetween(fromISO, toISO) {
+  const from = new Date(String(fromISO).slice(0, 10) + 'T00:00:00Z');
+  const to = new Date(String(toISO).slice(0, 10) + 'T00:00:00Z');
+  if (!(from < to)) return 0;
+  let count = 0;
+  const d = new Date(from);
+  while (d < to) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    const day = d.getUTCDay();
+    if (day !== 0 && day !== 6) count += 1;
+  }
+  return count;
+}
+
+export function isLateSubmission(expenseDate, submittedISO) {
+  return businessDaysBetween(expenseDate, submittedISO) > LATE_AFTER_BUSINESS_DAYS ? 1 : 0;
+}
+
+export async function createExpense(e, userId, { draft = false } = {}) {
   return withDocNumberRetry(async () => {
     const number = await nextDocNumber('EXP', 'expenses', 'expense_number', e.date);
+    const submittedAt = draft ? null : new Date().toISOString().replace('T', ' ').slice(0, 19);
     const r = await run(
-      `INSERT INTO expenses (expense_number, date, vendor, category, amount, purpose, site_code, receipt_ref, submitted_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      number, e.date, e.vendor, e.category, e.amount, e.purpose,
-      e.site_code || 'CA-STK-01', N(e.receipt_ref), userId
+      `INSERT INTO expenses (expense_number, date, vendor, category, amount, is_capital, purpose, site_code, receipt_ref, source_status, status, submitted_by, submitted_at, late_submission)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      number, e.date, N(e.vendor), e.category, N(e.amount),
+      e.category === 'Equipment' && e.is_capital ? 1 : 0,
+      e.purpose, e.site_code || 'CA-STK-01', N(e.receipt_ref),
+      draft ? e.source_status || (e.amount == null ? 'needs_number' : 'estimate') : null,
+      draft ? 'draft' : 'pending', userId, submittedAt,
+      draft ? 0 : isLateSubmission(e.date, submittedAt)
     );
     const id = Number(r.lastInsertRowid);
-    await evaluateExpense(id); // auto-approves the under-$500, within-budget tier
+    if (!draft) await evaluateExpense(id); // auto-approves the under-$500, within-budget tier
     return id;
   });
+}
+
+export async function updateDraftExpense(id, e) {
+  const expense = await get('SELECT * FROM expenses WHERE id = ?', id);
+  if (!expense) throw new ApiError(404, 'Expense not found');
+  if (expense.status !== 'draft') throw new ApiError(409, 'Only draft expenses can be edited');
+  await run(
+    `UPDATE expenses SET date = ?, vendor = ?, category = ?, amount = ?, is_capital = ?, purpose = ?, site_code = ?, receipt_ref = ?, source_status = ? WHERE id = ?`,
+    e.date, N(e.vendor), e.category, N(e.amount),
+    e.category === 'Equipment' && e.is_capital ? 1 : 0,
+    e.purpose, e.site_code || expense.site_code, N(e.receipt_ref),
+    e.source_status || (e.amount == null ? 'needs_number' : 'estimate'), id
+  );
+}
+
+export async function submitDraftExpense(id) {
+  const expense = await get('SELECT * FROM expenses WHERE id = ?', id);
+  if (!expense) throw new ApiError(404, 'Expense not found');
+  if (expense.status !== 'draft') throw new ApiError(409, 'Only draft expenses can be submitted');
+  if (!expense.vendor) throw new ApiError(400, 'Vendor is required before submitting');
+  if (!(expense.amount > 0)) throw new ApiError(400, 'Amount is required before submitting — this draft still needs a number');
+  const submittedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  await run(
+    `UPDATE expenses SET status = 'pending', source_status = NULL, submitted_at = ?, late_submission = ? WHERE id = ?`,
+    submittedAt, isLateSubmission(expense.date, submittedAt), id
+  );
+  await evaluateExpense(id);
 }
 
 export async function decideExpense(expenseId, approver, decision, comment) {
@@ -373,14 +481,294 @@ export async function decideExpense(expenseId, approver, decision, comment) {
     throw new ApiError(409, 'You have already reviewed this expense');
   }
   const req = await effectiveRequirement(expense);
+  const escalation = await escalationState(expense);
   const override = req.overBudget && approver.role === 'admin' ? 1 : 0;
   await run(
-    'INSERT INTO expense_approvals (expense_id, approver_id, decision, comment, override) VALUES (?, ?, ?, ?, ?)',
-    expenseId, approver.id, decision, N(comment), override
+    'INSERT INTO expense_approvals (expense_id, approver_id, decision, comment, override, escalated) VALUES (?, ?, ?, ?, ?, ?)',
+    expenseId, approver.id, decision, N(comment), override, escalation.escalated ? 1 : 0
   );
   if (decision === 'rejected') {
     await run(`UPDATE expenses SET status = 'rejected', decided_at = datetime('now') WHERE id = ?`, expenseId);
   } else {
     await evaluateExpense(expenseId);
   }
+}
+
+export async function setExpensePaid(expenseId, paidDate) {
+  const expense = await get('SELECT * FROM expenses WHERE id = ?', expenseId);
+  if (!expense) throw new ApiError(404, 'Expense not found');
+  if (paidDate && expense.status !== 'approved') {
+    throw new ApiError(409, 'Only approved expenses can be marked paid');
+  }
+  await run('UPDATE expenses SET paid_date = ? WHERE id = ?', N(paidDate), expenseId);
+}
+
+// ---- Plan module ------------------------------------------------------------
+// Structured planning tables (the figures that used to live only in the Excel
+// operating model). Tables only — scenarios and forecasting stay in Excel.
+
+export const SITE_INPUT_DEFS = [
+  { key: 'opening_run_rate', label: 'Opening run rate', unit: 't/month' },
+  { key: 'target_run_rate', label: 'Target run rate', unit: 't/month' },
+  { key: 'ramp_begins_month', label: 'Ramp begins (month)', unit: 'month' },
+  { key: 'target_reached_month', label: 'Target reached (month)', unit: 'month' },
+  { key: 'inventory_build', label: 'Inventory build', unit: 't/month' },
+  { key: 'pct_bags_50lb', label: 'Packaging mix — 50 lb bags', unit: '%' },
+  { key: 'pct_super_sacks', label: 'Packaging mix — super sacks', unit: '%' },
+  { key: 'pct_bulk', label: 'Packaging mix — bulk', unit: '%' },
+  { key: 'weight_50lb_bag', label: 'Weight per 50 lb bag', unit: 'lb' },
+  { key: 'weight_super_sack', label: 'Weight per super sack', unit: 'lb' },
+  { key: 'cargo_tonnage_on_hand', label: 'Cargo tonnage on hand', unit: 't' },
+  { key: 'cost_unloading_stacking', label: 'Unloading / stacking', unit: '$/t' },
+  { key: 'cost_super_sack_filling', label: 'Super sack filling', unit: '$/t' },
+  { key: 'cost_inbound_outbound', label: 'Inbound / outbound handling', unit: '$/t' },
+  { key: 'cost_50lb_bagging', label: '50 lb bagging cost', unit: '$/t' },
+  { key: 'cost_cargo_commission', label: 'Cargo commission', unit: '$/t' },
+];
+const PACKAGING_KEYS = ['pct_bags_50lb', 'pct_super_sacks', 'pct_bulk'];
+
+export async function assertSite(siteCode) {
+  const site = await get('SELECT * FROM mine_sites WHERE code = ?', siteCode);
+  if (!site) throw new ApiError(404, `No site with code ${siteCode}`);
+  return site;
+}
+
+export async function siteInputs(siteCode) {
+  const rows = await all('SELECT * FROM site_inputs WHERE site_code = ?', siteCode);
+  const byKey = new Map(rows.map((r) => [r.input_key, r]));
+  return SITE_INPUT_DEFS.map((def) => {
+    const row = byKey.get(def.key);
+    return {
+      input_key: def.key,
+      label: def.label,
+      unit: row?.unit ?? def.unit,
+      value: row?.value ?? null,
+      source_status: row?.source_status ?? 'needs_number',
+      source_note: row?.source_note ?? null,
+    };
+  });
+}
+
+export async function saveSiteInputs(siteCode, inputs) {
+  await assertSite(siteCode);
+  const defs = new Map(SITE_INPUT_DEFS.map((d) => [d.key, d]));
+  for (const input of inputs) {
+    if (!defs.has(input.input_key)) throw new ApiError(400, `Unknown site input: ${input.input_key}`);
+    if (!SOURCE_STATUSES.includes(input.source_status)) {
+      throw new ApiError(400, `Source status must be one of: ${SOURCE_STATUSES.join(', ')}`);
+    }
+    if (input.source_status !== 'needs_number' && (input.value == null || input.value === '')) {
+      throw new ApiError(400, `${defs.get(input.input_key).label}: a ${SOURCE_LABELS[input.source_status]} figure needs a value — use "Needs a number" when there is none yet`);
+    }
+  }
+  // The packaging mix must total 100% once any of its three shares has a value.
+  const merged = new Map((await siteInputs(siteCode)).map((i) => [i.input_key, i]));
+  for (const input of inputs) merged.set(input.input_key, { ...merged.get(input.input_key), ...input });
+  const mix = PACKAGING_KEYS.map((k) => merged.get(k));
+  if (mix.some((m) => m.source_status !== 'needs_number')) {
+    const total = mix.reduce((acc, m) => acc + (Number(m.value) || 0), 0);
+    if (Math.abs(total - 100) > 1e-6) {
+      throw new ApiError(400, `Packaging mix must total 100% (currently ${total}%)`);
+    }
+  }
+  await batch(inputs.map((input) => ({
+    sql: `INSERT INTO site_inputs (site_code, input_key, value, unit, source_status, source_note, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+          ON CONFLICT (site_code, input_key) DO UPDATE SET
+            value = excluded.value, unit = excluded.unit, source_status = excluded.source_status,
+            source_note = excluded.source_note, updated_at = datetime('now')`,
+    params: [
+      siteCode, input.input_key,
+      input.source_status === 'needs_number' ? null : N(String(input.value)),
+      N(input.unit) || defs.get(input.input_key).unit,
+      input.source_status, N(input.source_note),
+    ],
+  })));
+}
+
+export async function saveMarkets(siteCode, markets) {
+  await assertSite(siteCode);
+  for (const m of markets) {
+    if (!m.market || !String(m.market).trim()) throw new ApiError(400, 'Every market row needs a name');
+    if (!SOURCE_STATUSES.includes(m.source_status)) {
+      throw new ApiError(400, `Source status must be one of: ${SOURCE_STATUSES.join(', ')}`);
+    }
+    if (!(Number(m.pct_tons) >= 0)) throw new ApiError(400, `${m.market}: % of tons must be ≥ 0`);
+    if (m.source_status !== 'needs_number' && !(Number(m.price_per_ton) > 0)) {
+      throw new ApiError(400, `${m.market}: a ${SOURCE_LABELS[m.source_status]} market needs a $/ton — use "Needs a number" when there is none yet`);
+    }
+  }
+  const names = markets.map((m) => String(m.market).trim().toLowerCase());
+  if (new Set(names).size !== names.length) throw new ApiError(400, 'Market names must be unique');
+  // % of tons must total 100 once any market has a sourced share.
+  if (markets.some((m) => m.source_status !== 'needs_number')) {
+    const total = markets.reduce((acc, m) => acc + (Number(m.pct_tons) || 0), 0);
+    if (Math.abs(total - 100) > 1e-6) {
+      throw new ApiError(400, `Market shares must total 100% of tons (currently ${total}%)`);
+    }
+  }
+  await batch([
+    { sql: 'DELETE FROM site_markets WHERE site_code = ?', params: [siteCode] },
+    ...markets.map((m) => ({
+      sql: `INSERT INTO site_markets (site_code, market, pct_tons, price_per_ton, source_status, source_note)
+            VALUES (?, ?, ?, ?, ?, ?)`,
+      params: [
+        siteCode, String(m.market).trim(), Number(m.pct_tons) || 0,
+        m.source_status === 'needs_number' ? null : Number(m.price_per_ton),
+        m.source_status, N(m.source_note),
+      ],
+    })),
+  ]);
+}
+
+// FOB & freight obligation: drawdown is the sum of approved FOB & Freight
+// expenses for the site; the running balance is what remains of the two
+// opening totals. Read-only apart from those totals.
+export async function obligationState(siteCode) {
+  const row = await get('SELECT * FROM site_obligations WHERE site_code = ?', siteCode);
+  const drawdown = (await get(
+    `SELECT IFNULL(SUM(amount), 0) AS s FROM expenses WHERE site_code = ? AND category = 'FOB & Freight' AND status = 'approved'`,
+    siteCode
+  )).s;
+  const monthly = await all(
+    `SELECT substr(date, 1, 7) AS month, SUM(amount) AS amount FROM expenses
+     WHERE site_code = ? AND category = 'FOB & Freight' AND status = 'approved'
+     GROUP BY substr(date, 1, 7) ORDER BY month`,
+    siteCode
+  );
+  const total = (row?.fob_cargo_total || 0) + (row?.ocean_freight_total || 0);
+  return {
+    fob_cargo_total: row?.fob_cargo_total ?? 0,
+    ocean_freight_total: row?.ocean_freight_total ?? 0,
+    source_status: row?.source_status ?? 'needs_number',
+    source_note: row?.source_note ?? null,
+    total,
+    drawdown,
+    balance: total - drawdown,
+    monthly,
+  };
+}
+
+export async function saveObligation(siteCode, { fob_cargo_total, ocean_freight_total, source_status, source_note }) {
+  await assertSite(siteCode);
+  if (!SOURCE_STATUSES.includes(source_status)) {
+    throw new ApiError(400, `Source status must be one of: ${SOURCE_STATUSES.join(', ')}`);
+  }
+  await run(
+    `INSERT INTO site_obligations (site_code, fob_cargo_total, ocean_freight_total, source_status, source_note)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (site_code) DO UPDATE SET
+       fob_cargo_total = excluded.fob_cargo_total, ocean_freight_total = excluded.ocean_freight_total,
+       source_status = excluded.source_status, source_note = excluded.source_note`,
+    siteCode, fob_cargo_total, ocean_freight_total, source_status, N(source_note)
+  );
+}
+
+// Plan vs actual — the weekly budget dashboard the policy calls for: per
+// category per month, budget vs approved expenses vs how much of that
+// approved spend has actually been paid.
+export async function planVsActual(siteCode, months) {
+  const out = [];
+  for (const month of months) {
+    const categories = [];
+    for (const category of EXPENSE_CATEGORIES) {
+      const b = await budgetState(siteCode, category, month);
+      const paid = (await get(
+        `SELECT IFNULL(SUM(amount), 0) AS s FROM expenses
+         WHERE site_code = ? AND category = ? AND substr(date, 1, 7) = ? AND status = 'approved' AND paid_date IS NOT NULL`,
+        siteCode, category, month
+      )).s;
+      categories.push({
+        category,
+        budget: b.budget,
+        source_status: b.source_status,
+        source_note: b.source_note,
+        enforced: b.enforced,
+        approved: b.spent,
+        pending: b.pending,
+        paid,
+      });
+    }
+    out.push({ month, categories });
+  }
+  return out;
+}
+
+// ---- monthly payment schedule (the "Stockton California Payment Schedule") --
+// One row per approved expense in the month, grouped by vendor with vendor
+// subtotals and a running/committed total; customer receipts for the month
+// enter as negative lines; the bottom line is the month's shortfall/surplus.
+// Pending items dated in the month (e.g. entries held for a revised vendor
+// invoice) are listed separately so the month's open questions stay visible.
+export async function paymentScheduleData(siteCode, month) {
+  const site = await assertSite(siteCode);
+  const expenses = await all(
+    `SELECT e.*, u.full_name AS submitted_by_name,
+            (SELECT COUNT(*) FROM expense_approvals ea WHERE ea.expense_id = e.id AND ea.decision = 'approved') AS approval_count
+     FROM expenses e JOIN users u ON u.id = e.submitted_by
+     WHERE e.site_code = ? AND substr(e.date, 1, 7) = ? AND e.status = 'approved'
+     ORDER BY e.vendor COLLATE NOCASE, e.date, e.id`,
+    siteCode, month
+  );
+  const held = await all(
+    `SELECT * FROM expenses WHERE site_code = ? AND substr(date, 1, 7) = ? AND status = 'pending'
+     ORDER BY vendor COLLATE NOCASE, date, id`,
+    siteCode, month
+  );
+  const receipts = await all(
+    `SELECT p.date, p.amount, p.reference, i.invoice_number, c.name AS customer
+     FROM payments p
+     JOIN invoices i ON i.id = p.invoice_id
+     JOIN customers c ON c.id = i.customer_id
+     WHERE i.site_code = ? AND substr(p.date, 1, 7) = ? AND i.status != 'void'
+     ORDER BY p.date, p.id`,
+    siteCode, month
+  );
+  const totalExpenses = expenses.reduce((acc, e) => acc + e.amount, 0);
+  const totalReceipts = receipts.reduce((acc, p) => acc + p.amount, 0);
+  return {
+    site: { code: siteCode, name: site.name },
+    month,
+    expenses,
+    held,
+    receipts,
+    totalExpenses,
+    totalReceipts,
+    net: totalReceipts - totalExpenses, // negative = shortfall, positive = surplus
+  };
+}
+
+// ---- second-site bootstrap ---------------------------------------------------
+// Creates the site record plus every per-site structure the modules expect:
+// blank site inputs (all "Needs a number"), an empty markets table, zero
+// budgets that warn until an admin sets them, an empty equipment schedule and
+// a zero obligation. Everything editable afterwards from the Plan screen.
+export async function bootstrapSite({ name, code, location, manager_name, notes }, month) {
+  if (await get('SELECT id FROM mine_sites WHERE code = ?', code)) {
+    throw new ApiError(409, `Site code ${code} is already in use`);
+  }
+  if (await get('SELECT id FROM mine_sites WHERE name = ?', name)) {
+    throw new ApiError(409, `A site named ${name} already exists`);
+  }
+  const r = await run(
+    `INSERT INTO mine_sites (name, code, location, status, manager_name, notes) VALUES (?, ?, ?, 'active', ?, ?)`,
+    name, code, N(location), N(manager_name), N(notes)
+  );
+  await batch([
+    ...SITE_INPUT_DEFS.map((def) => ({
+      sql: `INSERT INTO site_inputs (site_code, input_key, value, unit, source_status) VALUES (?, ?, NULL, ?, 'needs_number')`,
+      params: [code, def.key, def.unit],
+    })),
+    ...EXPENSE_CATEGORIES.map((category) => ({
+      sql: `INSERT INTO budgets (site_code, category, month, amount, source_status, source_note)
+            VALUES (?, ?, ?, 0, 'needs_number', 'New site — cap not set yet')`,
+      params: [code, category, month],
+    })),
+    {
+      sql: `INSERT INTO site_obligations (site_code, fob_cargo_total, ocean_freight_total, source_status, source_note)
+            VALUES (?, 0, 0, 'needs_number', 'New site — obligation not set yet')`,
+      params: [code],
+    },
+  ]);
+  return Number(r.lastInsertRowid);
 }

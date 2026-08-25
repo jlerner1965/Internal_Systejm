@@ -31,9 +31,18 @@ router.get('/', async (c) => {
   const pendingExpenses = await get(
     `SELECT COUNT(*) AS c, IFNULL(SUM(amount), 0) AS amount FROM expenses WHERE status = 'pending'`
   );
+  // §6: escalated = no recorded decision in 48 h (the clock restarts on each
+  // approval action); an executive can then complete the approval alone.
   const escalatedExpenses = await get(
-    `SELECT COUNT(*) AS c FROM expenses WHERE status = 'pending' AND julianday('now') - julianday(created_at) >= 2`
+    `SELECT COUNT(*) AS c FROM expenses e WHERE e.status = 'pending'
+       AND julianday('now') - julianday(IFNULL(
+             (SELECT MAX(ea.created_at) FROM expense_approvals ea WHERE ea.expense_id = e.id),
+             IFNULL(e.submitted_at, e.created_at))) >= 2`
   );
+  const lateExpenses = await get(
+    `SELECT COUNT(*) AS c FROM expenses WHERE status = 'pending' AND late_submission = 1`
+  );
+  const draftExpenses = await get(`SELECT COUNT(*) AS c FROM expenses WHERE status = 'draft'`);
 
   const monthStart = today().slice(0, 7) + '-01';
   const monthProduction = (await get('SELECT IFNULL(SUM(quantity), 0) AS q FROM production_records WHERE date >= ?', monthStart)).q;
@@ -83,6 +92,8 @@ router.get('/', async (c) => {
       pendingExpenseCount: pendingExpenses.c,
       pendingExpenseAmount: pendingExpenses.amount,
       escalatedExpenseCount: escalatedExpenses.c,
+      lateExpenseCount: lateExpenses.c,
+      draftExpenseCount: draftExpenses.c,
     },
     lowStock,
     productionByMonth,

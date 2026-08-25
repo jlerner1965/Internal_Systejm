@@ -2,8 +2,12 @@
 -- can load into an empty database. Child tables first so foreign keys never
 -- dangle mid-batch. D1 Time Travel can restore the pre-wipe state for 30 days.
 DELETE FROM expense_approvals;
+DELETE FROM equipment_schedule;
 DELETE FROM expenses;
 DELETE FROM budgets;
+DELETE FROM site_inputs;
+DELETE FROM site_markets;
+DELETE FROM site_obligations;
 DELETE FROM payments;
 DELETE FROM invoice_items;
 DELETE FROM invoices;

@@ -117,13 +117,19 @@ const warehouses = crudRouter({
 
 // ---- mine sites -------------------------------------------------------------
 const SITE_STATUSES = ['active', 'paused', 'closed'];
+const SITE_CODE_RE = /^[A-Z]{2}-[A-Z0-9]{2,6}-\d{2}$/;
 const sites = crudRouter({
   table: 'mine_sites',
   parse(b, res) {
     if (!isStr(b.name)) return bad(res, 'Name is required');
     if (!SITE_STATUSES.includes(b.status)) return bad(res, 'Status must be active, paused or closed');
+    const code = isStr(b.code) ? b.code.trim().toUpperCase() : null;
+    if (code && !SITE_CODE_RE.test(code)) {
+      return bad(res, 'Site code must look like CA-STK-01 (state, short name, number)');
+    }
     return {
       name: b.name.trim(),
+      code,
       location: b.location?.trim(),
       status: b.status,
       manager_name: b.manager_name?.trim(),
@@ -135,8 +141,39 @@ const sites = crudRouter({
     if (p) return `Cannot delete: site has ${p} production record(s)`;
     const e = count('SELECT COUNT(*) AS c FROM equipment WHERE site_id = ?', id);
     if (e) return `Cannot delete: ${e} equipment unit(s) are assigned to this site`;
+    const site = get('SELECT code FROM mine_sites WHERE id = ?', id);
+    if (site?.code) {
+      const x = count('SELECT COUNT(*) AS c FROM expenses WHERE site_code = ?', site.code);
+      if (x) return `Cannot delete: ${x} expense(s) carry site code ${site.code}`;
+    }
     return null;
   },
+});
+
+// Admin "New site" action (transferable site model): creates the site record
+// with everything the modules expect — blank site inputs, an empty markets
+// table, zero budgets that warn until an admin sets them, an empty equipment
+// schedule and a zero FOB obligation. After this, an expense can be submitted
+// against the new site code immediately.
+sites.post('/bootstrap', requireRole('admin'), (req, res) => {
+  const b = req.body || {};
+  const svc = require('../services');
+  const { today } = require('../validate');
+  if (!isStr(b.name)) return bad(res, 'Name is required');
+  if (!isStr(b.code)) return bad(res, 'Site code is required (e.g. TX-HOU-01)');
+  const code = b.code.trim().toUpperCase();
+  if (!SITE_CODE_RE.test(code)) return bad(res, 'Site code must look like CA-STK-01 (state, short name, number)');
+  const id = svc.bootstrapSite(
+    {
+      name: b.name.trim(),
+      code,
+      location: b.location?.trim(),
+      manager_name: b.manager_name?.trim(),
+      notes: b.notes?.trim(),
+    },
+    today().slice(0, 7)
+  );
+  res.status(201).json(get('SELECT * FROM mine_sites WHERE id = ?', id));
 });
 
 // ---- customers --------------------------------------------------------------

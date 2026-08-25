@@ -48,6 +48,7 @@ app.use('/api/shipments', authRequired, require('./routes/shipments'));
 const expenseRoutes = require('./routes/expenses');
 app.use('/api/expenses', authRequired, expenseRoutes.expenses);
 app.use('/api/budgets', authRequired, expenseRoutes.budgets);
+app.use('/api/plan', authRequired, require('./routes/plan'));
 app.use('/api/attachments', authRequired, require('./routes/attachments'));
 app.use('/api/backup', authRequired, require('./routes/backup'));
 app.use('/api/dashboard', authRequired, require('./routes/dashboard'));

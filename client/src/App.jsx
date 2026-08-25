@@ -10,6 +10,7 @@ import Customers from './pages/Customers.jsx';
 import Orders from './pages/Orders.jsx';
 import Invoices from './pages/Invoices.jsx';
 import Expenses from './pages/Expenses.jsx';
+import Plan from './pages/Plan.jsx';
 import Sites from './pages/Sites.jsx';
 import Production from './pages/Production.jsx';
 import Shipments from './pages/Shipments.jsx';
@@ -37,6 +38,7 @@ export default function App() {
           <Route path="/orders" element={<Orders />} />
           <Route path="/invoices" element={<Invoices />} />
           <Route path="/expenses" element={<Expenses />} />
+          <Route path="/plan" element={<Plan />} />
           <Route path="/sites" element={<Sites />} />
           <Route path="/production" element={<Production />} />
           <Route path="/shipments" element={<Shipments />} />

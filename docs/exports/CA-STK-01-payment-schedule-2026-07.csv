@@ -1,0 +1,45 @@
+Stockton Processing Facility — Payment Schedule
+Site CA-STK-01 · month 2026-07 · generated from approved expenses in the internal system
+
+Vendor,Description,Category,Amount this period,Running / committed total,Site,Approval reference,Paid
+Big Dawg Diesel,"Dryer maintenance — hopper assembly (plan: hire direct mechanic). Historical actual — June cycle, paid 2026-07-15 per payment schedule.",Processing Supplies,7844.00,7844.00,CA-STK-01,EXP-2026-0041 · historical actual (pre-system),paid 2026-07-15
+,Big Dawg Diesel subtotal,,7844.00
+Cargo supplier (FOB),"FOB cargo cost payment (against $3,077,040 obligation). Historical actual — June cycle, paid 2026-07-15 per payment schedule.",FOB & Freight,110000.00,117844.00,CA-STK-01,EXP-2026-0036 · historical actual (pre-system),paid 2026-07-15
+Cargo supplier (FOB),"FOB cargo — tug deposit. Historical actual — June cycle, paid 2026-07-15 per payment schedule.",FOB & Freight,40000.00,157844.00,CA-STK-01,EXP-2026-0037 · historical actual (pre-system),paid 2026-07-15
+,Cargo supplier (FOB) subtotal,,150000.00
+DP Engineering,"Materials lab — glass-grade samples. Historical actual — June cycle, paid 2026-07-15 per payment schedule.",Other Operating,800.00,158644.00,CA-STK-01,EXP-2026-0045 · historical actual (pre-system),paid 2026-07-15
+,DP Engineering subtotal,,800.00
+Dryer supplier,"Rotary dryer purchase installment. Historical actual — June cycle, paid 2026-07-15 per payment schedule.",Equipment,9178.50,167822.50,CA-STK-01,EXP-2026-0040 · historical actual (pre-system),paid 2026-07-15
+,Dryer supplier subtotal,,9178.50
+Insurer,"Site insurance (now monthly). Historical actual — June cycle, paid 2026-07-15 per payment schedule.",Other Operating,1949.00,169771.50,CA-STK-01,EXP-2026-0044 · historical actual (pre-system),paid 2026-07-15
+,Insurer subtotal,,1949.00
+LHT,"Retained payment $20/ton × 1,500 t sold. Historical actual — June cycle, paid 2026-07-15 per payment schedule.",FOB & Freight,30000.00,199771.50,CA-STK-01,EXP-2026-0054 · historical actual (pre-system),paid 2026-07-15
+,LHT subtotal,,30000.00
+LSI (Transhold),"Concrete pad & warehouse lease. Historical actual — June cycle, paid 2026-07-15 per payment schedule.",Other Operating,22215.60,221987.10,CA-STK-01,EXP-2026-0038 · historical actual (pre-system),paid 2026-07-15
+LSI (Transhold),"Super sack filling at $10/ton (576 t). Historical actual — June cycle, paid 2026-07-15 per payment schedule.",Processing Supplies,5760.00,227747.10,CA-STK-01,EXP-2026-0046 · historical actual (pre-system),paid 2026-07-15
+LSI (Transhold),"Rental — two conveyors, Bobcat and generator. Historical actual — June cycle, paid 2026-07-15 per payment schedule. — NOTE 2026-08-25: confirmed as rental (not capital); will appear itemized on the revised LSI invoice.",Equipment,6000.00,233747.10,CA-STK-01,EXP-2026-0047 · historical actual (pre-system),paid 2026-07-15
+LSI (Transhold),"Inbound-outbound handling at $4.00/ton. Historical actual — June cycle, paid 2026-07-15 per payment schedule.",FOB & Freight,3456.00,237203.10,CA-STK-01,EXP-2026-0049 · historical actual (pre-system),paid 2026-07-15
+LSI (Transhold),"Fuel — diesel (loader, screen, generator). Historical actual — June cycle, paid 2026-07-15 per payment schedule.",Processing Supplies,3505.85,240708.95,CA-STK-01,EXP-2026-0052 · historical actual (pre-system),paid 2026-07-15
+,LSI (Transhold) subtotal,,40937.45
+Office & IT vendors,"Office, computer, software — QuickBooks purchased. Historical actual — June cycle, paid 2026-07-15 per payment schedule.",Other Operating,3700.00,244408.95,CA-STK-01,EXP-2026-0043 · historical actual (pre-system),paid 2026-07-15
+,Office & IT vendors subtotal,,3700.00
+Pacific States,"Natural gas for the dryer. Historical actual — June cycle, paid 2026-07-15 per payment schedule.",Processing Supplies,3321.27,247730.22,CA-STK-01,EXP-2026-0051 · historical actual (pre-system),paid 2026-07-15
+,Pacific States subtotal,,3321.27
+Powerscreen lessor,"Portable Powerscreen rental (36-month lease-to-own). Historical actual — June cycle, paid 2026-07-15 per payment schedule.",Equipment,18530.00,266260.22,CA-STK-01,EXP-2026-0042 · historical actual (pre-system),paid 2026-07-15
+,Powerscreen lessor subtotal,,18530.00
+Shane (BRS),"Site-lead compensation in lieu of BRS processing fee. Historical actual — June cycle, paid 2026-07-15 per payment schedule.",Other Operating,10000.00,276260.22,CA-STK-01,EXP-2026-0053 · historical actual (pre-system),paid 2026-07-15
+,Shane (BRS) subtotal,,10000.00
+SSA,"Stevedore vessel discharge — partial payment. Historical actual — June cycle, paid 2026-07-15 per payment schedule.",FOB & Freight,109000.00,385260.22,CA-STK-01,EXP-2026-0035 · historical actual (pre-system),paid 2026-07-15
+,SSA subtotal,,109000.00
+Working People,"Porters & engineer — site labor. Historical actual — June cycle, paid 2026-07-15 per payment schedule.",Other Operating,13000.00,398260.22,CA-STK-01,EXP-2026-0039 · historical actual (pre-system),paid 2026-07-15
+,Working People subtotal,,13000.00
+Zaxis Finance,"Wheel loader lease (36-month). Historical actual — June cycle, paid 2026-07-15 per payment schedule.",Equipment,5568.69,403828.91,CA-STK-01,EXP-2026-0050 · historical actual (pre-system),paid 2026-07-15
+,Zaxis Finance subtotal,,5568.69
+,Total payments,,403828.91
+
+GEO,Receipt — INV 2026006 (Per payment schedule),Revenue,-390000.00,,CA-STK-01,paid 2026-07-15
+,Total receipts,,-390000.00
+,Shortfall for the month,,-13828.91
+
+Held — pending approval or a revised invoice (not in the totals above)
+LSI (Transhold),"LSI ""other"" charges — DISPUTED: corrected re-itemized invoice expected, ~$7,963.20 credit not booked until received. Historical actual — June cycle, paid 2026-07-15 per payment schedule. — ADJUSTMENT 2026-08-25: reverted to pending, held for the revised LSI invoice (removes $7,963.20; charges re-itemized). Re-approve against the corrected invoice.",Other Operating,9115.20,,CA-STK-01,EXP-2026-0048,held

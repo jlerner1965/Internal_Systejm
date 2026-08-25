@@ -61,6 +61,7 @@ const TABLES = [
   'maintenance_logs', 'stock_movements', 'production_records', 'orders',
   'order_items', 'invoices', 'invoice_items', 'payments', 'shipments',
   'expenses', 'expense_approvals', 'budgets',
+  'site_inputs', 'site_markets', 'equipment_schedule', 'site_obligations',
 ];
 
 function sqlValue(v) {
