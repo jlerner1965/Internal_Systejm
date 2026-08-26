@@ -18,13 +18,17 @@ const NAV = [
     section: 'Sales',
     items: [
       { to: '/customers', label: 'Customers', icon: 'users' },
+      { to: '/samples', label: 'Samples', icon: 'beaker' },
       { to: '/orders', label: 'Sales Orders', icon: 'cart' },
       { to: '/invoices', label: 'Invoices', icon: 'invoice' },
     ],
   },
   {
     section: 'Finance',
-    items: [{ to: '/expenses', label: 'Expenses & Budgets', icon: 'dollar' }],
+    items: [
+      { to: '/expenses', label: 'Expenses & Budgets', icon: 'dollar' },
+      { to: '/plan', label: 'Plan', icon: 'compass' },
+    ],
   },
   {
     section: 'Operations',

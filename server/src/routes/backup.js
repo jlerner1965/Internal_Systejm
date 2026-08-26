@@ -54,12 +54,49 @@ function rangeFilter(req, column) {
   return { where: clauses.length ? clauses.join(' AND ') : '1=1', params, stamp: 'all' };
 }
 
+// Pulled samples are marketing spend: the material left stock (movement tagged
+// source='sample'), valued at the price snapshot taken at pull. They export as
+// Marketing lines under one "Sample program" vendor — non-cash, so they appear
+// here and never in the bank feed.
+function sampleExpenseLines(range) {
+  const rows = all(
+    `SELECT s.sample_no, s.pulled_at, s.site_code, s.lot_no, s.quantity_lb, s.unit_value,
+            c.name AS customer, m.name AS mineral, sm.quantity AS qty
+     FROM samples s
+     JOIN customers c ON c.id = s.customer_id
+     JOIN minerals m ON m.id = s.mineral_id
+     JOIN stock_movements sm ON sm.source = 'sample' AND sm.reference = s.sample_no
+     WHERE s.pulled_at IS NOT NULL AND ${range.where}
+     ORDER BY s.pulled_at, s.id`,
+    ...range.params
+  );
+  return rows.map((s) => ({
+    date: s.pulled_at,
+    ref: s.sample_no,
+    csv: [
+      mdy(s.pulled_at), s.sample_no, 'Sample program', 'Marketing',
+      (s.qty * (s.unit_value || 0)).toFixed(2),
+      `${s.quantity_lb} lb ${s.mineral} to ${s.customer} — sample material at pull-time list value`,
+      s.site_code, s.lot_no,
+    ],
+  }));
+}
+
 router.get('/quickbooks/expenses.csv', requireRole('manager'), (req, res) => {
   const r = rangeFilter(req, 'date');
-  const rows = all(`SELECT * FROM expenses WHERE status = 'approved' AND ${r.where} ORDER BY date, id`, ...r.params);
+  const expenses = all(`SELECT * FROM expenses WHERE status = 'approved' AND ${r.where} ORDER BY date, id`, ...r.params)
+    .map((e) => ({
+      date: e.date,
+      ref: e.expense_number,
+      csv: [mdy(e.date), e.expense_number, e.vendor, e.category, e.amount.toFixed(2), e.purpose, e.site_code, e.receipt_ref],
+    }));
+  const samples = sampleExpenseLines(rangeFilter(req, 's.pulled_at'));
+  const rows = [...expenses, ...samples].sort((a, b) =>
+    a.date < b.date ? -1 : a.date > b.date ? 1 : a.ref < b.ref ? -1 : 1
+  );
   sendCsv(res, `aragocor-qb-expenses-${r.stamp}.csv`, toCsv(
     ['Date', 'RefNumber', 'Vendor', 'Category', 'Amount', 'Memo', 'Class', 'ReceiptRef'],
-    rows.map((e) => [mdy(e.date), e.expense_number, e.vendor, e.category, e.amount.toFixed(2), e.purpose, e.site_code, e.receipt_ref])
+    rows.map((x) => x.csv)
   ));
 });
 

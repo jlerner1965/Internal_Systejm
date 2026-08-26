@@ -29,7 +29,7 @@ function downscale(file, maxDim, quality) {
   });
 }
 
-async function toBase64(blob) {
+export async function toBase64(blob) {
   const bytes = new Uint8Array(await blob.arrayBuffer());
   let bin = '';
   for (let i = 0; i < bytes.length; i += 0x8000) {
@@ -38,7 +38,7 @@ async function toBase64(blob) {
   return btoa(bin);
 }
 
-async function prepareFile(file) {
+export async function prepareFile(file) {
   if (file.type === 'application/pdf') {
     if (file.size > MAX_BYTES) {
       throw new Error(`${file.name} is too large (${Math.round(file.size / 1024)} KB — limit ${Math.round(MAX_BYTES / 1024)} KB). Photograph the pages instead.`);

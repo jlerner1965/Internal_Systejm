@@ -1,7 +1,12 @@
 import { useMemo, useState } from 'react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { useLoad, PageHeader, Modal, Field, SearchBox, EmptyState } from '../components/ui.jsx';
+import { useLoad, PageHeader, Modal, Field, SearchBox, Badge, EmptyState } from '../components/ui.jsx';
+
+// Advanced automatically by the samples program (request → sampling,
+// spec approved → spec_approved, trial order → customer). Blank = unknown.
+const STAGE_LABELS = { prospect: 'Prospect', sampling: 'Sampling', spec_approved: 'Spec approved', customer: 'Customer' };
+const STAGE_KIND = { prospect: 'muted', sampling: 'accent', spec_approved: 'info', customer: 'ok' };
 
 function CustomerForm({ initial, onClose, onSaved }) {
   const isNew = !initial.id;
@@ -86,12 +91,13 @@ export default function Customers() {
       <div className="card table-wrap">
         <table className="table">
           <thead>
-            <tr><th>Company</th><th>Contact</th><th>Email</th><th>Phone</th><th>Location</th><th>Notes</th>{can('manager') && <th />}</tr>
+            <tr><th>Company</th><th>Pipeline</th><th>Contact</th><th>Email</th><th>Phone</th><th>Location</th><th>Notes</th>{can('manager') && <th />}</tr>
           </thead>
           <tbody>
             {rows.map((c) => (
               <tr key={c.id}>
                 <td className="strong">{c.name}</td>
+                <td>{c.pipeline_stage ? <Badge kind={STAGE_KIND[c.pipeline_stage] || 'muted'}>{STAGE_LABELS[c.pipeline_stage] || c.pipeline_stage}</Badge> : <span className="dim">—</span>}</td>
                 <td>{c.contact_name || '—'}</td>
                 <td className="dim">{c.email || '—'}</td>
                 <td className="dim">{c.phone || '—'}</td>
@@ -105,7 +111,7 @@ export default function Customers() {
                 )}
               </tr>
             ))}
-            {data && rows.length === 0 && <tr><td colSpan={7}><EmptyState>No customers found.</EmptyState></td></tr>}
+            {data && rows.length === 0 && <tr><td colSpan={8}><EmptyState>No customers found.</EmptyState></td></tr>}
           </tbody>
         </table>
       </div>

@@ -70,7 +70,23 @@ sidebar), and enter opening stock balances from a physical count as
 
 Edit code → `npm run build --prefix ../client` (if the client changed) →
 `npx wrangler deploy`. Schema changes need an `ALTER TABLE` run via
-`wrangler d1 execute aragocor --remote` before the deploy.
+`wrangler d1 execute aragocor --remote` before the deploy — the pipeline's
+mechanism for this is `patches/live.sql`: fill it with the migration, run the
+**Deploy to Cloudflare** action (`seed: skip` for a data-preserving update),
+and empty the file in a follow-up commit once applied (runs 9 and 14 set the
+pattern).
+
+Applied so far: run 9 (data patch), run 12 (go-live wipe + real seed),
+run 14 (April–July historical actuals), **run 19 (2026-08-25: the
+policy-v1.1 / Plan-module migration** — expenses rebuild with drafts +
+capital flag, per-site budgets with source statuses, plan tables, Phase 2
+intake drafts, and the recorded data corrections; 38 queries, applied
+atomically, pre-patch state restorable ~30 days via D1 Time Travel at
+bookmark `0000001d-00000011-000050d2-0276eaea…`). The migration SQL is in
+this file's git history (commit a426898) and was validated end-to-end
+against a local replica of the live database (schema + go-live seed +
+run-14 actuals); the July 2026 reconciliation in
+`docs/JULY-2026-RECONCILIATION.md` was produced from that patched replica.
 
 ## Local development
 

@@ -15,6 +15,16 @@ pulls the CSVs below and brings them into QuickBooks. All exports are US-date
     `Class` carries the site code (CA-STK-01), so multi-site books stay
     separable. `RefNumber` is the expense number (EXP-2026-####) — the
     receipt image lives on that expense in the system.
+  - The same file carries the **sample program's material lines**: one
+    `Marketing` row per sample pulled from stock that month, under the
+    single vendor **"Sample program"**, `RefNumber` = the sample number
+    (SMP-CA-STK-01-####), `ReceiptRef` = the lot on the COA, valued at
+    the product's list price captured at pull time (the stock deduction
+    itself is tagged `sample` in the movement ledger, so it never counts
+    as sales). These are **non-cash** — they belong in the expense detail
+    and are deliberately left out of the bank feed, which must reconcile
+    against real bank transactions. Andrew's out-of-pocket sample costs
+    (shipping, collateral) remain ordinary submitted expenses.
   - **QB bank feed** — the same month as a 3-column bank-style file
     (`Date, Description, Amount`): approved expenses negative, customer
     payments positive. QuickBooks Online imports this directly under

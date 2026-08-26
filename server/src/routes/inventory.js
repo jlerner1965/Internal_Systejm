@@ -109,6 +109,9 @@ router.delete('/movements/:id', requireRole('manager'), (req, res) => {
   if (movement.source === 'order') {
     return res.status(409).json({ error: `This movement belongs to order ${movement.reference} — use an adjustment instead` });
   }
+  if (movement.source === 'sample') {
+    return res.status(409).json({ error: `This movement belongs to sample ${movement.reference} and backs its marketing-expense line — post an adjustment instead` });
+  }
   const legs = movement.transfer_group
     ? all('SELECT * FROM stock_movements WHERE transfer_group = ?', movement.transfer_group)
     : [movement];

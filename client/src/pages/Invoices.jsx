@@ -6,9 +6,10 @@ import { fmtMoney, fmtNum, fmtDate, todayISO } from '../format.js';
 import Attachments from '../components/Attachments.jsx';
 
 function InvoiceForm({ customers, onClose, onSaved }) {
-  const [form, setForm] = useState({ customer_id: '', issue_date: todayISO(), due_date: '', notes: '' });
+  const [form, setForm] = useState({ customer_id: '', issue_date: todayISO(), due_date: '', notes: '', site_code: 'CA-STK-01' });
   const [items, setItems] = useState([{ description: '', quantity: '', unit_price: '' }]);
   const [error, setError] = useState(null);
+  const { data: sites } = useLoad(() => api('/plan/sites'), []);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const setItem = (i, k, v) => setItems((l) => l.map((it, idx) => (idx === i ? { ...it, [k]: v } : it)));
   const total = items.reduce((a, it) => a + (Number(it.quantity) || 0) * (Number(it.unit_price) || 0), 0);
@@ -21,6 +22,7 @@ function InvoiceForm({ customers, onClose, onSaved }) {
         method: 'POST',
         body: {
           customer_id: num(form.customer_id), issue_date: form.issue_date, due_date: form.due_date || null, notes: form.notes,
+          site_code: form.site_code,
           items: items.map((it) => ({ description: it.description, quantity: num(it.quantity), unit_price: num(it.unit_price) })),
         },
       });
@@ -40,6 +42,12 @@ function InvoiceForm({ customers, onClose, onSaved }) {
           </Field>
           <Field label="Issue date"><input className="input" type="date" value={form.issue_date} onChange={(e) => set('issue_date', e.target.value)} /></Field>
           <Field label="Due date"><input className="input" type="date" value={form.due_date} onChange={(e) => set('due_date', e.target.value)} /></Field>
+          {(sites || []).length > 1 && (
+            <Field label="Site" hint="Revenue is scoped by site for the payment schedule">
+              <SelectInput value={form.site_code} onChange={(v) => set('site_code', v)}
+                options={(sites || []).map((s) => ({ value: s.code, label: `${s.code} — ${s.name}` }))} />
+            </Field>
+          )}
           <Field label="Notes"><input className="input" value={form.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
         </div>
         <div className="section-label">Line items</div>

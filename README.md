@@ -64,31 +64,78 @@ fulfillment issues stock automatically), invoices (created from orders or
 standalone), payments with automatic unpaid/partial/paid status and overdue
 flags.
 
+**Samples** — the sample program (Andrew), per
+[docs/sample-program.md](docs/sample-program.md): trial quantities to
+prospects by market segment, `requested → approved → pulled → shipped →
+closed`, with every rule enforced server-side. ≤ 50 lb of a standard grade
+auto-approves; larger or specialty requests need a manager, who cannot
+decide their own. A pull records the lot and deducts stock through a
+movement tagged `sample` (never counted as sales); shipping requires an
+attached COA and tracking number and schedules follow-ups at +7/+14/+30
+days; closing requires an outcome — spec approved, trial order (linked to
+its sales order), rejected with a coded reason, or no response — and
+success advances the account's pipeline stage. Accounts/contacts can be
+created inline with a request. The dashboard tracks overdue steps
+(1-day SLAs), shipped-without-outcome, follow-ups due, and the monthly
+sample-to-order conversion funnel; pulled material exports to QuickBooks
+as Marketing lines (see [docs/QUICKBOOKS.md](docs/QUICKBOOKS.md)).
+
 **Operations** — sites (the transferable site model), production records
 (each one adds its output into warehouse stock), shipments (scheduled →
 in transit → delivered), equipment registry with maintenance history.
 
 **Finance — Expenses & Budgets** (implements the Expense Authorization &
-Approval Policy v1.0):
+Approval Policy **v1.1** — the code is authoritative; see
+[docs/POLICY-CHANGELOG-v1.1.md](docs/POLICY-CHANGELOG-v1.1.md)):
 
-- The six policy expense categories, site/location code on every submission,
-  business-purpose justification required (§5), receipt/invoice reference.
+- The six policy expense categories, a validated site code on every
+  submission, business-purpose justification required (§5), receipt/invoice
+  reference and in-app receipt uploads.
 - Approval matrix (§4), enforced server-side:
   - under $500 — auto-approved, subject to budget availability
   - $500–$2,500 — one approver (manager)
   - $2,501–$10,000 — two approvers
-  - over $10,000, or capital equipment over $2,500 — **three approvers, at
-    least two executives (admins)**, written justification required
+  - over $10,000, or **any capital equipment purchase (any amount)** —
+    **three approvers, at least two executives (admins)**, written
+    justification required. Equipment **rentals/leases** follow the normal
+    amount tiers.
 - **No self-approval**, one vote per approver, rejections require an
   explanation returned to the submitter (§6).
-- Monthly budgets per category (§7) with live meters; expenses that would
-  exceed the remaining budget require an **executive override**, which is
-  recorded on the approval.
-- Full, auditable approval history on every expense (§9).
+- **Related series (§4):** same vendor + category within 7 days approves at
+  the combined tier; the approval view shows the linked entries.
+- **48-hour escalation (§6):** with no decision for 48 h a request escalates —
+  an executive can then complete the approval alone (never on the capital
+  tier). Escalated decisions are recorded in the approval history.
+- **Late submissions (§5):** more than 10 business days after the expense
+  date — accepted but flagged.
+- Monthly budgets **per site** per category (§7) with live meters, each cap
+  carrying a source status (**Confirmed / Estimate / Needs a number**) and a
+  source note; a "Needs a number" cap warns but never blocks. Over-budget
+  spend requires an **executive override**, recorded on the approval.
+- **Draft expenses** — planning placeholders (vendor/amount may still need a
+  number) that only enter the approval queue on submission; the Phase 2
+  equipment intake ships as drafts for the Site Lead to complete.
+- Paid marking on approved expenses (approved = commitment, paid = cash out),
+  full auditable approval history (§9).
 
-Not automated (by design, noted for §6): the 48-hour escalation timer —
-pending items are visible in the queue and on the dashboard instead. Receipt
-images are referenced by number rather than uploaded.
+**Plan** — the structured planning tables that used to live only in the Excel
+operating model: per-site **site inputs** (run rates, packaging mix — must
+total 100% —, per-ton costs), **markets & price points** (% of tons must
+total 100%), the **equipment schedule** (each line links to the expense that
+pays for it), the **FOB & freight obligation** (two opening totals; drawdown
+computed from approved FOB & Freight expenses), and **plan vs actual**
+(budget vs approved vs paid, per category per month). Every planning figure
+carries Confirmed / Estimate / Needs a number plus a source note. Scenarios
+and forecasting stay in Excel; money is approved here; books are in
+QuickBooks ([docs/EXPLAINER.md](docs/EXPLAINER.md)).
+
+**Monthly payment schedule** — the "Stockton California Payment Schedule"
+the team exchanges is produced by the system (per site, per month, XLSX and
+CSV): approved expenses grouped by vendor with a running committed total,
+approval references, customer receipts as negative lines, the month's
+shortfall/surplus, and a "Held" section for pending items. First-run
+reconciliation against the hand-built 7/15/2026 sheet:
+[docs/JULY-2026-RECONCILIATION.md](docs/JULY-2026-RECONCILIATION.md).
 
 ## Roles
 
@@ -96,10 +143,12 @@ images are referenced by number rather than uploaded.
 |---|---|---|---|
 | View all modules | ✓ | ✓ | ✓ |
 | Record movements, production, shipments, maintenance | ✓ | ✓ | ✓ |
-| Submit expenses | ✓ | ✓ | ✓ |
+| Submit expenses (and own drafts) | ✓ | ✓ | ✓ |
 | Create/edit master data, orders, invoices, payments | | ✓ | ✓ |
-| Approve/reject expenses | | ✓ | ✓ |
-| Executive tier & budget overrides | | | ✓ |
+| Approve/reject expenses, mark them paid | | ✓ | ✓ |
+| Edit plan tables, budgets & payment-schedule exports | | ✓ | ✓ |
+| Executive tier, budget overrides & 48h escalated decisions | | | ✓ |
+| New site (full setup) | | | ✓ |
 | Delete records | | ✓ | ✓ |
 | Manage users & reset passwords | | | ✓ |
 
@@ -107,13 +156,18 @@ images are referenced by number rather than uploaded.
 
 ```
 server/            Express API (no native dependencies)
-  src/schema.js      SQLite schema (16 tables)
+  src/schema.js      SQLite schema (20 tables) + in-place migration for
+                     pre-Plan-module databases
   src/services.js    business logic: stock ledger, order lifecycle,
-                     invoice/payment status, approval matrix, budgets
+                     invoice/payment status, approval matrix (v1.1), budgets,
+                     plan tables, payment schedule, site bootstrap
+  src/xlsx.js        dependency-free XLSX writer (STORED zip)
   src/routes/        REST endpoints under /api/*
-  src/seed.js        demo seed (Stockton operation)
+  src/seed.js        demo + go-live seeds (Stockton operation, plan tables,
+                     Phase 2 intake drafts)
   data/              SQLite database + JWT secret (git-ignored)
 client/            React SPA (Vite), served by the API server from client/dist
+worker/            Cloudflare Workers + D1 port (production) — same rules
 ```
 
 - Auth: HTTP-only session cookie (12 h), HS256-signed; passwords hashed with
@@ -126,9 +180,13 @@ client/            React SPA (Vite), served by the API server from client/dist
 ## API overview
 
 `POST /api/auth/login|logout` · `GET /api/auth/me` · `POST /api/auth/change-password`
-`GET|POST|PUT|DELETE /api/minerals|warehouses|sites|customers|equipment`
+`GET|POST|PUT|DELETE /api/minerals|warehouses|sites|customers|equipment` (+ `POST /api/sites/bootstrap`, admin)
 `GET /api/inventory/stock` · `GET|POST /api/inventory/movements` · `POST /api/inventory/transfer`
 `GET|POST /api/production` · `GET|POST|PUT /api/orders` (+ `/confirm /revert /fulfill /cancel /invoice`)
 `GET|POST /api/invoices` (+ `/payments /void`) · `GET|POST|PUT /api/shipments` (+ `/status`)
-`GET|POST /api/expenses` (+ `/approve /reject`) · `GET|PUT /api/budgets`
+`GET|POST|PUT /api/expenses` (+ `/submit /approve /reject /paid`) · `GET|PUT /api/budgets` (`?site=`)
+`GET /api/plan/sites` · `GET /api/plan/:site` (+ `PUT /inputs /markets /obligation`, equipment CRUD,
+`GET /actual`, `GET /payment-schedule.csv|.xlsx?month=`)
+`GET|POST /api/samples` (+ `/approve /reject /pull /ship /close /followups /documents` — ≤ 50 lb standard
+grades auto-approve; ship requires a COA + tracking; closing requires an outcome) · `GET /api/samples/metrics`
 `GET /api/dashboard` · `GET|POST|PUT /api/users` (admin)

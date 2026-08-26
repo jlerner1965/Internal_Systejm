@@ -109,6 +109,9 @@ router.delete('/movements/:id', requireRole('manager'), async (c) => {
   if (movement.source === 'order') {
     return c.json({ error: `This movement belongs to order ${movement.reference} — use an adjustment instead` }, 409);
   }
+  if (movement.source === 'sample') {
+    return c.json({ error: `This movement belongs to sample ${movement.reference} and backs its marketing-expense line — post an adjustment instead` }, 409);
+  }
   const legs = movement.transfer_group
     ? await all('SELECT * FROM stock_movements WHERE transfer_group = ?', movement.transfer_group)
     : [movement];

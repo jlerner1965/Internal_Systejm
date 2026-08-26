@@ -21,6 +21,117 @@ function monthOffset(n) {
   return `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, '0')}`;
 }
 
+// ---- shared: budgets, plan tables, Phase 2 intake ---------------------------
+// Used by both the demo and the go-live seed so practice and production run
+// the same policy behavior. Only Equipment and FOB & Freight have sourced
+// caps; the other four are "Needs a number" placeholders ($0, not enforced)
+// until an admin sets them — confirmed with management 2026-08-25.
+function seedBudgets(siteCode, offsets) {
+  const BUDGETS = [
+    ['Equipment', 50000, 'estimate',
+      'Operating model allowance pending Shane’s equipment sheet (the $25,000 conveyor proposal vs the $78,000 memo is unresolved).'],
+    ['FOB & Freight', 215389, 'confirmed',
+      'CEILING(($5,319,323 obligation − $150,000 paid) / 24 months) — Operating Model, Site Inputs H / payment schedules.'],
+    ['Processing Supplies', 0, 'needs_number', 'Cap not set — was a $35,000 unsourced placeholder, cleared 2026-08 pending an admin-set cap.'],
+    ['Marketing', 0, 'needs_number', 'Cap not set — was a $5,000 unsourced placeholder, cleared 2026-08 pending an admin-set cap.'],
+    ['Travel & Entertainment', 0, 'needs_number', 'Cap not set — was a $5,000 unsourced placeholder, cleared 2026-08 pending an admin-set cap.'],
+    ['Other Operating', 0, 'needs_number', 'Cap not set — was a $60,000 unsourced placeholder, cleared 2026-08 pending an admin-set cap.'],
+  ];
+  for (const offset of offsets) {
+    for (const [category, amount, status, note] of BUDGETS) {
+      run(
+        'INSERT INTO budgets (site_code, category, month, amount, source_status, source_note) VALUES (?, ?, ?, ?, ?, ?)',
+        siteCode, category, monthOffset(offset), amount, status, note
+      );
+    }
+  }
+}
+
+// Plan module seed for Stockton: the operating-model figures that used to
+// live only in the Excel workbook, each with its source status and note.
+// Also creates the Phase 2 buildout intake — DRAFT capital expenses (not
+// submitted; Shane completes them when his equipment sheet arrives) and the
+// equipment schedule rows linked to them.
+function seedStocktonPlan(siteCode, shaneUserId) {
+  const inputs = [
+    ['opening_run_rate', '1500', 't/month', 'confirmed', 'GEO invoices Apr–Jun 2026 (1,500 t/month at $260/t).'],
+    ['target_run_rate', '3000', 't/month', 'confirmed', 'Business plan v1.1 / operating model target.'],
+    ['ramp_begins_month', '2026-11', 'month', 'estimate', 'Business plan phases: Phase 2 (package & scale) in months 4–6.'],
+    ['target_reached_month', '2027-06', 'month', 'estimate', 'Business plan: full ramp by mid-2027.'],
+    ['inventory_build', '200', 't/month', 'estimate', 'Operating model working assumption.'],
+    ['pct_bags_50lb', '20', '%', 'estimate', 'Scenario B target mix: 600 t of 3,000 t.'],
+    ['pct_super_sacks', '25', '%', 'estimate', 'Scenario B target mix: 750 t of 3,000 t.'],
+    ['pct_bulk', '55', '%', 'estimate', 'Scenario B target mix: 1,500 t GEO base load; remainder held as bulk/fines.'],
+    ['weight_50lb_bag', '50', 'lb', 'confirmed', 'Product definition — 50 lb poly bag, 40 bags per short ton.'],
+    ['weight_super_sack', '2000', 'lb', 'estimate', 'Catalog lists ~1 t sacks — confirm actual fill weight.'],
+    ['cargo_tonnage_on_hand', '32850', 't', 'estimate', 'April schedule: $44,676 unloading at $1.36/t ≈ 32,850 t discharged; survey adjustment pending.'],
+    ['cost_unloading_stacking', '1.36', '$/t', 'confirmed', 'April payment schedule — LSI unloading & stacking at $1.36/t.'],
+    ['cost_super_sack_filling', '10.00', '$/t', 'confirmed', 'LSI filling line — $10/t (576 t in June: $5,760, 7/15 schedule).'],
+    ['cost_inbound_outbound', '4.00', '$/t', 'confirmed', 'July schedule — LSI inbound/outbound handling at $4.00/t.'],
+    ['cost_50lb_bagging', null, '$/t', 'needs_number', 'No quote — carried at zero in the core model; a CRITICAL open check.'],
+    ['cost_cargo_commission', '1.64', '$/t', 'estimate', 'DMCT $54,000 total over ~32,850 t ≈ $1.64/t.'],
+  ];
+  for (const [key, value, unit, status, note] of inputs) {
+    run(
+      `INSERT INTO site_inputs (site_code, input_key, value, unit, source_status, source_note) VALUES (?, ?, ?, ?, ?, ?)`,
+      siteCode, key, N(value), unit, status, note
+    );
+  }
+
+  const markets = [
+    ['GEO (bulk offtake)', 100, 260, 'confirmed', 'Invoices 2026003–2026006 — 1,500 t/month at $260/t ($240/t in April).'],
+    ['Agriculture', 0, null, 'needs_number', 'OMRI application filed; no evidenced price.'],
+    ['Construction', 0, null, 'needs_number', 'No evidenced price.'],
+    ['Industrial', 0, null, 'needs_number', 'Water-treatment / industrial channel; no evidenced price.'],
+    ['Retail 50 lb', 0, null, 'needs_number', 'No quoted bag price — $8.50–12.00/bag wholesale is the model’s unverified range.'],
+  ];
+  for (const [market, pct, price, status, note] of markets) {
+    run(
+      `INSERT INTO site_markets (site_code, market, pct_tons, price_per_ton, source_status, source_note) VALUES (?, ?, ?, ?, ?, ?)`,
+      siteCode, market, pct, N(price), status, note
+    );
+  }
+
+  run(
+    `INSERT INTO site_obligations (site_code, fob_cargo_total, ocean_freight_total, source_status, source_note)
+     VALUES (?, 3077040, 2242283, 'confirmed', 'FOB cargo $3,077,040 + ocean freight $2,242,283 = $5,319,323 landed obligation (payment schedules / operating model).')`,
+    siteCode
+  );
+
+  // Phase 2 buildout intake — draft expenses (category Equipment, capital) for
+  // the items known so far. NOT submitted: they wait for Shane's sheet.
+  const PHASE2 = [
+    ['2× new conveyors', 18000, 'estimate', 'PA Conveyor Supplier',
+      'Two new conveyors to replace the $6,000/mo LSI rental — itemized $25,000 proposal (incl. shipping); pays back in ~4 months and supports the 3,000 t/mo buildout.', '2026-09'],
+    ['Shipping of conveyors from PA', 7000, 'estimate', 'Freight carrier (TBD)',
+      'Freight for the two conveyors from the PA supplier — estimate from the $25,000 itemized proposal.', '2026-09'],
+    ['Bag house', null, 'needs_number', null,
+      'Dust control required at higher throughput — no quote yet; Shane’s equipment sheet to supply figure.', null],
+    ['Automated bagging system (super sacks)', null, 'needs_number', null,
+      'Super sack automation for the 3,000 t/mo model — resolves the $25,000 proposal vs $78,000 memo; no verified quote yet.', null],
+    ['50 lb bagging line', null, 'needs_number', null,
+      '50 lb retail line — carried at zero in the core model (CRITICAL open check); no quote yet.', null],
+    ['Palletizer', null, 'needs_number', null,
+      'Palletizing for the 50 lb channel — no quote yet; Shane’s equipment sheet to supply figure.', null],
+  ];
+  for (const [item, amount, status, vendor, purpose, plannedMonth] of PHASE2) {
+    const expenseId = svc.createExpense(
+      {
+        date: new Date().toISOString().slice(0, 10), vendor, category: 'Equipment', amount,
+        is_capital: true, purpose, site_code: siteCode, source_status: status,
+      },
+      shaneUserId,
+      { draft: true }
+    );
+    run(
+      `INSERT INTO equipment_schedule (site_code, item, planned_month, cost, source_status, source_note, expense_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      siteCode, item, N(plannedMonth), N(amount), status,
+      'Phase 2 buildout intake — completed from Shane’s equipment sheet on arrival.', expenseId
+    );
+  }
+}
+
 function seedDemoData() {
   // ---- users ----------------------------------------------------------------
   const addUser = (username, password, fullName, role) =>
@@ -64,14 +175,14 @@ function seedDemoData() {
   const whBagged = addWarehouse('Bagged Goods Store', 'Finished super sacks and 50 lb bags', 2500, null);
 
   // ---- sites ----------------------------------------------------------------
-  const addSite = (name, location, status, manager, notes) =>
-    Number(run('INSERT INTO mine_sites (name, location, status, manager_name, notes) VALUES (?, ?, ?, ?, ?)', name, location, status, N(manager), N(notes)).lastInsertRowid);
-  const siteStockton = addSite('Stockton Processing Facility', 'Port of Stockton, California', 'active', 'Shane',
+  const addSite = (name, code, location, status, manager, notes) =>
+    Number(run('INSERT INTO mine_sites (name, code, location, status, manager_name, notes) VALUES (?, ?, ?, ?, ?, ?)', name, N(code), location, status, N(manager), N(notes)).lastInsertRowid);
+  const siteStockton = addSite('Stockton Processing Facility', 'CA-STK-01', 'Port of Stockton, California', 'active', 'Shane',
     'Dryer + portable Powerscreen line. Current ~1,500 t/mo; target 3,000 t/mo.');
-  addSite('Ocean Source — Marine Aragonite', 'Offshore dredge source (cargo by bulk vessel)', 'active', null,
+  addSite('Ocean Source — Marine Aragonite', null, 'Offshore dredge source (cargo by bulk vessel)', 'active', null,
     'Raw material source. Landed obligation $5,319,323 (FOB $3,077,040 + ocean freight $2,242,283) over ~32,850 t; $150,000 paid to date. Paid down monthly.');
-  addSite('Site 2 — U.S. Expansion (planned)', 'To be selected — transferable site model', 'paused', null,
-    'Second processing & sales site replicating the Stockton model.');
+  addSite('Site 2 — U.S. Expansion (planned)', null, 'To be selected — transferable site model', 'paused', null,
+    'Second processing & sales site replicating the Stockton model. Use the admin "New site" action to open it — that creates the site code, plan tables and budgets in one step.');
 
   // ---- customers ------------------------------------------------------------
   const addCustomer = (name, contact, email, phone, country, notes) =>
@@ -266,63 +377,54 @@ function seedDemoData() {
   confirm(oWater);
 
   // ---- monthly budgets (policy §7) -------------------------------------------
-  // Caps per the operating model: Equipment $50,000 (placeholder pending S2);
-  // FOB & Freight $215,389 = CEILING(($5,319,323 − $150,000 paid) / 24 months);
-  // Marketing $5,000 = the model's proposed commercial planning allowance
-  // (only $312.25/mo is evidenced spend — budget needs management approval).
-  // Processing Supplies / T&E / Other Operating remain management-set estimates.
-  const BUDGETS = [
-    ['Equipment', 50000], ['FOB & Freight', 215389], ['Processing Supplies', 35000],
-    ['Marketing', 5000], ['Travel & Entertainment', 5000], ['Other Operating', 60000],
-  ];
-  for (const offset of [0, -1, -2]) {
-    for (const [category, amount] of BUDGETS) {
-      run('INSERT INTO budgets (category, month, amount) VALUES (?, ?, ?)', category, monthOffset(offset), amount);
-    }
-  }
+  seedBudgets('CA-STK-01', [0, -1, -2]);
 
   // ---- expenses (mirroring the July actual payment schedule) ------------------
-  const expense = (submitter, ago, vendor, category, amount, purpose, receipt, approvers = [], reject = null) => {
+  const expense = (submitter, ago, vendor, category, amount, purpose, receipt, approvers = [], reject = null, opts = {}) => {
     const id = svc.createExpense(
-      { date: daysAgo(ago), vendor, category, amount, purpose, site_code: 'CA-STK-01', receipt_ref: receipt },
+      {
+        date: daysAgo(ago), vendor, category, amount, is_capital: opts.capital === true,
+        purpose, site_code: 'CA-STK-01', receipt_ref: receipt,
+      },
       submitter.id
     );
     for (const a of approvers) svc.decideExpense(id, a, 'approved', null);
     if (reject) svc.decideExpense(id, reject.by, 'rejected', reject.comment);
+    if (opts.paid) svc.setExpensePaid(id, daysAgo(opts.paidAgo ?? ago));
     return id;
   };
   const EXEC3 = [uDonald, uAmit, uNick];
+  const PAID = { paid: true };
 
-  // Approved — this month's recurring operating run-rate
-  expense(uShane, 19, 'SSA Stevedore', 'FOB & Freight', 109000, 'Cargo offload — partial payment per discharge schedule', 'SSA-0819', EXEC3);
-  expense(uShane, 19, 'Cargo Supplier', 'FOB & Freight', 110000, 'FOB cargo cost — monthly paydown of $3,077,040 total', 'FOB-0819', EXEC3);
-  expense(uShane, 23, 'LSI (Transhold)', 'Other Operating', 22215.6, 'Concrete pad & warehouse lease — monthly', 'LSI-LEASE-08', EXEC3);
-  expense(uShane, 23, 'Working People', 'Other Operating', 13000, 'Porters & engineer — monthly labor', 'WP-08', EXEC3);
-  expense(uShane, 21, 'Powerscreen', 'Equipment', 18530, 'Portable Powerscreen rental incl. tax — month 5 of 36-month lease-to-own supporting 3,000 t/mo model', 'PS-08', EXEC3);
-  expense(uShane, 21, 'Zaxis Finance', 'Equipment', 5568.69, 'Wheel loader lease — month 5 of 36-month term, core processing equipment for operating model', 'ZX-08', EXEC3);
-  expense(uShane, 20, 'LSI (Transhold)', 'Equipment', 6000, 'Rental of two conveyors, Bobcat and generator — monthly, to be replaced by owned conveyors on order', 'LSI-RENT-08', EXEC3);
-  expense(uAndrew, 16, 'Pacific States Natural Gas', 'Processing Supplies', 3321.27, 'Natural gas for the dryer — monthly', 'PSNG-08', [uShane, uNick]);
-  expense(uAndrew, 16, 'LSI (Transhold)', 'Processing Supplies', 3505.85, 'Diesel — loader, screen & generator', 'LSI-FUEL-08', [uShane, uNick]);
-  expense(uShane, 12, 'LSI (Transhold)', 'Processing Supplies', 5760, 'Super sack filling — $10/t × 576 t', 'LSI-SS-08', [uNick, uDonald]);
-  expense(uAndrew, 15, 'DP Engineering', 'Processing Supplies', 800, 'Material lab — glass-grade samples', 'DPE-08', [uShane]);
-  expense(uShane, 23, 'Insurer', 'Other Operating', 1949, 'Monthly insurance installment ($60,000 annual)', 'INS-08', [uNick]);
-  expense(uShane, 22, 'Office & IT vendors', 'Other Operating', 3700, 'Office, computer & software systems — monthly', 'OFF-08', [uNick, uDonald]);
-  expense(uNick, 17, 'Cargo Insurer', 'Other Operating', 5300, 'Cargo insurance premium — quarterly ($1,767/mo accrual)', 'CINS-Q3', [uDonald, uAmit]);
-  expense(uNick, 23, 'Shane', 'Other Operating', 10000, 'Site lead compensation — in lieu of BRS processing fee', 'SH-08', [uDonald, uAmit]);
-  expense(uAndrew, 18, 'Andrew', 'Marketing', 312.25, 'Sample shipping & collateral', 'AND-08', []); // auto-approved (<$500)
+  // Approved & paid — this month's recurring operating run-rate (these mirror
+  // schedule payments, so their dates are payment dates). Rentals/leases stay
+  // on the amount tiers; only purchases are flagged capital.
+  expense(uShane, 19, 'SSA Stevedore', 'FOB & Freight', 109000, 'Cargo offload — partial payment per discharge schedule', 'SSA-0819', EXEC3, null, PAID);
+  expense(uShane, 19, 'Cargo Supplier', 'FOB & Freight', 110000, 'FOB cargo cost — monthly paydown of $3,077,040 total', 'FOB-0819', EXEC3, null, PAID);
+  expense(uShane, 23, 'LSI (Transhold)', 'Other Operating', 22215.6, 'Concrete pad & warehouse lease — monthly', 'LSI-LEASE-08', EXEC3, null, PAID);
+  expense(uShane, 23, 'Working People', 'Other Operating', 13000, 'Porters & engineer — monthly labor', 'WP-08', EXEC3, null, PAID);
+  expense(uShane, 21, 'Powerscreen', 'Equipment', 18530, 'Portable Powerscreen rental incl. tax — month 5 of 36-month lease-to-own supporting 3,000 t/mo model', 'PS-08', EXEC3, null, PAID);
+  expense(uShane, 21, 'Zaxis Finance', 'Equipment', 5568.69, 'Wheel loader lease — month 5 of 36-month term, core processing equipment for operating model', 'ZX-08', [uNick, uDonald], null, PAID);
+  expense(uShane, 20, 'LSI (Transhold)', 'Equipment', 6000, 'Rental of two conveyors, Bobcat and generator — monthly, to be replaced by owned conveyors on order', 'LSI-RENT-08', [uNick, uDonald], null, PAID);
+  expense(uAndrew, 16, 'Pacific States Natural Gas', 'Processing Supplies', 3321.27, 'Natural gas for the dryer — monthly', 'PSNG-08', [uShane, uNick], null, PAID);
+  expense(uAndrew, 16, 'LSI (Transhold)', 'Processing Supplies', 3505.85, 'Diesel — loader, screen & generator', 'LSI-FUEL-08', [uShane, uNick], null, PAID);
+  expense(uShane, 12, 'LSI (Transhold)', 'Processing Supplies', 5760, 'Super sack filling — $10/t × 576 t', 'LSI-SS-08', [uNick, uDonald], null, PAID);
+  expense(uAndrew, 15, 'DP Engineering', 'Processing Supplies', 800, 'Material lab — glass-grade samples', 'DPE-08', [uShane], null, PAID);
+  expense(uShane, 23, 'Insurer', 'Other Operating', 1949, 'Monthly insurance installment ($60,000 annual)', 'INS-08', [uNick], null, PAID);
+  expense(uShane, 22, 'Office & IT vendors', 'Other Operating', 3700, 'Office, computer & software systems — monthly', 'OFF-08', [uNick, uDonald], null, PAID);
+  expense(uNick, 17, 'Cargo Insurer', 'Other Operating', 5300, 'Cargo insurance premium — quarterly ($1,767/mo accrual)', 'CINS-Q3', [uDonald, uAmit], null, PAID);
+  expense(uNick, 23, 'Shane', 'Other Operating', 10000, 'Site lead compensation — in lieu of BRS processing fee', 'SH-08', [uDonald, uAmit], null, PAID);
+  expense(uAndrew, 18, 'Andrew', 'Marketing', 312.25, 'Sample shipping & collateral', 'AND-08', [], null, PAID); // auto-approved (<$500)
 
   // Prior-month history
-  expense(uShane, 48, 'Pacific States Natural Gas', 'Processing Supplies', 3783.37, 'Natural gas for the dryer — monthly', 'PSNG-07', [uNick, uDonald]);
-  expense(uShane, 52, 'LSI (Transhold)', 'Other Operating', 22215.6, 'Concrete pad & warehouse lease — monthly', 'LSI-LEASE-07', EXEC3);
-  expense(uAndrew, 35, 'OMRI', 'Marketing', 1480, 'OMRI application fee — organic listing for fines', 'OMRI-01', [uShane]);
+  expense(uShane, 48, 'Pacific States Natural Gas', 'Processing Supplies', 3783.37, 'Natural gas for the dryer — monthly', 'PSNG-07', [uNick, uDonald], null, PAID);
+  expense(uShane, 52, 'LSI (Transhold)', 'Other Operating', 22215.6, 'Concrete pad & warehouse lease — monthly', 'LSI-LEASE-07', EXEC3, null, PAID);
+  expense(uAndrew, 35, 'OMRI', 'Marketing', 1480, 'OMRI application fee — organic listing for fines', 'OMRI-01', [uShane], null, PAID);
 
-  // Pending — the live approval queue
-  expense(uShane, 4, 'PA Conveyor Supplier', 'Equipment', 18000,
-    'Two new conveyors to replace the $6,000/mo LSI rental — pays back in 4 months and supports the 3,000 t/mo buildout', 'CONV-Q1', [uDonald]);
-  expense(uShane, 4, 'Freight Carrier', 'FOB & Freight', 7000,
-    'Freight for two conveyors from PA supplier (estimate)', 'CONV-FRT', [uNick]);
+  // Pending — the live approval queue. The bagging deposit is a capital
+  // purchase: executive tier regardless of amount (policy §4, v1.1).
   expense(uShane, 2, 'Bagging Systems Inc.', 'Equipment', 25000,
-    'Deposit on automated bagging system (super sacks + 50 lb line) — required for retail channel in the 3,000 t/mo model', 'BAG-DEP-1', []);
+    'Deposit on automated bagging system (super sacks + 50 lb line) — required for retail channel in the 3,000 t/mo model', 'BAG-DEP-1', [], null, { capital: true });
   expense(uAndrew, 3, 'Aquatic Trade Expo', 'Marketing', 2800,
     'Booth at West Coast aquarium trade show — 50 lb bag channel launch', null, []);
 
@@ -330,6 +432,135 @@ function seedDemoData() {
   expense(uShane, 9, 'LSI (Transhold)', 'Other Operating', 9115.2,
     'LSI "other" charges from July invoice', 'LSI-OTH-08', [],
     { by: uNick, comment: 'Disputed — LSI is revising the invoice to remove $7,963.20 and re-itemize each charge. Resubmit against the corrected invoice.' });
+
+  // ---- plan module + Phase 2 buildout intake (drafts for Shane) ---------------
+  // The conveyor purchase and its freight moved from the live queue into the
+  // intake drafts: they are ordered as part of Phase 2, on Shane's sheet.
+  seedStocktonPlan('CA-STK-01', uShane.id);
+
+  // ---- samples program (Andrew) -----------------------------------------------
+  // Named contacts for the accounts that came with one on file.
+  run(`INSERT INTO contacts (customer_id, name, email, phone)
+       SELECT id, contact_name, email, phone FROM customers WHERE contact_name IS NOT NULL`);
+
+  // Glass-grade material is under lab evaluation (DP Engineering) — a
+  // specialty grade, so its samples never auto-approve.
+  const pGlass = addMineral('Aragonite — Glass Grade (dev)', 'ARG-GL', 'Lab-run batches, low-Fe', 't', 300, 0,
+    'Under evaluation with DP Engineering ($800/mo lab work). Specialty grade — samples need manager approval at any size.');
+  run('UPDATE minerals SET standard_grade = 0 WHERE id = ?', pGlass);
+
+  // Minimal blank-page PDF standing in for scanned COAs / spec sheets.
+  const STUB_PDF = Buffer.from(
+    '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n' +
+    '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n'
+  );
+  const addSampleDoc = (sampleId, docType, filename, uploadedBy) =>
+    run(
+      'INSERT INTO sample_documents (sample_id, doc_type, filename, mime, size, data, uploaded_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      sampleId, docType, filename, 'application/pdf', STUB_PDF.length, STUB_PDF, uploadedBy
+    );
+  const backdateSample = (id, fields) => {
+    const sets = Object.keys(fields).map((k) => `${k} = ?`).join(', ');
+    run(`UPDATE samples SET ${sets} WHERE id = ?`, ...Object.values(fields), id);
+  };
+  const sample = (creator, over) =>
+    svc.createSample({ site_code: 'CA-STK-01', ...over }, creator.id);
+
+  // Shipped 40 days ago and never resolved — stale AND past its follow-up.
+  const sAquaBags = sample(uAndrew, {
+    customer_id: cAqua, mineral_id: pBag, quantity_lb: 50, segment: 'aquaculture',
+    purpose: 'Retail 50 lb bag — shelf presentation and grain size against their current reef substrate',
+  });
+  backdateSample(sAquaBags, { created_at: `${daysAgo(45)} 09:10:00`, approved_at: daysAgo(45) });
+  svc.pullSample(sAquaBags, { warehouse_id: whBagged, lot_no: 'BAG-2026-07-A2', date: daysAgo(43) }, uShane.id);
+  addSampleDoc(sAquaBags, 'coa', 'COA-BAG-2026-07-A2.pdf', uShane.id);
+  svc.shipSample(sAquaBags, { ship_to: 'Pacific Aquascape DC — Oakland, CA', carrier: 'UPS Ground', tracking_number: '1Z999AA10312881204', date: daysAgo(40) }, uShane.id);
+  svc.logSampleFollowup(sAquaBags, {
+    date: daysAgo(33), method: 'call', summary: 'Bags arrived; store-set trial planned in two Oakland locations.',
+    next_followup_at: daysAgo(26),
+  }, uAndrew.id);
+
+  // Shipped last week; trial running; next follow-up lands this week.
+  const sWaterSacks = sample(uAndrew, {
+    customer_id: cWater, mineral_id: pSack, quantity_lb: 50, segment: 'water_treatment',
+    purpose: 'Remineralization media — dissolution rate in their pilot vessel',
+  });
+  backdateSample(sWaterSacks, { created_at: `${daysAgo(13)} 11:05:00`, approved_at: daysAgo(13) });
+  svc.pullSample(sWaterSacks, { warehouse_id: whBagged, lot_no: 'SS-2026-08-11', date: daysAgo(12) }, uShane.id);
+  addSampleDoc(sWaterSacks, 'coa', 'COA-SS-2026-08-11.pdf', uShane.id);
+  addSampleDoc(sWaterSacks, 'spec_sheet', 'AragoCor-media-spec-v2.pdf', uAndrew.id);
+  svc.shipSample(sWaterSacks, { ship_to: 'ClearFlow pilot plant — Sacramento, CA', carrier: 'LSI (Transhold) Trucking', tracking_number: 'LSI-8841', date: daysAgo(10) }, uShane.id);
+  svc.logSampleFollowup(sWaterSacks, {
+    date: daysAgo(3), method: 'email', summary: 'Media loaded into the pilot vessel; first dissolution readings Friday.',
+    next_followup_at: daysAhead(2),
+  }, uAndrew.id);
+
+  // Over the 50 lb line and sitting in the approval queue past 48 h — overdue.
+  const cWestern = get(`SELECT id FROM customers WHERE name = 'Western Landscape Supply'`).id;
+  const sWesternBags = sample(uAndrew, {
+    customer_id: cWestern, mineral_id: pBag, quantity_lb: 200, segment: 'other',
+    purpose: 'Yard display pallet — four stores want to trial the 50 lb bag at retail',
+  });
+  backdateSample(sWesternBags, { created_at: `${daysAgo(3)} 08:30:00` });
+
+  // Auto-approved 8 days ago and never pulled — overdue at the pull step.
+  const sOrganicsFines = sample(uAndrew, {
+    customer_id: cOrganics, mineral_id: pFines, quantity_lb: 40, segment: 'ag_poultry',
+    purpose: 'Soil-amendment blend trial ahead of the OMRI listing',
+  });
+  backdateSample(sOrganicsFines, { created_at: `${daysAgo(8)} 14:20:00`, approved_at: daysAgo(8) });
+
+  // Approved and pulled yesterday, COA already on file — ready to ship.
+  const sGeoBulk = sample(uAndrew, {
+    customer_id: cGeo, mineral_id: pBulk, quantity_lb: 500, segment: 'other',
+    purpose: 'Screened-bulk check ahead of a possible second monthly offtake slot',
+  });
+  backdateSample(sGeoBulk, { created_at: `${daysAgo(2)} 10:45:00` });
+  svc.decideSample(sGeoBulk, uNick, 'approved');
+  backdateSample(sGeoBulk, { approved_at: daysAgo(1) });
+  svc.pullSample(sGeoBulk, { warehouse_id: whPlant, lot_no: 'STK-2026-08-B4', date: daysAgo(1) }, uShane.id);
+  addSampleDoc(sGeoBulk, 'coa', 'COA-STK-2026-08-B4.pdf', uShane.id);
+
+  // The success story: sampled, followed up, converted into the Aqua order.
+  const sAquaBulk = sample(uAndrew, {
+    customer_id: cAqua, mineral_id: pBulk, quantity_lb: 30, segment: 'aquaculture',
+    purpose: 'Bulk grade check before their first mixed order',
+  });
+  backdateSample(sAquaBulk, { created_at: `${daysAgo(27)} 09:00:00`, approved_at: daysAgo(27) });
+  svc.pullSample(sAquaBulk, { warehouse_id: whPlant, lot_no: 'STK-2026-07-B9', date: daysAgo(25) }, uShane.id);
+  addSampleDoc(sAquaBulk, 'coa', 'COA-STK-2026-07-B9.pdf', uShane.id);
+  svc.shipSample(sAquaBulk, { ship_to: 'Pacific Aquascape DC — Oakland, CA', carrier: 'UPS Ground', tracking_number: '1Z999AA10298467113', date: daysAgo(22) }, uShane.id);
+  svc.logSampleFollowup(sAquaBulk, {
+    date: daysAgo(15), method: 'call', summary: 'Sample cleared their incoming QC; order sizing discussed.',
+    next_followup_at: daysAgo(8),
+  }, uAndrew.id);
+  svc.closeSample(sAquaBulk, {
+    outcome: 'trial_order', order_id: oAqua, date: daysAgo(5),
+    outcome_notes: '300-bag pilot plus 20 super sacks — the first mixed order.',
+  }, uAndrew.id);
+
+  // Specialty glass grade for a new prospect — created inline with the
+  // request, waiting on a manager regardless of its 10 lb size.
+  const sGlass = sample(uAndrew, {
+    mineral_id: pGlass, quantity_lb: 10, segment: 'filler',
+    purpose: 'Glass-batch lab trial — low-Fe spec against DP Engineering results',
+    new_account: { name: 'Summit Glass & Optics', email: 'materials@summitglass.example', country: 'USA — NV' },
+    new_contact: { name: 'Elena Vasquez', title: 'Materials Lab Lead' },
+  });
+  backdateSample(sGlass, { created_at: `${daysAgo(1)} 15:40:00` });
+
+  // Too big for the program — rejected with the reason on record.
+  const sWaterBulk = sample(uAndrew, {
+    customer_id: cWater, mineral_id: pBulk, quantity_lb: 2000, segment: 'water_treatment',
+    purpose: 'Full-vessel media load for their second treatment train',
+  });
+  backdateSample(sWaterBulk, { created_at: `${daysAgo(6)} 12:00:00` });
+  svc.decideSample(sWaterBulk, uNick, 'rejected',
+    'A full-vessel load is a sales order, not a sample — the program caps at drum quantities. Quote it through Orders.');
+
+  // Accounts with confirmed/fulfilled orders are customers already — sampling
+  // never downgrades them (Aquascape reached 'customer' via its trial order).
+  run(`UPDATE customers SET pipeline_stage = 'customer' WHERE id IN (?, ?, ?)`, cGeo, cAqua, cWater);
 
   return true;
 }
@@ -378,16 +609,16 @@ function seedRealMasterData() {
   run('INSERT INTO warehouses (name, location, capacity, notes) VALUES (?, ?, ?, ?)',
     'Bagged Goods Store', 'Finished super sacks and 50 lb bags', 2500, 'Capacity is a planning estimate.');
 
-  const addSite = (name, location, status, manager, notes) =>
-    run('INSERT INTO mine_sites (name, location, status, manager_name, notes) VALUES (?, ?, ?, ?, ?)', name, location, status, N(manager), N(notes));
-  addSite('Stockton Processing Facility', 'Port of Stockton, California', 'active', 'Shane',
-    'Site code CA-STK-01. Dryer + portable Powerscreen line. Current ~1,500 t/mo; target 3,000 t/mo.');
-  addSite('Ocean Source — Marine Aragonite', 'Offshore dredge source (cargo by bulk vessel)', 'active', null,
+  const addSite = (name, code, location, status, manager, notes) =>
+    run('INSERT INTO mine_sites (name, code, location, status, manager_name, notes) VALUES (?, ?, ?, ?, ?, ?)', name, N(code), location, status, N(manager), N(notes));
+  addSite('Stockton Processing Facility', 'CA-STK-01', 'Port of Stockton, California', 'active', 'Shane',
+    'Dryer + portable Powerscreen line. Current ~1,500 t/mo; target 3,000 t/mo.');
+  addSite('Ocean Source — Marine Aragonite', null, 'Offshore dredge source (cargo by bulk vessel)', 'active', null,
     'Raw material source. Landed obligation $5,319,323 (FOB $3,077,040 + ocean freight $2,242,283) over ~32,850 t; $150,000 paid to date. Paid down monthly.');
-  addSite('Site 2 — U.S. Expansion (planned)', 'To be selected — transferable site model', 'paused', null,
-    'Second processing & sales site replicating the Stockton model.');
+  addSite('Site 2 — U.S. Expansion (planned)', null, 'To be selected — transferable site model', 'paused', null,
+    'Second processing & sales site replicating the Stockton model. Use the admin "New site" action to open it — that creates the site code, plan tables and budgets in one step.');
 
-  run('INSERT INTO customers (name, country, notes) VALUES (?, ?, ?)',
+  run(`INSERT INTO customers (name, country, notes, pipeline_stage) VALUES (?, ?, ?, 'customer')`,
     'GEO', 'USA',
     'Bulk offtake partner — 1,500 T/month at $260/t ($240/t in April). Currently 100% of revenue; concentration risk tracked in the operating model.');
 
@@ -410,16 +641,11 @@ function seedRealMasterData() {
     'No quote yet. Determines packaged output capacity for the 3,000 t/mo model.');
   addEquipment('Bag House (planned)', 'other', null, 'out_of_service', 'No quote yet. Dust control required at higher throughput.');
 
-  // Budgets forward from the current month (operating model / policy sheet).
-  const BUDGETS = [
-    ['Equipment', 50000], ['FOB & Freight', 215389], ['Processing Supplies', 35000],
-    ['Marketing', 5000], ['Travel & Entertainment', 5000], ['Other Operating', 60000],
-  ];
-  for (const offset of [0, 1, 2]) {
-    for (const [category, amount] of BUDGETS) {
-      run('INSERT INTO budgets (category, month, amount) VALUES (?, ?, ?)', category, monthOffset(offset), amount);
-    }
-  }
+  // Budgets forward from the current month (operating model / policy sheet),
+  // then the plan tables and the Phase 2 intake drafts (owned by Shane).
+  seedBudgets('CA-STK-01', [0, 1, 2]);
+  const shane = get(`SELECT id FROM users WHERE username = 'shane'`);
+  seedStocktonPlan('CA-STK-01', shane.id);
 }
 
 // SEED_MODE selects the fresh-database seed: 'demo' (default), 'clean'

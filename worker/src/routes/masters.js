@@ -115,13 +115,19 @@ export const warehouses = crudRouter({
 
 // ---- mine sites -------------------------------------------------------------
 const SITE_STATUSES = ['active', 'paused', 'closed'];
+const SITE_CODE_RE = /^[A-Z]{2}-[A-Z0-9]{2,6}-\d{2}$/;
 export const sites = crudRouter({
   table: 'mine_sites',
   parse(b) {
     if (!isStr(b.name)) throw badReq('Name is required');
     if (!SITE_STATUSES.includes(b.status)) throw badReq('Status must be active, paused or closed');
+    const code = isStr(b.code) ? b.code.trim().toUpperCase() : null;
+    if (code && !SITE_CODE_RE.test(code)) {
+      throw badReq('Site code must look like CA-STK-01 (state, short name, number)');
+    }
     return {
       name: b.name.trim(),
+      code,
       location: b.location?.trim(),
       status: b.status,
       manager_name: b.manager_name?.trim(),
@@ -133,8 +139,39 @@ export const sites = crudRouter({
     if (p) return `Cannot delete: site has ${p} production record(s)`;
     const e = await count('SELECT COUNT(*) AS c FROM equipment WHERE site_id = ?', id);
     if (e) return `Cannot delete: ${e} equipment unit(s) are assigned to this site`;
+    const site = await get('SELECT code FROM mine_sites WHERE id = ?', id);
+    if (site?.code) {
+      const x = await count('SELECT COUNT(*) AS c FROM expenses WHERE site_code = ?', site.code);
+      if (x) return `Cannot delete: ${x} expense(s) carry site code ${site.code}`;
+    }
     return null;
   },
+});
+
+// Admin "New site" action (transferable site model): creates the site record
+// with everything the modules expect — blank site inputs, an empty markets
+// table, zero budgets that warn until an admin sets them, an empty equipment
+// schedule and a zero FOB obligation. After this, an expense can be submitted
+// against the new site code immediately.
+sites.post('/bootstrap', requireRole('admin'), async (c) => {
+  const svc = await import('../services.js');
+  const { today } = await import('../validate.js');
+  const b = await readBody(c);
+  if (!isStr(b.name)) throw badReq('Name is required');
+  if (!isStr(b.code)) throw badReq('Site code is required (e.g. TX-HOU-01)');
+  const code = b.code.trim().toUpperCase();
+  if (!SITE_CODE_RE.test(code)) throw badReq('Site code must look like CA-STK-01 (state, short name, number)');
+  const id = await svc.bootstrapSite(
+    {
+      name: b.name.trim(),
+      code,
+      location: b.location?.trim(),
+      manager_name: b.manager_name?.trim(),
+      notes: b.notes?.trim(),
+    },
+    today().slice(0, 7)
+  );
+  return c.json(await get('SELECT * FROM mine_sites WHERE id = ?', id), 201);
 });
 
 // ---- customers --------------------------------------------------------------
@@ -159,8 +196,30 @@ export const customers = crudRouter({
     if (i) return `Cannot delete: customer has ${i} invoice(s)`;
     const s = await count('SELECT COUNT(*) AS c FROM shipments WHERE customer_id = ?', id);
     if (s) return `Cannot delete: customer has ${s} shipment(s)`;
+    const sm = await count('SELECT COUNT(*) AS c FROM samples WHERE customer_id = ?', id);
+    if (sm) return `Cannot delete: customer has ${sm} sample(s)`;
     return null;
   },
+});
+
+// Named contacts per account (used by the samples program). Open to staff —
+// adding a contact is a sales step, like logging maintenance is an ops step.
+customers.get('/:id/contacts', async (c) => {
+  const id = Number(c.req.param('id'));
+  if (!(await get('SELECT id FROM customers WHERE id = ?', id))) return c.json({ error: 'Customer not found' }, 404);
+  return c.json(await all('SELECT * FROM contacts WHERE customer_id = ? ORDER BY name', id));
+});
+
+customers.post('/:id/contacts', async (c) => {
+  const id = Number(c.req.param('id'));
+  if (!(await get('SELECT id FROM customers WHERE id = ?', id))) return c.json({ error: 'Customer not found' }, 404);
+  const b = await readBody(c);
+  if (!isStr(b.name)) throw badReq('Contact name is required');
+  const r = await run(
+    'INSERT INTO contacts (customer_id, name, title, email, phone, notes) VALUES (?, ?, ?, ?, ?, ?)',
+    id, b.name.trim(), N(b.title?.trim()), N(b.email?.trim()), N(b.phone?.trim()), N(b.notes?.trim())
+  );
+  return c.json(await get('SELECT * FROM contacts WHERE id = ?', Number(r.lastInsertRowid)), 201);
 });
 
 // ---- equipment (+ maintenance logs) -----------------------------------------

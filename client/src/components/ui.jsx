@@ -21,6 +21,8 @@ const ICON_PATHS = {
   menu: 'M3 6h18M3 12h18M3 18h18',
   plus: 'M12 5v14M5 12h14',
   dollar: 'M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6',
+  compass: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88l6.36-2.12z',
+  beaker: 'M9 2h6M10 2v6.6L4 19a2 2 0 0 0 1.8 3h12.4a2 2 0 0 0 1.8-3L14 8.6V2M6.8 15h10.4',
 };
 
 export function Icon({ name, size = 16 }) {
@@ -65,6 +67,8 @@ const STATUS_KIND = {
   scheduled: 'info', in_transit: 'warn', delivered: 'ok',
   active: 'ok', paused: 'warn', closed: 'muted',
   operational: 'ok', maintenance: 'warn', out_of_service: 'danger',
+  pending: 'warn', approved: 'ok', rejected: 'danger',
+  requested: 'warn', pulled: 'info', shipped: 'info',
 };
 
 export function Badge({ kind = 'muted', children }) {
@@ -74,6 +78,22 @@ export function Badge({ kind = 'muted', children }) {
 export function StatusBadge({ status }) {
   return <Badge kind={STATUS_KIND[status] || 'muted'}>{String(status).replace(/_/g, ' ')}</Badge>;
 }
+
+// Source status of a planning figure (budgets, site inputs, markets, the
+// equipment schedule). Exactly three states, labeled exactly like this.
+export const SOURCE_LABELS = { confirmed: 'Confirmed', estimate: 'Estimate', needs_number: 'Needs a number' };
+const SOURCE_KIND = { confirmed: 'ok', estimate: 'warn', needs_number: 'danger' };
+
+export function SourceBadge({ status, note }) {
+  if (!status) return null;
+  return (
+    <span className={`badge ${SOURCE_KIND[status] || 'muted'}`} title={note || undefined}>
+      {SOURCE_LABELS[status] || status}
+    </span>
+  );
+}
+
+export const SOURCE_OPTIONS = Object.entries(SOURCE_LABELS).map(([value, label]) => ({ value, label }));
 
 // ---- modal ------------------------------------------------------------------
 export function Modal({ title, onClose, children, footer, size }) {

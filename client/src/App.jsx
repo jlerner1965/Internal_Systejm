@@ -7,9 +7,11 @@ import Stock from './pages/Stock.jsx';
 import Minerals from './pages/Minerals.jsx';
 import Warehouses from './pages/Warehouses.jsx';
 import Customers from './pages/Customers.jsx';
+import Samples from './pages/Samples.jsx';
 import Orders from './pages/Orders.jsx';
 import Invoices from './pages/Invoices.jsx';
 import Expenses from './pages/Expenses.jsx';
+import Plan from './pages/Plan.jsx';
 import Sites from './pages/Sites.jsx';
 import Production from './pages/Production.jsx';
 import Shipments from './pages/Shipments.jsx';
@@ -34,9 +36,11 @@ export default function App() {
           <Route path="/minerals" element={<Minerals />} />
           <Route path="/warehouses" element={<Warehouses />} />
           <Route path="/customers" element={<Customers />} />
+          <Route path="/samples" element={<Samples />} />
           <Route path="/orders" element={<Orders />} />
           <Route path="/invoices" element={<Invoices />} />
           <Route path="/expenses" element={<Expenses />} />
+          <Route path="/plan" element={<Plan />} />
           <Route path="/sites" element={<Sites />} />
           <Route path="/production" element={<Production />} />
           <Route path="/shipments" element={<Shipments />} />

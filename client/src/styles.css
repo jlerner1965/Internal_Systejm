@@ -105,6 +105,7 @@ a { color: var(--accent); text-decoration: none; }
 
 .banner { padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 13px; }
 .banner.error { background: var(--danger-bg); color: var(--danger-ink); border: 1px solid #f0c9c2; }
+.banner.warn { background: var(--warn-bg); color: var(--warn-ink); border: 1px solid #e4d3a8; }
 
 /* ---- tables ----------------------------------------------------------------- */
 .table-wrap { overflow-x: auto; border-radius: var(--radius); }
@@ -244,6 +245,34 @@ textarea.input { resize: vertical; min-height: 58px; }
 .kv dd { margin: 0; font-weight: 550; }
 .section-label { font-family: var(--font-mono); font-size: 10.5px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-3); margin: 16px 0 8px; }
 .total-row { display: flex; justify-content: flex-end; gap: 24px; font-size: 14px; padding: 10px 6px 2px; font-weight: 650; }
+
+/* ---- samples ---------------------------------------------------------------- */
+.stepper { display: flex; gap: 0; margin: 2px 0 12px; }
+.stepper .step { flex: 1; position: relative; text-align: center; padding-top: 14px; }
+.stepper .step span {
+  font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--ink-3);
+}
+.stepper .step i {
+  position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+  width: 10px; height: 10px; border-radius: 50%; background: var(--surface);
+  border: 2px solid var(--border-strong); z-index: 1;
+}
+.stepper .step::before {
+  content: ''; position: absolute; top: 4px; left: -50%; width: 100%;
+  height: 2px; background: var(--border);
+}
+.stepper .step:first-child::before { display: none; }
+.stepper .step.done i, .stepper .step.current i { background: var(--accent); border-color: var(--accent); }
+.stepper .step.done::before, .stepper .step.current::before { background: var(--accent); }
+.stepper .step.done span, .stepper .step.current span { color: var(--ink); }
+.stepper .step.current span { font-weight: 700; }
+.stepper .step.rejected i { background: var(--danger-ink); border-color: var(--danger-ink); }
+.stepper .step.rejected::before { background: var(--danger-ink); }
+.stepper .step.rejected span { color: var(--danger-ink); font-weight: 700; }
+.table tbody tr.row-overdue td { background: var(--danger-bg); }
+.table tbody tr.row-overdue.clickable:hover td { background: #f6ded9; }
+.table tbody tr.row-overdue td:first-child { box-shadow: inset 3px 0 0 var(--danger-ink); }
 
 /* ---- budgets & meters ------------------------------------------------------- */
 .budget-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px 18px; }
