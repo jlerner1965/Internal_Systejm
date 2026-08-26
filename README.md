@@ -64,6 +64,19 @@ fulfillment issues stock automatically), invoices (created from orders or
 standalone), payments with automatic unpaid/partial/paid status and overdue
 flags.
 
+**Samples** — the sample program (Andrew): trial quantities to prospects,
+`requested → approved → pulled → shipped → closed`, with every rule enforced
+server-side. ≤ 50 lb of a standard grade auto-approves; larger or specialty
+requests need a manager, who cannot decide their own. A pull records the lot
+and deducts stock through a movement tagged `sample` (never counted as
+sales); shipping requires an attached COA and tracking number and schedules
+the first follow-up 7 days out; closing requires an outcome, linking
+converted samples to their order. Accounts/contacts can be created inline
+with a request. The dashboard tracks overdue steps, shipped-without-outcome,
+follow-ups due, and the monthly sample-to-order conversion funnel; pulled
+material exports to QuickBooks as Marketing lines (see
+[docs/QUICKBOOKS.md](docs/QUICKBOOKS.md)).
+
 **Operations** — sites (the transferable site model), production records
 (each one adds its output into warehouse stock), shipments (scheduled →
 in transit → delivered), equipment registry with maintenance history.

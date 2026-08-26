@@ -40,7 +40,7 @@ async function login(username) {
   });
   assert.equal(res.status, 200, `login as ${username}`);
   const cookie = String(res.headers.get('set-cookie')).split(';')[0];
-  return async (method, urlPath, body) => {
+  const call = async (method, urlPath, body) => {
     const r = await fetch(`${base}/api${urlPath}`, {
       method,
       headers: { Cookie: cookie, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
@@ -49,6 +49,8 @@ async function login(username) {
     const data = await r.json().catch(() => ({}));
     return { status: r.status, data };
   };
+  call.cookie = cookie; // for raw (non-JSON) fetches like the CSV exports
+  return call;
 }
 
 // Demo-seed lookups by stable business keys (never by raw ids).
@@ -407,6 +409,43 @@ test('deleting: admin-only, and never after stock moved', async () => {
   const gone = await admin('DELETE', `/samples/${fresh.id}`);
   assert.equal(gone.status, 200);
   assert.equal(get('SELECT COUNT(*) AS c FROM samples WHERE id = ?', fresh.id).c, 0);
+});
+
+test('QuickBooks: pulled samples export as Marketing lines; their movements are protected', async () => {
+  const andrew = await login('andrew');
+  const shane = await login('shane');
+  const nick = await login('nick');
+  const plant = warehouseByName('Stockton Plant Warehouse');
+  const bulk = mineralByCode('ARG-B');
+
+  // Pull into an otherwise-empty ledger month so the CSV is fully predictable.
+  const sample = (await andrew('POST', '/samples', newSampleBody())).data;
+  await shane('POST', `/samples/${sample.id}/pull`, { warehouse_id: plant.id, lot_no: 'LOT-QB', date: '2026-03-15' });
+  const notPulled = (await andrew('POST', '/samples', newSampleBody())).data; // approved, never pulled
+
+  const staffCsv = await fetch(`${base}/api/backup/quickbooks/expenses.csv?month=2026-03`, { headers: { Cookie: andrew.cookie } });
+  assert.equal(staffCsv.status, 403, 'exports stay manager-gated');
+
+  const res = await fetch(`${base}/api/backup/quickbooks/expenses.csv?month=2026-03`, { headers: { Cookie: nick.cookie } });
+  assert.equal(res.status, 200);
+  const lines = (await res.text()).trim().split('\r\n');
+  assert.equal(lines.length, 2, 'header plus exactly the one pulled sample');
+  assert.equal(lines[0], 'Date,RefNumber,Vendor,Category,Amount,Memo,Class,ReceiptRef');
+  const expected = (0.0227 * bulk.price_per_unit).toFixed(2);
+  assert.equal(
+    lines[1],
+    `03/15/2026,${sample.sample_no},Sample program,Marketing,${expected},` +
+      `50 lb Aragonite — Bulk to GEO — sample material at pull-time list value,CA-STK-01,LOT-QB`
+  );
+  assert.ok(!lines.join('\n').includes(notPulled.sample_no), 'unpulled samples are not ledger events');
+
+  const bank = await (await fetch(`${base}/api/backup/quickbooks/bank.csv?month=2026-03`, { headers: { Cookie: nick.cookie } })).text();
+  assert.ok(!bank.includes(sample.sample_no), 'non-cash sample lines stay out of the bank feed');
+
+  const movement = get(`SELECT id FROM stock_movements WHERE source = 'sample' AND reference = ?`, sample.sample_no);
+  const del = await shane('DELETE', `/inventory/movements/${movement.id}`);
+  assert.equal(del.status, 409);
+  assert.match(del.data.error, /marketing-expense line/);
 });
 
 test('metrics: pipeline, attention lists, and the cohort funnel', async () => {
