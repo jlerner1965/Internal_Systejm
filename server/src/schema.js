@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS customers (
   phone TEXT,
   address TEXT,
   country TEXT,
+  pipeline_stage TEXT CHECK (pipeline_stage IN ('prospect','sampling','spec_approved','customer')),
   notes TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -291,12 +292,15 @@ CREATE TABLE IF NOT EXISTS site_obligations (
   source_note TEXT
 );
 
--- ---- Samples program: trial quantities sent to prospects --------------------
+-- ---- Samples program (docs/sample-program.md) -------------------------------
 -- A sample walks requested → approved → pulled → shipped → closed; rejected is
--- the terminal branch of approval. Accounts are the existing customers table;
--- contacts adds named people per account. minerals.standard_grade marks the
--- catalog grades eligible for auto-approval (≤ 50 lb); a pull deducts stock
--- via a movement tagged source='sample' so it never counts as a sale.
+-- the terminal branch of approval (decline_reason), distinct from a CUSTOMER
+-- rejection, which is the outcome 'rejected' with a coded rejection_reason.
+-- Accounts are the existing customers table (pipeline_stage advances on
+-- sample success); contacts adds named people per account.
+-- minerals.standard_grade marks the catalog grades eligible for auto-approval
+-- (≤ 50 lb); a pull deducts stock via a movement tagged source='sample' so it
+-- never counts as a sale.
 
 CREATE TABLE IF NOT EXISTS contacts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -317,24 +321,27 @@ CREATE TABLE IF NOT EXISTS samples (
   contact_id INTEGER REFERENCES contacts(id),
   mineral_id INTEGER NOT NULL REFERENCES minerals(id),
   site_code TEXT NOT NULL DEFAULT 'CA-STK-01',
+  segment TEXT NOT NULL DEFAULT 'other' CHECK (segment IN ('aquaculture','ag_poultry','oilfield','water_treatment','filler','cement','other')),
   quantity_lb REAL NOT NULL,
   purpose TEXT,
   status TEXT NOT NULL DEFAULT 'requested' CHECK (status IN ('requested','approved','rejected','pulled','shipped','closed')),
   auto_approved INTEGER NOT NULL DEFAULT 0,
   approved_by INTEGER REFERENCES users(id),
   approved_at TEXT,
-  rejection_reason TEXT,
+  decline_reason TEXT,
   warehouse_id INTEGER REFERENCES warehouses(id),
   lot_no TEXT,
   unit_value REAL,
   pulled_by INTEGER REFERENCES users(id),
   pulled_at TEXT,
+  ship_to TEXT,
   carrier TEXT,
   tracking_number TEXT,
   shipped_by INTEGER REFERENCES users(id),
   shipped_at TEXT,
   next_followup_at TEXT,
-  outcome TEXT CHECK (outcome IN ('converted','declined','no_response')),
+  outcome TEXT CHECK (outcome IN ('spec_approved','trial_order','rejected','no_response')),
+  rejection_reason TEXT CHECK (rejection_reason IN ('spec','price','freight','timing','competitor','other')),
   outcome_notes TEXT,
   order_id INTEGER REFERENCES orders(id),
   closed_by INTEGER REFERENCES users(id),
@@ -482,6 +489,71 @@ function migrate(db) {
       CREATE INDEX IF NOT EXISTS idx_movements_date ON stock_movements(date);
     `);
     db.exec('PRAGMA foreign_keys = ON');
+  }
+  if (!hasColumn(db, 'samples', 'segment')) {
+    // Spec alignment (docs/sample-program.md): market segment and ship-to on
+    // the sample, and the customer-rejection outcome model — outcome enum
+    // spec_approved/trial_order/rejected/no_response with a coded
+    // rejection_reason; the approver-decline text moves to decline_reason.
+    db.exec('PRAGMA foreign_keys = OFF');
+    db.exec(`
+      CREATE TABLE samples_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sample_no TEXT NOT NULL UNIQUE,
+        customer_id INTEGER NOT NULL REFERENCES customers(id),
+        contact_id INTEGER REFERENCES contacts(id),
+        mineral_id INTEGER NOT NULL REFERENCES minerals(id),
+        site_code TEXT NOT NULL DEFAULT 'CA-STK-01',
+        segment TEXT NOT NULL DEFAULT 'other' CHECK (segment IN ('aquaculture','ag_poultry','oilfield','water_treatment','filler','cement','other')),
+        quantity_lb REAL NOT NULL,
+        purpose TEXT,
+        status TEXT NOT NULL DEFAULT 'requested' CHECK (status IN ('requested','approved','rejected','pulled','shipped','closed')),
+        auto_approved INTEGER NOT NULL DEFAULT 0,
+        approved_by INTEGER REFERENCES users(id),
+        approved_at TEXT,
+        decline_reason TEXT,
+        warehouse_id INTEGER REFERENCES warehouses(id),
+        lot_no TEXT,
+        unit_value REAL,
+        pulled_by INTEGER REFERENCES users(id),
+        pulled_at TEXT,
+        ship_to TEXT,
+        carrier TEXT,
+        tracking_number TEXT,
+        shipped_by INTEGER REFERENCES users(id),
+        shipped_at TEXT,
+        next_followup_at TEXT,
+        outcome TEXT CHECK (outcome IN ('spec_approved','trial_order','rejected','no_response')),
+        rejection_reason TEXT CHECK (rejection_reason IN ('spec','price','freight','timing','competitor','other')),
+        outcome_notes TEXT,
+        order_id INTEGER REFERENCES orders(id),
+        closed_by INTEGER REFERENCES users(id),
+        closed_at TEXT,
+        notes TEXT,
+        created_by INTEGER REFERENCES users(id),
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      INSERT INTO samples_new (id, sample_no, customer_id, contact_id, mineral_id, site_code, segment, quantity_lb, purpose, status, auto_approved, approved_by, approved_at, decline_reason, warehouse_id, lot_no, unit_value, pulled_by, pulled_at, ship_to, carrier, tracking_number, shipped_by, shipped_at, next_followup_at, outcome, rejection_reason, outcome_notes, order_id, closed_by, closed_at, notes, created_by, created_at)
+        SELECT id, sample_no, customer_id, contact_id, mineral_id, site_code, 'other', quantity_lb, purpose, status, auto_approved, approved_by, approved_at, rejection_reason, warehouse_id, lot_no, unit_value, pulled_by, pulled_at, NULL, carrier, tracking_number, shipped_by, shipped_at, next_followup_at,
+               CASE outcome WHEN 'converted' THEN 'trial_order' WHEN 'declined' THEN 'rejected' ELSE outcome END,
+               CASE WHEN outcome = 'declined' THEN 'other' ELSE NULL END,
+               outcome_notes, order_id, closed_by, closed_at, notes, created_by, created_at
+        FROM samples;
+      DROP TABLE samples;
+      ALTER TABLE samples_new RENAME TO samples;
+      CREATE INDEX IF NOT EXISTS idx_samples_status ON samples(status);
+      CREATE INDEX IF NOT EXISTS idx_samples_customer ON samples(customer_id);
+    `);
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+  if (!hasColumn(db, 'customers', 'pipeline_stage')) {
+    db.exec(`ALTER TABLE customers ADD COLUMN pipeline_stage TEXT CHECK (pipeline_stage IN ('prospect','sampling','spec_approved','customer'))`);
+    // Backfill from what the books already know: accounts with real orders
+    // are customers; sampled accounts are in sampling; the rest stay unknown.
+    db.exec(`UPDATE customers SET pipeline_stage = 'customer'
+             WHERE id IN (SELECT DISTINCT customer_id FROM orders WHERE status IN ('confirmed','fulfilled'))`);
+    db.exec(`UPDATE customers SET pipeline_stage = 'sampling'
+             WHERE pipeline_stage IS NULL AND id IN (SELECT DISTINCT customer_id FROM samples)`);
   }
 }
 

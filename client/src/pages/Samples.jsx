@@ -11,7 +11,19 @@ import { fmtMoney, fmtDate, todayISO } from '../format.js';
 
 const STAGES = ['requested', 'approved', 'pulled', 'shipped', 'closed'];
 const DOC_LABELS = { coa: 'COA', spec_sheet: 'Spec sheet', sds: 'SDS', other: 'Other' };
-const OUTCOME_LABELS = { converted: 'Converted to order', declined: 'Declined', no_response: 'No response' };
+const OUTCOME_LABELS = {
+  spec_approved: 'Spec approved', trial_order: 'Trial order',
+  rejected: 'Rejected by customer', no_response: 'No response',
+};
+const REJECTION_LABELS = {
+  spec: 'Spec / quality', price: 'Price', freight: 'Freight cost',
+  timing: 'Timing', competitor: 'Competitor', other: 'Other',
+};
+const SEGMENT_LABELS = {
+  aquaculture: 'Aquaculture / reef', ag_poultry: 'Ag & poultry', oilfield: 'Oilfield',
+  water_treatment: 'Water treatment', filler: 'Fillers / industrial', cement: 'Cement', other: 'Other',
+};
+const STAGE_LABELS = { prospect: 'Prospect', sampling: 'Sampling', spec_approved: 'Spec approved', customer: 'Customer' };
 
 const lbToUnit = (unit, lb) => {
   if (unit !== 'bag') return `${Math.round((lb / 2204.62) * 10000) / 10000} t`;
@@ -59,8 +71,8 @@ function OverdueBadges({ sample }) {
 // ---- new sample -------------------------------------------------------------
 function SampleForm({ customers, minerals, meta, onClose, onSaved }) {
   const [form, setForm] = useState({
-    customer_id: '', contact_id: '', new_contact_name: '',
-    mineral_id: '', quantity_lb: '', purpose: '', site_code: 'CA-STK-01', notes: '',
+    customer_id: '', contact_id: '', new_contact_name: '', segment: '',
+    mineral_id: '', quantity_lb: '', purpose: '', ship_to: '', site_code: 'CA-STK-01', notes: '',
   });
   const [newAccount, setNewAccount] = useState(null); // null = existing account mode
   const [error, setError] = useState(null);
@@ -88,8 +100,10 @@ function SampleForm({ customers, minerals, meta, onClose, onSaved }) {
     try {
       const body = {
         mineral_id: num(form.mineral_id),
+        segment: form.segment || undefined,
         quantity_lb: num(form.quantity_lb),
         purpose: form.purpose,
+        ship_to: form.ship_to,
         site_code: form.site_code,
         notes: form.notes,
       };
@@ -152,6 +166,13 @@ function SampleForm({ customers, minerals, meta, onClose, onSaved }) {
           </Field>
           <Field label="Quantity (lb)" hint={approvalHint}>
             <input className="input" type="number" step="any" min="0" value={form.quantity_lb} onChange={(e) => set('quantity_lb', e.target.value)} />
+          </Field>
+          <Field label="Market segment" hint="Drives the conversion funnel by market">
+            <SelectInput value={form.segment} onChange={(v) => set('segment', v)} placeholder="Pick a segment…"
+              options={Object.entries(SEGMENT_LABELS).map(([value, label]) => ({ value, label }))} />
+          </Field>
+          <Field label="Ship to" hint="Lab, DC or plant it will ship to (editable at ship time)">
+            <input className="input" value={form.ship_to} onChange={(e) => set('ship_to', e.target.value)} />
           </Field>
           <Field label="Site code"><input className="input" value={form.site_code} onChange={(e) => set('site_code', e.target.value)} /></Field>
           <Field label="What will they evaluate?">
@@ -261,6 +282,11 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
       <dl className="kv">
         <dt>Product</dt>
         <dd>{sample.mineral_name} <span className="dim">({sample.mineral_code}{sample.standard_grade !== 1 ? ' · specialty grade' : ''})</span></dd>
+        <dt>Segment</dt>
+        <dd>
+          {SEGMENT_LABELS[sample.segment] || sample.segment}{' '}
+          {sample.account_stage && <Badge kind={sample.account_stage === 'customer' ? 'ok' : 'accent'}>account: {STAGE_LABELS[sample.account_stage] || sample.account_stage}</Badge>}
+        </dd>
         <dt>Quantity</dt>
         <dd>{sample.quantity_lb} lb <span className="dim">≈ {lbToUnit(sample.mineral_unit, sample.quantity_lb)}</span></dd>
         <dt>Contact</dt>
@@ -272,8 +298,12 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
         {sample.notes && <><dt>Notes</dt><dd style={{ fontWeight: 400 }}>{sample.notes}</dd></>}
       </dl>
 
+      {sample.ship_to && sample.status !== 'shipped' && sample.status !== 'closed' && (
+        <dl className="kv"><dt>Ship to</dt><dd style={{ fontWeight: 400 }}>{sample.ship_to}</dd></dl>
+      )}
+
       {sample.status === 'rejected' && (
-        <div className="banner error">Rejected{sample.approved_by_name ? ` by ${sample.approved_by_name}` : ''}: {sample.rejection_reason}</div>
+        <div className="banner error">Request declined{sample.approved_by_name ? ` by ${sample.approved_by_name}` : ''}: {sample.decline_reason}</div>
       )}
 
       {error && <div className="form-error">{error}</div>}
@@ -363,7 +393,7 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
       )}
 
       {isManager && sample.status === 'pulled' && pane !== 'ship' && (
-        <button className="btn" style={{ marginBottom: 12 }} onClick={() => openPane('ship', { date: todayISO() })} title={hasCoa ? undefined : 'A COA must be attached first'}>
+        <button className="btn" style={{ marginBottom: 12 }} onClick={() => openPane('ship', { date: todayISO(), ship_to: sample.ship_to || '' })} title={hasCoa ? undefined : 'A COA must be attached first'}>
           Mark shipped…
         </button>
       )}
@@ -371,17 +401,19 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
         <>
           {!hasCoa && <div className="banner warn">No COA attached yet — shipping will be refused until one is uploaded.</div>}
           <div className="form-grid">
+            <Field label="Ship to"><input className="input" value={form.ship_to ?? ''} onChange={(e) => set('ship_to', e.target.value)} placeholder="Lab, DC or plant address" /></Field>
             <Field label="Carrier"><input className="input" value={form.carrier || ''} onChange={(e) => set('carrier', e.target.value)} placeholder="e.g. UPS Ground" /></Field>
             <Field label="Tracking number"><input className="input" value={form.tracking_number || ''} onChange={(e) => set('tracking_number', e.target.value)} /></Field>
             <Field label="Ship date" hint="First follow-up is scheduled 7 days out"><input className="input" type="date" value={form.date || ''} onChange={(e) => set('date', e.target.value)} /></Field>
           </div>
-          {paneFoot('Mark shipped', () => act('/ship', { carrier: form.carrier, tracking_number: form.tracking_number, date: form.date }))}
+          {paneFoot('Mark shipped', () => act('/ship', { ship_to: form.ship_to, carrier: form.carrier, tracking_number: form.tracking_number, date: form.date }))}
         </>
       )}
 
       {(sample.status === 'shipped' || sample.status === 'closed') && (
         <dl className="kv">
           <dt>Shipped</dt><dd>{fmtDate(sample.shipped_at)} by {sample.shipped_by_name} {sample.carrier ? `· ${sample.carrier}` : ''}</dd>
+          {sample.ship_to && <><dt>Ship to</dt><dd style={{ fontWeight: 400 }}>{sample.ship_to}</dd></>}
           <dt>Tracking</dt><dd style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5 }}>{sample.tracking_number}</dd>
           {sample.status === 'shipped' && <><dt>Next follow-up</dt><dd>{sample.next_followup_at ? fmtDate(sample.next_followup_at) : 'none scheduled'}</dd></>}
         </dl>
@@ -394,7 +426,16 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
             Follow-ups
             {sample.status === 'shipped' && pane !== 'followup' && (
               <button className="btn small" style={{ marginLeft: 8 }}
-                onClick={() => openPane('followup', { date: todayISO(), method: 'call', next_followup_at: isoDaysAhead(meta?.followup_days ?? 7) })}>
+                onClick={() => {
+                  // Cadence is +7/+14/+30 days after ship; suggest the next
+                  // rung for the follow-up being logged now.
+                  const ladder = meta?.followup_ladder_days ?? [7, 14, 30];
+                  const rung = ladder[Math.min((sample.followups || []).length + 1, ladder.length - 1)];
+                  const fromShip = new Date(`${sample.shipped_at}T00:00:00Z`);
+                  fromShip.setUTCDate(fromShip.getUTCDate() + rung);
+                  const suggested = (sample.followups || []).length + 1 >= ladder.length ? '' : fromShip.toISOString().slice(0, 10);
+                  openPane('followup', { date: todayISO(), method: 'call', next_followup_at: suggested });
+                }}>
                 + Log follow-up
               </button>
             )}
@@ -442,7 +483,10 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
           <dl className="kv">
             <dt>Outcome</dt>
             <dd>
-              <Badge kind={sample.outcome === 'converted' ? 'ok' : 'muted'}>{OUTCOME_LABELS[sample.outcome] || sample.outcome}</Badge>{' '}
+              <Badge kind={sample.outcome === 'trial_order' || sample.outcome === 'spec_approved' ? 'ok' : sample.outcome === 'rejected' ? 'danger' : 'muted'}>
+                {OUTCOME_LABELS[sample.outcome] || sample.outcome}
+              </Badge>{' '}
+              {sample.outcome === 'rejected' && sample.rejection_reason && <Badge kind="muted">{REJECTION_LABELS[sample.rejection_reason] || sample.rejection_reason}</Badge>}{' '}
               {sample.order_number && <span className="dim">order {sample.order_number}</span>}
             </dd>
             <dt>Closed</dt><dd>{fmtDate(sample.closed_at)} by {sample.closed_by_name}</dd>
@@ -463,10 +507,16 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
               <SelectInput value={form.outcome || ''} onChange={(v) => set('outcome', v)} placeholder="Pick an outcome…"
                 options={(meta?.outcomes || []).map((o) => ({ value: o, label: OUTCOME_LABELS[o] || o }))} />
             </Field>
-            {form.outcome === 'converted' && (
+            {form.outcome === 'trial_order' && (
               <Field label="Resulting order" hint="Optional — link it when the order exists">
                 <SelectInput value={form.order_id || ''} onChange={(v) => set('order_id', v)} placeholder="No order yet"
                   options={customerOrders.map((o) => ({ value: o.id, label: `${o.order_number}` }))} />
+              </Field>
+            )}
+            {form.outcome === 'rejected' && (
+              <Field label="Why did they pass?" hint="Coded — this is the market intel the program collects">
+                <SelectInput value={form.rejection_reason || ''} onChange={(v) => set('rejection_reason', v)} placeholder="Pick a reason…"
+                  options={(meta?.rejection_reasons || Object.keys(REJECTION_LABELS)).map((r) => ({ value: r, label: REJECTION_LABELS[r] || r }))} />
               </Field>
             )}
             <Field label="Date"><input className="input" type="date" value={form.date || ''} onChange={(e) => set('date', e.target.value)} /></Field>
@@ -475,7 +525,8 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
             </Field>
           </div>
           {paneFoot('Close sample', () => act('/close', {
-            outcome: form.outcome, outcome_notes: form.outcome_notes,
+            outcome: form.outcome, rejection_reason: form.rejection_reason || null,
+            outcome_notes: form.outcome_notes,
             order_id: form.order_id ? num(form.order_id) : null, date: form.date,
           }))}
         </>
@@ -490,6 +541,8 @@ export default function Samples() {
   const [searchParams] = useSearchParams();
   const [status, setStatus] = useState(searchParams.get('status') || '');
   const [mineralId, setMineralId] = useState('');
+  const [segment, setSegment] = useState(searchParams.get('segment') || '');
+  const [owner, setOwner] = useState('');
   const [q, setQ] = useState('');
   const [overdueOnly, setOverdueOnly] = useState(searchParams.get('overdue') === '1');
   const [creating, setCreating] = useState(false);
@@ -499,9 +552,11 @@ export default function Samples() {
   const query = new URLSearchParams();
   if (status) query.set('status', status);
   if (mineralId) query.set('mineral_id', mineralId);
+  if (segment) query.set('segment', segment);
+  if (owner) query.set('owner', owner);
   if (q.trim()) query.set('q', q.trim());
   if (overdueOnly) query.set('overdue', '1');
-  const { data: samples, error, reload } = useLoad(() => api(`/samples?${query.toString()}`), [status, mineralId, q, overdueOnly]);
+  const { data: samples, error, reload } = useLoad(() => api(`/samples?${query.toString()}`), [status, mineralId, segment, owner, q, overdueOnly]);
   const { data: meta } = useLoad(() => api('/samples/meta'));
   const { data: customers } = useLoad(() => api('/customers'));
   const { data: minerals } = useLoad(() => api('/minerals'));
@@ -509,6 +564,7 @@ export default function Samples() {
   const { data: orders } = useLoad(() => api('/orders'));
 
   const overdueCount = (samples || []).filter((s) => s.overdue).length;
+  const owners = [...new Map((samples || []).filter((s) => s.created_by).map((s) => [s.created_by, s.created_by_name])).entries()];
 
   return (
     <>
@@ -529,6 +585,10 @@ export default function Samples() {
           options={['requested', 'approved', 'pulled', 'shipped', 'closed', 'rejected'].map((s) => ({ value: s, label: s }))} />
         <SelectInput value={mineralId} onChange={setMineralId} placeholder="All products"
           options={(minerals || []).map((m) => ({ value: m.id, label: m.name }))} />
+        <SelectInput value={segment} onChange={setSegment} placeholder="All segments"
+          options={Object.entries(SEGMENT_LABELS).map(([value, label]) => ({ value, label }))} />
+        <SelectInput value={owner} onChange={setOwner} placeholder="All owners"
+          options={owners.map(([value, label]) => ({ value, label }))} />
         <button className={`btn ${overdueOnly ? 'primary' : ''}`} onClick={() => setOverdueOnly((v) => !v)}>
           Overdue{!overdueOnly && overdueCount > 0 ? ` (${overdueCount})` : ''}
         </button>
@@ -539,7 +599,7 @@ export default function Samples() {
         <table className="table">
           <thead>
             <tr>
-              <th>Sample #</th><th>Requested</th><th>Account</th><th>Product</th>
+              <th>Sample #</th><th>Requested</th><th>Account</th><th>Product</th><th>Segment</th>
               <th className="num">Qty (lb)</th><th>Owner</th><th>Next follow-up</th><th>Status</th>
             </tr>
           </thead>
@@ -550,6 +610,7 @@ export default function Samples() {
                 <td className="dim">{fmtDate(s.created_at)}</td>
                 <td>{s.customer_name}</td>
                 <td className="dim">{s.mineral_name}</td>
+                <td className="dim">{SEGMENT_LABELS[s.segment] || s.segment}</td>
                 <td className="num strong">{s.quantity_lb}</td>
                 <td className="dim">{s.created_by_name || '—'}</td>
                 <td className="dim">{s.status === 'shipped' && s.next_followup_at ? fmtDate(s.next_followup_at) : '—'}</td>
@@ -559,7 +620,7 @@ export default function Samples() {
               </tr>
             ))}
             {samples && samples.length === 0 && (
-              <tr><td colSpan={8}><EmptyState>No samples{overdueOnly ? ' overdue' : ''} — the program starts with a request.</EmptyState></td></tr>
+              <tr><td colSpan={9}><EmptyState>No samples{overdueOnly ? ' overdue' : ''} — the program starts with a request.</EmptyState></td></tr>
             )}
           </tbody>
         </table>

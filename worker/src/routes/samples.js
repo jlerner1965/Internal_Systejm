@@ -11,7 +11,8 @@ import * as svc from '../services.js';
 const router = new Hono();
 
 const DETAIL_SQL = `
-  SELECT s.*, c.name AS customer_name, ct.name AS contact_name, ct.email AS contact_email, ct.phone AS contact_phone,
+  SELECT s.*, c.name AS customer_name, c.pipeline_stage AS account_stage,
+         ct.name AS contact_name, ct.email AS contact_email, ct.phone AS contact_phone,
          m.name AS mineral_name, m.code AS mineral_code, m.grade AS mineral_grade, m.unit AS mineral_unit, m.standard_grade,
          w.name AS warehouse_name, o.order_number,
          uc.full_name AS created_by_name, ua.full_name AS approved_by_name,
@@ -51,10 +52,14 @@ async function detail(id) {
 router.get('/meta', (c) =>
   c.json({
     outcomes: svc.SAMPLE_OUTCOMES,
+    rejection_reasons: svc.SAMPLE_REJECTION_REASONS,
+    segments: svc.SAMPLE_SEGMENTS,
     followup_methods: svc.SAMPLE_FOLLOWUP_METHODS,
     auto_approve_max_lb: svc.SAMPLE_AUTO_APPROVE_MAX_LB,
     followup_days: svc.SAMPLE_FOLLOWUP_DAYS,
+    followup_ladder_days: svc.SAMPLE_FOLLOWUP_LADDER_DAYS,
     overdue_rules: svc.SAMPLE_OVERDUE_RULES,
+    pipeline_stages: svc.PIPELINE_STAGES,
   })
 );
 
@@ -87,19 +92,26 @@ router.get('/metrics', async (c) => {
     .sort((a, b) => (a.next_followup_at < b.next_followup_at ? -1 : 1))
     .map(pick);
 
+  // ?month=YYYY-MM ends the six-month funnel window at that month (default:
+  // the current month). Attention lists are always current state.
   const months = [];
-  const now = new Date();
+  const monthParam = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(c.req.query('month'))) ? String(c.req.query('month')) : null;
+  const end = monthParam
+    ? new Date(Number(monthParam.slice(0, 4)), Number(monthParam.slice(5, 7)) - 1, 1)
+    : new Date();
   for (let i = 5; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const d = new Date(end.getFullYear(), end.getMonth() - i, 1);
     months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
   }
+  // Converted = a trial order came out of the cohort — the sample-to-order
+  // KPI. Spec approvals advance the account's pipeline stage instead.
   const funnel = months.map((month) => {
     const cohort = rows.filter((s) => String(s.created_at).slice(0, 7) === month);
     return {
       month,
       requested: cohort.length,
       shipped: cohort.filter((s) => s.shipped_at).length,
-      converted: cohort.filter((s) => s.outcome === 'converted').length,
+      converted: cohort.filter((s) => s.outcome === 'trial_order').length,
     };
   });
 
@@ -120,6 +132,14 @@ router.get('/', async (c) => {
   if (c.req.query('mineral_id')) {
     clauses.push('s.mineral_id = ?');
     params.push(Number(c.req.query('mineral_id')));
+  }
+  if (c.req.query('segment')) {
+    clauses.push('s.segment = ?');
+    params.push(String(c.req.query('segment')));
+  }
+  if (c.req.query('owner')) {
+    clauses.push('s.created_by = ?');
+    params.push(Number(c.req.query('owner')));
   }
   if (c.req.query('site')) {
     clauses.push('s.site_code = ?');
@@ -243,6 +263,9 @@ router.post('/', async (c) => {
   if (!isId(b.mineral_id) || !(await get('SELECT id FROM minerals WHERE id = ?', b.mineral_id))) throw badReq('Unknown product');
   if (!isPos(b.quantity_lb)) throw badReq('Quantity (lb) must be greater than 0');
   if (!isStr(b.purpose)) throw badReq('What the customer will evaluate is required — it drives the follow-up conversation');
+  if (isStr(b.segment) && !svc.SAMPLE_SEGMENTS.includes(b.segment)) {
+    throw badReq(`Segment must be one of: ${svc.SAMPLE_SEGMENTS.join(', ')}`);
+  }
   const site_code = await requireSiteCode(b.site_code);
 
   const newAccount = b.new_account && isStr(b.new_account.name) ? b.new_account : null;
@@ -285,8 +308,10 @@ router.post('/', async (c) => {
           phone: newContact.phone?.trim(),
         },
         mineral_id: b.mineral_id,
+        segment: isStr(b.segment) ? b.segment : 'other',
         quantity_lb: b.quantity_lb,
         purpose: b.purpose.trim(),
+        ship_to: isStr(b.ship_to) ? b.ship_to.trim() : null,
         site_code,
         notes: isStr(b.notes) ? b.notes.trim() : null,
       },
@@ -329,7 +354,12 @@ router.post('/:id/ship', requireRole('manager'), async (c) => {
   if (b.date != null && !isDate(b.date)) throw badReq('Date must be YYYY-MM-DD');
   await svc.shipSample(
     id,
-    { carrier: isStr(b.carrier) ? b.carrier.trim() : null, tracking_number: b.tracking_number, date: b.date || today() },
+    {
+      ship_to: isStr(b.ship_to) ? b.ship_to : null,
+      carrier: isStr(b.carrier) ? b.carrier.trim() : null,
+      tracking_number: b.tracking_number,
+      date: b.date || today(),
+    },
     c.get('user').id
   );
   return c.json(await detail(id));
@@ -344,6 +374,7 @@ router.post('/:id/close', async (c) => {
     id,
     {
       outcome: b.outcome,
+      rejection_reason: isStr(b.rejection_reason) ? b.rejection_reason : null,
       outcome_notes: isStr(b.outcome_notes) ? b.outcome_notes.trim() : null,
       order_id: isId(b.order_id) ? b.order_id : null,
       date: b.date || today(),

@@ -14,6 +14,9 @@
 --   B. stock_movements source CHECK gains 'sample' (table rebuild — SQLite
 --      cannot alter a CHECK in place): sample pulls deduct stock tagged
 --      source='sample', so they are never counted as sales.
+--   C. customers.pipeline_stage (docs/sample-program.md) — auto-advanced by
+--      the samples module (sampling → spec_approved → customer). Backfill:
+--      accounts with confirmed/fulfilled orders are customers already.
 
 PRAGMA defer_foreign_keys = true;
 
@@ -41,3 +44,8 @@ DROP TABLE stock_movements;
 ALTER TABLE stock_movements_new RENAME TO stock_movements;
 CREATE INDEX IF NOT EXISTS idx_movements_mw ON stock_movements(mineral_id, warehouse_id);
 CREATE INDEX IF NOT EXISTS idx_movements_date ON stock_movements(date);
+
+-- ---- C. customers.pipeline_stage --------------------------------------------
+ALTER TABLE customers ADD COLUMN pipeline_stage TEXT CHECK (pipeline_stage IN ('prospect','sampling','spec_approved','customer'));
+UPDATE customers SET pipeline_stage = 'customer'
+ WHERE id IN (SELECT DISTINCT customer_id FROM orders WHERE status IN ('confirmed','fulfilled'));

@@ -796,11 +796,31 @@ export async function bootstrapSite({ name, code, location, manager_name, notes 
 // through one atomic batch().
 
 export const SAMPLE_STATUSES = ['requested', 'approved', 'rejected', 'pulled', 'shipped', 'closed'];
-export const SAMPLE_OUTCOMES = ['converted', 'declined', 'no_response'];
+export const SAMPLE_OUTCOMES = ['spec_approved', 'trial_order', 'rejected', 'no_response'];
+export const SAMPLE_REJECTION_REASONS = ['spec', 'price', 'freight', 'timing', 'competitor', 'other'];
+export const SAMPLE_SEGMENTS = ['aquaculture', 'ag_poultry', 'oilfield', 'water_treatment', 'filler', 'cement', 'other'];
 export const SAMPLE_FOLLOWUP_METHODS = ['call', 'email', 'visit', 'other'];
 export const SAMPLE_AUTO_APPROVE_MAX_LB = 50;
-export const SAMPLE_FOLLOWUP_DAYS = 7;
-export const SAMPLE_OVERDUE_RULES = { approvalHours: 48, pullDays: 5, shipDays: 2, outcomeDays: 30 };
+// Follow-ups run at +7/+14/+30 days after ship; the first is auto-scheduled,
+// the ladder suggests the rest.
+export const SAMPLE_FOLLOWUP_LADDER_DAYS = [7, 14, 30];
+export const SAMPLE_FOLLOWUP_DAYS = SAMPLE_FOLLOWUP_LADDER_DAYS[0];
+// Overdue thresholds per stage — the program's SLAs: approval within a day
+// (Nick), pull and ship within a day each (operations).
+export const SAMPLE_OVERDUE_RULES = { approvalHours: 24, pullDays: 1, shipDays: 1, outcomeDays: 30 };
+
+// Account pipeline ladder — advanced automatically by sample activity, never
+// walked backwards: requesting a sample marks the account sampling; a
+// spec-approved outcome advances it; a trial order makes it a customer.
+export const PIPELINE_STAGES = ['prospect', 'sampling', 'spec_approved', 'customer'];
+
+export async function bumpPipelineStage(customerId, stage) {
+  const rank = (s) => PIPELINE_STAGES.indexOf(s);
+  const current = (await get('SELECT pipeline_stage FROM customers WHERE id = ?', customerId))?.pipeline_stage;
+  if (current == null || rank(stage) > rank(current)) {
+    await run('UPDATE customers SET pipeline_stage = ? WHERE id = ?', stage, customerId);
+  }
+}
 
 const LB_PER_TONNE = 2204.62;
 
@@ -828,6 +848,7 @@ export function sampleFlags(sample, nowMs = Date.now()) {
     const t = Date.parse(String(iso).slice(0, 10) + 'T00:00:00Z');
     return Number.isFinite(t) ? (nowMs - t) / 86400000 : 0;
   };
+  const dayWord = (n) => `${n} day${n === 1 ? '' : 's'}`;
   let overdueReason = null;
   if (sample.status === 'requested') {
     const t = Date.parse(String(sample.created_at).replace(' ', 'T') + 'Z');
@@ -836,9 +857,9 @@ export function sampleFlags(sample, nowMs = Date.now()) {
       overdueReason = `awaiting approval over ${SAMPLE_OVERDUE_RULES.approvalHours} h`;
     }
   } else if (sample.status === 'approved' && daysSince(sample.approved_at || sample.created_at) > SAMPLE_OVERDUE_RULES.pullDays) {
-    overdueReason = `approved over ${SAMPLE_OVERDUE_RULES.pullDays} days, not pulled`;
+    overdueReason = `approved over ${dayWord(SAMPLE_OVERDUE_RULES.pullDays)}, not pulled`;
   } else if (sample.status === 'pulled' && daysSince(sample.pulled_at) > SAMPLE_OVERDUE_RULES.shipDays) {
-    overdueReason = `pulled over ${SAMPLE_OVERDUE_RULES.shipDays} days, not shipped`;
+    overdueReason = `pulled over ${dayWord(SAMPLE_OVERDUE_RULES.shipDays)}, not shipped`;
   } else if (sample.status === 'shipped' && sample.next_followup_at && daysSince(sample.next_followup_at) > 0) {
     overdueReason = 'follow-up past due';
   }
@@ -848,9 +869,10 @@ export function sampleFlags(sample, nowMs = Date.now()) {
 
 export async function createSample(s, userId) {
   // s: { customer_id? or new_account?, contact_id?, new_contact?, mineral_id,
-  //      quantity_lb, purpose, site_code, notes? } — the route validates the
-  //      referenced rows. D1 has no transactions, so a failed sample insert
-  //      compensates by removing the account/contact it just created.
+  //      segment?, quantity_lb, purpose, ship_to?, site_code, notes? } — the
+  //      route validates the referenced rows. D1 has no transactions, so a
+  //      failed sample insert compensates by removing the account/contact it
+  //      just created.
   let customerId = s.customer_id;
   let createdCustomer = null;
   let createdContact = null;
@@ -858,7 +880,7 @@ export async function createSample(s, userId) {
     if (!customerId && s.new_account) {
       const a = s.new_account;
       const r = await run(
-        'INSERT INTO customers (name, contact_name, email, phone, country, notes) VALUES (?, ?, ?, ?, ?, ?)',
+        `INSERT INTO customers (name, contact_name, email, phone, country, notes, pipeline_stage) VALUES (?, ?, ?, ?, ?, ?, 'prospect')`,
         a.name, N(a.contact_name), N(a.email), N(a.phone), N(a.country), N(a.notes)
       );
       customerId = createdCustomer = Number(r.lastInsertRowid);
@@ -874,18 +896,20 @@ export async function createSample(s, userId) {
     }
     const mineral = await get('SELECT * FROM minerals WHERE id = ?', s.mineral_id);
     const autoApproved = mineral.standard_grade === 1 && s.quantity_lb <= SAMPLE_AUTO_APPROVE_MAX_LB;
-    return await withDocNumberRetry(async () => {
+    const id = await withDocNumberRetry(async () => {
       const number = await nextSampleNumber(s.site_code);
       const r = await run(
-        `INSERT INTO samples (sample_no, customer_id, contact_id, mineral_id, site_code, quantity_lb, purpose, status, auto_approved, approved_at, notes, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        number, customerId, contactId, s.mineral_id, s.site_code, s.quantity_lb, N(s.purpose),
-        autoApproved ? 'approved' : 'requested', autoApproved ? 1 : 0,
+        `INSERT INTO samples (sample_no, customer_id, contact_id, mineral_id, site_code, segment, quantity_lb, purpose, ship_to, status, auto_approved, approved_at, notes, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        number, customerId, contactId, s.mineral_id, s.site_code, s.segment || 'other', s.quantity_lb, N(s.purpose),
+        N(s.ship_to), autoApproved ? 'approved' : 'requested', autoApproved ? 1 : 0,
         autoApproved ? new Date().toISOString().slice(0, 10) : null,
         N(s.notes), userId
       );
       return Number(r.lastInsertRowid);
     });
+    await bumpPipelineStage(customerId, 'sampling');
+    return id;
   } catch (err) {
     if (createdContact) await run('DELETE FROM contacts WHERE id = ?', createdContact); // compensate
     if (createdCustomer) await run('DELETE FROM customers WHERE id = ?', createdCustomer);
@@ -905,7 +929,7 @@ export async function decideSample(id, approver, decision, reason) {
       throw new ApiError(400, 'A brief explanation is required when rejecting — it is returned to the requester');
     }
     await run(
-      `UPDATE samples SET status = 'rejected', approved_by = ?, rejection_reason = ? WHERE id = ?`,
+      `UPDATE samples SET status = 'rejected', approved_by = ?, decline_reason = ? WHERE id = ?`,
       approver.id, String(reason).trim(), id
     );
   } else {
@@ -941,7 +965,7 @@ export async function pullSample(id, { warehouse_id, lot_no, date }, userId) {
   ]);
 }
 
-export async function shipSample(id, { carrier, tracking_number, date }, userId) {
+export async function shipSample(id, { ship_to, carrier, tracking_number, date }, userId) {
   const sample = await get('SELECT * FROM samples WHERE id = ?', id);
   if (!sample) throw new ApiError(404, 'Sample not found');
   if (sample.status !== 'pulled') {
@@ -954,12 +978,13 @@ export async function shipSample(id, { carrier, tracking_number, date }, userId)
     throw new ApiError(409, 'A COA must be attached before the sample ships — upload it on the Lot & COA panel');
   }
   await run(
-    `UPDATE samples SET status = 'shipped', carrier = ?, tracking_number = ?, shipped_by = ?, shipped_at = ?, next_followup_at = date(?, ?) WHERE id = ?`,
-    N(carrier), String(tracking_number).trim(), userId, date, date, `+${SAMPLE_FOLLOWUP_DAYS} day`, id
+    `UPDATE samples SET status = 'shipped', ship_to = ?, carrier = ?, tracking_number = ?, shipped_by = ?, shipped_at = ?, next_followup_at = date(?, ?) WHERE id = ?`,
+    N(isNonEmpty(ship_to) ? ship_to.trim() : sample.ship_to), N(carrier), String(tracking_number).trim(),
+    userId, date, date, `+${SAMPLE_FOLLOWUP_DAYS} day`, id
   );
 }
 
-export async function closeSample(id, { outcome, outcome_notes, order_id, date }, userId) {
+export async function closeSample(id, { outcome, rejection_reason, outcome_notes, order_id, date }, userId) {
   const sample = await get('SELECT * FROM samples WHERE id = ?', id);
   if (!sample) throw new ApiError(404, 'Sample not found');
   if (!['approved', 'pulled', 'shipped'].includes(sample.status)) {
@@ -967,6 +992,11 @@ export async function closeSample(id, { outcome, outcome_notes, order_id, date }
   }
   if (!SAMPLE_OUTCOMES.includes(outcome)) {
     throw new ApiError(400, `Closing a sample requires an outcome: ${SAMPLE_OUTCOMES.join(', ')}`);
+  }
+  // A customer rejection carries the coded reason — that is the market intel
+  // the program exists to collect.
+  if (outcome === 'rejected' && !SAMPLE_REJECTION_REASONS.includes(rejection_reason)) {
+    throw new ApiError(400, `A rejected sample needs the reason: ${SAMPLE_REJECTION_REASONS.join(', ')}`);
   }
   if (order_id) {
     const order = await get('SELECT * FROM orders WHERE id = ?', order_id);
@@ -976,9 +1006,12 @@ export async function closeSample(id, { outcome, outcome_notes, order_id, date }
     }
   }
   await run(
-    `UPDATE samples SET status = 'closed', outcome = ?, outcome_notes = ?, order_id = ?, closed_by = ?, closed_at = ?, next_followup_at = NULL WHERE id = ?`,
-    outcome, N(outcome_notes), N(order_id), userId, date, id
+    `UPDATE samples SET status = 'closed', outcome = ?, rejection_reason = ?, outcome_notes = ?, order_id = ?, closed_by = ?, closed_at = ?, next_followup_at = NULL WHERE id = ?`,
+    outcome, outcome === 'rejected' ? rejection_reason : null, N(outcome_notes), N(order_id), userId, date, id
   );
+  // Success moves the account along the pipeline (never backwards).
+  if (outcome === 'spec_approved') await bumpPipelineStage(sample.customer_id, 'spec_approved');
+  if (outcome === 'trial_order') await bumpPipelineStage(sample.customer_id, 'customer');
 }
 
 export async function logSampleFollowup(sampleId, { date, method, summary, next_followup_at }, userId) {

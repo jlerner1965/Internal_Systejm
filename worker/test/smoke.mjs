@@ -150,18 +150,24 @@ assert.equal(fu.status, 200, JSON.stringify(fu.data));
 assert.equal(fu.data.next_followup_at, '2026-09-01');
 assert.equal((await call('POST', `/api/samples/${s1.data.id}/close`, { cookie: andrew, body: {} })).status, 400);
 const geoOrder = raw.prepare('SELECT id FROM orders WHERE customer_id = ? LIMIT 1').get(geo.id);
-const closed = await call('POST', `/api/samples/${s1.data.id}/close`, { cookie: andrew, body: { outcome: 'converted', order_id: geoOrder.id } });
+assert.equal((await call('POST', `/api/samples/${s1.data.id}/close`, { cookie: andrew, body: { outcome: 'rejected' } })).status, 400, 'customer rejection needs a coded reason');
+const closed = await call('POST', `/api/samples/${s1.data.id}/close`, { cookie: andrew, body: { outcome: 'trial_order', order_id: geoOrder.id } });
 assert.equal(closed.status, 200, JSON.stringify(closed.data));
 assert.equal(closed.data.status, 'closed');
+assert.equal(closed.data.outcome, 'trial_order');
+assert.equal(raw.prepare('SELECT pipeline_stage FROM customers WHERE id = ?').get(geo.id).pipeline_stage, 'customer',
+  'a trial order makes the account a customer');
 
 // inline account creation
 const s4 = await call('POST', '/api/samples', { cookie: andrew, body: {
-  mineral_id: bulk.id, quantity_lb: 25, purpose: 'Glass evaluation',
+  mineral_id: bulk.id, quantity_lb: 25, purpose: 'Glass evaluation', segment: 'filler',
   new_account: { name: 'Sierra Glassworks' }, new_contact: { name: 'Imani Cole' },
 } });
 assert.equal(s4.status, 201, JSON.stringify(s4.data));
 assert.equal(s4.data.customer_name, 'Sierra Glassworks');
 assert.equal(s4.data.contact_name, 'Imani Cole');
+assert.equal(s4.data.segment, 'filler');
+assert.equal(s4.data.account_stage, 'sampling', 'a new sampled account starts at sampling');
 
 // metrics endpoint: shape + seeded fixtures
 const metrics = await call('GET', '/api/samples/metrics', { cookie: andrew });

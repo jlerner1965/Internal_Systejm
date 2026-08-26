@@ -137,7 +137,7 @@ test('rejecting requires a reason and is terminal', async () => {
   const rejected = await nick('POST', `/samples/${created.data.id}/reject`, { reason: 'No stock to spare this month' });
   assert.equal(rejected.status, 200);
   assert.equal(rejected.data.status, 'rejected');
-  assert.equal(rejected.data.rejection_reason, 'No stock to spare this month');
+  assert.equal(rejected.data.decline_reason, 'No stock to spare this month');
   const again = await nick('POST', `/samples/${created.data.id}/approve`, {});
   assert.equal(again.status, 409, 'a decided sample cannot be re-decided');
 });
@@ -250,7 +250,7 @@ test('closing requires an outcome; a linked order must belong to the account', a
   const geo = customerByName('GEO');
 
   const requested = await andrew('POST', '/samples', newSampleBody({ quantity_lb: 400 }));
-  const closeRequested = await andrew('POST', `/samples/${requested.data.id}/close`, { outcome: 'declined' });
+  const closeRequested = await andrew('POST', `/samples/${requested.data.id}/close`, { outcome: 'no_response' });
   assert.equal(closeRequested.status, 409, 'an undecided request is decided, not closed');
 
   const sample = (await andrew('POST', '/samples', newSampleBody())).data;
@@ -267,22 +267,76 @@ test('closing requires an outcome; a linked order must belong to the account', a
   const foreignOrder = get(
     'SELECT o.id FROM orders o WHERE o.customer_id != ? LIMIT 1', geo.id
   );
-  const wrongOrder = await andrew('POST', `/samples/${sample.id}/close`, { outcome: 'converted', order_id: foreignOrder.id });
+  const wrongOrder = await andrew('POST', `/samples/${sample.id}/close`, { outcome: 'trial_order', order_id: foreignOrder.id });
   assert.equal(wrongOrder.status, 409);
   assert.match(wrongOrder.data.error, /different account/);
 
   const geoOrder = get('SELECT id, order_number FROM orders WHERE customer_id = ? LIMIT 1', geo.id);
   const closed = await andrew('POST', `/samples/${sample.id}/close`, {
-    outcome: 'converted', order_id: geoOrder.id, outcome_notes: 'Standing monthly add-on', date: '2026-08-24',
+    outcome: 'trial_order', order_id: geoOrder.id, outcome_notes: 'Standing monthly add-on', date: '2026-08-24',
   });
   assert.equal(closed.status, 200);
   assert.equal(closed.data.status, 'closed');
-  assert.equal(closed.data.outcome, 'converted');
+  assert.equal(closed.data.outcome, 'trial_order');
   assert.equal(closed.data.order_number, geoOrder.order_number);
   assert.equal(closed.data.next_followup_at, null, 'closing clears the reminder');
 
-  const reclose = await andrew('POST', `/samples/${sample.id}/close`, { outcome: 'declined' });
+  const reclose = await andrew('POST', `/samples/${sample.id}/close`, { outcome: 'no_response' });
   assert.equal(reclose.status, 409, 'closed is terminal');
+});
+
+// ---- customer rejection, segment & pipeline stage ---------------------------
+
+test('customer rejection needs a coded reason; success advances the account pipeline', async () => {
+  const andrew = await login('andrew');
+  const shane = await login('shane');
+  const plant = warehouseByName('Stockton Plant Warehouse');
+
+  const badSegment = await andrew('POST', '/samples', newSampleBody({ segment: 'aerospace' }));
+  assert.equal(badSegment.status, 400, 'unknown segments are refused');
+
+  const created = await andrew('POST', '/samples', newSampleBody({
+    customer_id: undefined, segment: 'water_treatment', ship_to: 'Pilot plant dock 3',
+    new_account: { name: 'Cascade Water Works' },
+  }));
+  assert.equal(created.status, 201);
+  assert.equal(created.data.segment, 'water_treatment');
+  assert.equal(created.data.ship_to, 'Pilot plant dock 3');
+  const account = customerByName('Cascade Water Works');
+  assert.equal(account.pipeline_stage, 'sampling', 'requesting a sample marks the account sampling');
+
+  await shane('POST', `/samples/${created.data.id}/pull`, { warehouse_id: plant.id, lot_no: 'LOT-PIPE' });
+  attachCoa(created.data.id);
+  await shane('POST', `/samples/${created.data.id}/ship`, { tracking_number: 'TRK-PIPE' });
+
+  const noReason = await andrew('POST', `/samples/${created.data.id}/close`, { outcome: 'rejected' });
+  assert.equal(noReason.status, 400);
+  assert.match(noReason.data.error, /reason/);
+  const badReason = await andrew('POST', `/samples/${created.data.id}/close`, { outcome: 'rejected', rejection_reason: 'meh' });
+  assert.equal(badReason.status, 400);
+  const closed = await andrew('POST', `/samples/${created.data.id}/close`, { outcome: 'rejected', rejection_reason: 'price' });
+  assert.equal(closed.status, 200);
+  assert.equal(closed.data.rejection_reason, 'price');
+  assert.equal(customerByName('Cascade Water Works').pipeline_stage, 'sampling', 'a rejection never advances the pipeline');
+
+  // spec_approved advances the stage; a trial order makes it a customer.
+  const second = (await andrew('POST', '/samples', newSampleBody({ customer_id: account.id, segment: 'water_treatment' }))).data;
+  await shane('POST', `/samples/${second.id}/pull`, { warehouse_id: plant.id, lot_no: 'LOT-PIPE2' });
+  attachCoa(second.id);
+  await shane('POST', `/samples/${second.id}/ship`, { tracking_number: 'TRK-PIPE2' });
+  await andrew('POST', `/samples/${second.id}/close`, { outcome: 'spec_approved' });
+  assert.equal(customerByName('Cascade Water Works').pipeline_stage, 'spec_approved');
+
+  const third = (await andrew('POST', '/samples', newSampleBody({ customer_id: account.id, segment: 'water_treatment' }))).data;
+  await shane('POST', `/samples/${third.id}/pull`, { warehouse_id: plant.id, lot_no: 'LOT-PIPE3' });
+  attachCoa(third.id);
+  await shane('POST', `/samples/${third.id}/ship`, { tracking_number: 'TRK-PIPE3' });
+  await andrew('POST', `/samples/${third.id}/close`, { outcome: 'trial_order' });
+  assert.equal(customerByName('Cascade Water Works').pipeline_stage, 'customer');
+
+  const segmentFilter = await andrew('GET', '/samples?segment=water_treatment');
+  assert.ok(segmentFilter.data.some((s) => s.id === created.data.id), 'segment filter finds the sample');
+  assert.ok(segmentFilter.data.every((s) => s.segment === 'water_treatment'));
 });
 
 // ---- rejection reason / inline account / misc -------------------------------

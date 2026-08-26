@@ -468,13 +468,13 @@ function seedDemoData() {
 
   // Shipped 40 days ago and never resolved — stale AND past its follow-up.
   const sAquaBags = sample(uAndrew, {
-    customer_id: cAqua, mineral_id: pBag, quantity_lb: 50,
+    customer_id: cAqua, mineral_id: pBag, quantity_lb: 50, segment: 'aquaculture',
     purpose: 'Retail 50 lb bag — shelf presentation and grain size against their current reef substrate',
   });
   backdateSample(sAquaBags, { created_at: `${daysAgo(45)} 09:10:00`, approved_at: daysAgo(45) });
   svc.pullSample(sAquaBags, { warehouse_id: whBagged, lot_no: 'BAG-2026-07-A2', date: daysAgo(43) }, uShane.id);
   addSampleDoc(sAquaBags, 'coa', 'COA-BAG-2026-07-A2.pdf', uShane.id);
-  svc.shipSample(sAquaBags, { carrier: 'UPS Ground', tracking_number: '1Z999AA10312881204', date: daysAgo(40) }, uShane.id);
+  svc.shipSample(sAquaBags, { ship_to: 'Pacific Aquascape DC — Oakland, CA', carrier: 'UPS Ground', tracking_number: '1Z999AA10312881204', date: daysAgo(40) }, uShane.id);
   svc.logSampleFollowup(sAquaBags, {
     date: daysAgo(33), method: 'call', summary: 'Bags arrived; store-set trial planned in two Oakland locations.',
     next_followup_at: daysAgo(26),
@@ -482,14 +482,14 @@ function seedDemoData() {
 
   // Shipped last week; trial running; next follow-up lands this week.
   const sWaterSacks = sample(uAndrew, {
-    customer_id: cWater, mineral_id: pSack, quantity_lb: 50,
+    customer_id: cWater, mineral_id: pSack, quantity_lb: 50, segment: 'water_treatment',
     purpose: 'Remineralization media — dissolution rate in their pilot vessel',
   });
   backdateSample(sWaterSacks, { created_at: `${daysAgo(13)} 11:05:00`, approved_at: daysAgo(13) });
   svc.pullSample(sWaterSacks, { warehouse_id: whBagged, lot_no: 'SS-2026-08-11', date: daysAgo(12) }, uShane.id);
   addSampleDoc(sWaterSacks, 'coa', 'COA-SS-2026-08-11.pdf', uShane.id);
   addSampleDoc(sWaterSacks, 'spec_sheet', 'AragoCor-media-spec-v2.pdf', uAndrew.id);
-  svc.shipSample(sWaterSacks, { carrier: 'LSI (Transhold) Trucking', tracking_number: 'LSI-8841', date: daysAgo(10) }, uShane.id);
+  svc.shipSample(sWaterSacks, { ship_to: 'ClearFlow pilot plant — Sacramento, CA', carrier: 'LSI (Transhold) Trucking', tracking_number: 'LSI-8841', date: daysAgo(10) }, uShane.id);
   svc.logSampleFollowup(sWaterSacks, {
     date: daysAgo(3), method: 'email', summary: 'Media loaded into the pilot vessel; first dissolution readings Friday.',
     next_followup_at: daysAhead(2),
@@ -498,21 +498,21 @@ function seedDemoData() {
   // Over the 50 lb line and sitting in the approval queue past 48 h — overdue.
   const cWestern = get(`SELECT id FROM customers WHERE name = 'Western Landscape Supply'`).id;
   const sWesternBags = sample(uAndrew, {
-    customer_id: cWestern, mineral_id: pBag, quantity_lb: 200,
+    customer_id: cWestern, mineral_id: pBag, quantity_lb: 200, segment: 'other',
     purpose: 'Yard display pallet — four stores want to trial the 50 lb bag at retail',
   });
   backdateSample(sWesternBags, { created_at: `${daysAgo(3)} 08:30:00` });
 
   // Auto-approved 8 days ago and never pulled — overdue at the pull step.
   const sOrganicsFines = sample(uAndrew, {
-    customer_id: cOrganics, mineral_id: pFines, quantity_lb: 40,
+    customer_id: cOrganics, mineral_id: pFines, quantity_lb: 40, segment: 'ag_poultry',
     purpose: 'Soil-amendment blend trial ahead of the OMRI listing',
   });
   backdateSample(sOrganicsFines, { created_at: `${daysAgo(8)} 14:20:00`, approved_at: daysAgo(8) });
 
   // Approved and pulled yesterday, COA already on file — ready to ship.
   const sGeoBulk = sample(uAndrew, {
-    customer_id: cGeo, mineral_id: pBulk, quantity_lb: 500,
+    customer_id: cGeo, mineral_id: pBulk, quantity_lb: 500, segment: 'other',
     purpose: 'Screened-bulk check ahead of a possible second monthly offtake slot',
   });
   backdateSample(sGeoBulk, { created_at: `${daysAgo(2)} 10:45:00` });
@@ -523,26 +523,26 @@ function seedDemoData() {
 
   // The success story: sampled, followed up, converted into the Aqua order.
   const sAquaBulk = sample(uAndrew, {
-    customer_id: cAqua, mineral_id: pBulk, quantity_lb: 30,
+    customer_id: cAqua, mineral_id: pBulk, quantity_lb: 30, segment: 'aquaculture',
     purpose: 'Bulk grade check before their first mixed order',
   });
   backdateSample(sAquaBulk, { created_at: `${daysAgo(27)} 09:00:00`, approved_at: daysAgo(27) });
   svc.pullSample(sAquaBulk, { warehouse_id: whPlant, lot_no: 'STK-2026-07-B9', date: daysAgo(25) }, uShane.id);
   addSampleDoc(sAquaBulk, 'coa', 'COA-STK-2026-07-B9.pdf', uShane.id);
-  svc.shipSample(sAquaBulk, { carrier: 'UPS Ground', tracking_number: '1Z999AA10298467113', date: daysAgo(22) }, uShane.id);
+  svc.shipSample(sAquaBulk, { ship_to: 'Pacific Aquascape DC — Oakland, CA', carrier: 'UPS Ground', tracking_number: '1Z999AA10298467113', date: daysAgo(22) }, uShane.id);
   svc.logSampleFollowup(sAquaBulk, {
     date: daysAgo(15), method: 'call', summary: 'Sample cleared their incoming QC; order sizing discussed.',
     next_followup_at: daysAgo(8),
   }, uAndrew.id);
   svc.closeSample(sAquaBulk, {
-    outcome: 'converted', order_id: oAqua, date: daysAgo(5),
+    outcome: 'trial_order', order_id: oAqua, date: daysAgo(5),
     outcome_notes: '300-bag pilot plus 20 super sacks — the first mixed order.',
   }, uAndrew.id);
 
   // Specialty glass grade for a new prospect — created inline with the
   // request, waiting on a manager regardless of its 10 lb size.
   const sGlass = sample(uAndrew, {
-    mineral_id: pGlass, quantity_lb: 10,
+    mineral_id: pGlass, quantity_lb: 10, segment: 'filler',
     purpose: 'Glass-batch lab trial — low-Fe spec against DP Engineering results',
     new_account: { name: 'Summit Glass & Optics', email: 'materials@summitglass.example', country: 'USA — NV' },
     new_contact: { name: 'Elena Vasquez', title: 'Materials Lab Lead' },
@@ -551,12 +551,16 @@ function seedDemoData() {
 
   // Too big for the program — rejected with the reason on record.
   const sWaterBulk = sample(uAndrew, {
-    customer_id: cWater, mineral_id: pBulk, quantity_lb: 2000,
+    customer_id: cWater, mineral_id: pBulk, quantity_lb: 2000, segment: 'water_treatment',
     purpose: 'Full-vessel media load for their second treatment train',
   });
   backdateSample(sWaterBulk, { created_at: `${daysAgo(6)} 12:00:00` });
   svc.decideSample(sWaterBulk, uNick, 'rejected',
     'A full-vessel load is a sales order, not a sample — the program caps at drum quantities. Quote it through Orders.');
+
+  // Accounts with confirmed/fulfilled orders are customers already — sampling
+  // never downgrades them (Aquascape reached 'customer' via its trial order).
+  run(`UPDATE customers SET pipeline_stage = 'customer' WHERE id IN (?, ?, ?)`, cGeo, cAqua, cWater);
 
   return true;
 }
@@ -614,7 +618,7 @@ function seedRealMasterData() {
   addSite('Site 2 — U.S. Expansion (planned)', null, 'To be selected — transferable site model', 'paused', null,
     'Second processing & sales site replicating the Stockton model. Use the admin "New site" action to open it — that creates the site code, plan tables and budgets in one step.');
 
-  run('INSERT INTO customers (name, country, notes) VALUES (?, ?, ?)',
+  run(`INSERT INTO customers (name, country, notes, pipeline_stage) VALUES (?, ?, ?, 'customer')`,
     'GEO', 'USA',
     'Bulk offtake partner — 1,500 T/month at $260/t ($240/t in April). Currently 100% of revenue; concentration risk tracked in the operating model.');
 

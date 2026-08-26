@@ -64,18 +64,21 @@ fulfillment issues stock automatically), invoices (created from orders or
 standalone), payments with automatic unpaid/partial/paid status and overdue
 flags.
 
-**Samples** — the sample program (Andrew): trial quantities to prospects,
-`requested → approved → pulled → shipped → closed`, with every rule enforced
-server-side. ≤ 50 lb of a standard grade auto-approves; larger or specialty
-requests need a manager, who cannot decide their own. A pull records the lot
-and deducts stock through a movement tagged `sample` (never counted as
-sales); shipping requires an attached COA and tracking number and schedules
-the first follow-up 7 days out; closing requires an outcome, linking
-converted samples to their order. Accounts/contacts can be created inline
-with a request. The dashboard tracks overdue steps, shipped-without-outcome,
-follow-ups due, and the monthly sample-to-order conversion funnel; pulled
-material exports to QuickBooks as Marketing lines (see
-[docs/QUICKBOOKS.md](docs/QUICKBOOKS.md)).
+**Samples** — the sample program (Andrew), per
+[docs/sample-program.md](docs/sample-program.md): trial quantities to
+prospects by market segment, `requested → approved → pulled → shipped →
+closed`, with every rule enforced server-side. ≤ 50 lb of a standard grade
+auto-approves; larger or specialty requests need a manager, who cannot
+decide their own. A pull records the lot and deducts stock through a
+movement tagged `sample` (never counted as sales); shipping requires an
+attached COA and tracking number and schedules follow-ups at +7/+14/+30
+days; closing requires an outcome — spec approved, trial order (linked to
+its sales order), rejected with a coded reason, or no response — and
+success advances the account's pipeline stage. Accounts/contacts can be
+created inline with a request. The dashboard tracks overdue steps
+(1-day SLAs), shipped-without-outcome, follow-ups due, and the monthly
+sample-to-order conversion funnel; pulled material exports to QuickBooks
+as Marketing lines (see [docs/QUICKBOOKS.md](docs/QUICKBOOKS.md)).
 
 **Operations** — sites (the transferable site model), production records
 (each one adds its output into warehouse stock), shipments (scheduled →
