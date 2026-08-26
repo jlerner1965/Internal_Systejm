@@ -60,6 +60,46 @@ equipment schedule) is labeled with exactly one of:
 Each number carries a **source note** saying where it came from
 (e.g. "GEO invoices Apr–Jun 2026"). If you change a number, say why in the note.
 
+## The sample program (Andrew)
+
+A sample is a small trial quantity sent to a prospect
+(spec: [sample-program.md](sample-program.md)). It moves through five steps,
+and the system enforces every rule — the screens just make them easy:
+
+| Step | Who | When |
+|---|---|---|
+| Request — account, product, market segment, pounds | Andrew (anyone) | same day |
+| Approve | Nick (any manager) | within 1 day |
+| Pull from stock — lot number recorded | Shane / operations (manager) | within 1 day |
+| Ship — COA attached + tracking number | Shane / operations (manager) | within 1 day |
+| Follow up, then close with an outcome | Andrew | +7 / +14 / +30 days |
+
+Anything late shows red on the Samples list and the dashboard. A sample
+shipped 30 days with no outcome lands on the **"Shipped, no outcome"**
+card — that is the weekly-review list.
+
+The rules worth knowing:
+
+- **≤ 50 lb of a standard grade approves itself.** Bigger requests and
+  specialty grades wait for a manager — and nobody decides their own request.
+- **No COA, no shipping.** Upload the COA on the Lot & COA panel; the
+  tracking number is required too. The first follow-up schedules itself
+  7 days after ship.
+- **Closing needs an outcome**: spec approved, trial order (link the sales
+  order), rejected, or no response. A customer rejection needs the coded
+  reason — spec, price, freight, timing, or competitor — that is the market
+  intel the program exists to collect.
+- **The Pipeline column on Customers moves by itself.** Requesting a sample
+  marks the account *Sampling*; a spec approval or a trial order advances
+  it. Nobody edits it by hand.
+- New accounts and contacts can be created right on the request form.
+
+Money: pulled material leaves stock tagged `sample` — it is **never counted
+as sales** — and appears in the monthly QuickBooks expenses CSV as a
+Marketing line under the single vendor **"Sample program"**. Andrew's
+out-of-pocket sample costs (shipping, collateral) stay ordinary submitted
+expenses, so nothing is counted twice.
+
 ## Fixing mistakes and clearing practice entries
 
 Typos and test entries made while learning the system can be removed — the
