@@ -58,6 +58,54 @@ router.get('/meta', (c) =>
   })
 );
 
+// Everything the dashboard needs in one call: the open pipeline, the four
+// attention lists, and the cohort funnel (samples requested in a month →
+// how many of them ever shipped → how many converted, whenever that happened).
+router.get('/metrics', async (c) => {
+  const rows = (await all(`${DETAIL_SQL} ORDER BY s.id`)).map(withFlags);
+  const pick = (s) => ({
+    id: s.id, sample_no: s.sample_no, customer_name: s.customer_name, mineral_name: s.mineral_name,
+    status: s.status, quantity_lb: s.quantity_lb, created_at: s.created_at,
+    shipped_at: s.shipped_at, next_followup_at: s.next_followup_at,
+    overdue: s.overdue, overdueReason: s.overdueReason, stale: s.stale,
+  });
+
+  const pipeline = { requested: 0, approved: 0, pulled: 0, shipped: 0 };
+  for (const s of rows) if (pipeline[s.status] !== undefined) pipeline[s.status] += 1;
+
+  const weekEnd = new Date();
+  weekEnd.setDate(weekEnd.getDate() + 6);
+  const weekEndISO = weekEnd.toISOString().slice(0, 10);
+  const dayMs = 86400000;
+
+  const overdue = rows.filter((s) => s.overdue).map(pick);
+  const staleShipped = rows
+    .filter((s) => s.stale)
+    .map((s) => ({ ...pick(s), days_shipped: Math.floor((Date.now() - Date.parse(`${s.shipped_at}T00:00:00Z`)) / dayMs) }));
+  const followupsDue = rows
+    .filter((s) => s.status === 'shipped' && s.next_followup_at && s.next_followup_at <= weekEndISO)
+    .sort((a, b) => (a.next_followup_at < b.next_followup_at ? -1 : 1))
+    .map(pick);
+
+  const months = [];
+  const now = new Date();
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  }
+  const funnel = months.map((month) => {
+    const cohort = rows.filter((s) => String(s.created_at).slice(0, 7) === month);
+    return {
+      month,
+      requested: cohort.length,
+      shipped: cohort.filter((s) => s.shipped_at).length,
+      converted: cohort.filter((s) => s.outcome === 'converted').length,
+    };
+  });
+
+  return c.json({ pipeline, overdue, staleShipped, followupsDue, funnel });
+});
+
 router.get('/', async (c) => {
   const clauses = [];
   const params = [];

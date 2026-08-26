@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, StatusBadge, Badge, EmptyState, num } from '../components/ui.jsx';
@@ -485,10 +486,12 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
 
 // ---- page -------------------------------------------------------------------
 export default function Samples() {
-  const [status, setStatus] = useState('');
+  // Dashboard cards deep-link here (?status=shipped, ?overdue=1).
+  const [searchParams] = useSearchParams();
+  const [status, setStatus] = useState(searchParams.get('status') || '');
   const [mineralId, setMineralId] = useState('');
   const [q, setQ] = useState('');
-  const [overdueOnly, setOverdueOnly] = useState(false);
+  const [overdueOnly, setOverdueOnly] = useState(searchParams.get('overdue') === '1');
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState(null);
   const [notice, setNotice] = useState(null);

@@ -171,6 +171,6 @@ worker/            Cloudflare Workers + D1 port (production) — same rules
 `GET|POST|PUT /api/expenses` (+ `/submit /approve /reject /paid`) · `GET|PUT /api/budgets` (`?site=`)
 `GET /api/plan/sites` · `GET /api/plan/:site` (+ `PUT /inputs /markets /obligation`, equipment CRUD,
 `GET /actual`, `GET /payment-schedule.csv|.xlsx?month=`)
-`GET|POST /api/samples` (+ `/approve /reject /pull /ship /close /followups` — ≤ 50 lb standard grades
-auto-approve; ship requires a COA + tracking; closing requires an outcome)
+`GET|POST /api/samples` (+ `/approve /reject /pull /ship /close /followups /documents` — ≤ 50 lb standard
+grades auto-approve; ship requires a COA + tracking; closing requires an outcome) · `GET /api/samples/metrics`
 `GET /api/dashboard` · `GET|POST|PUT /api/users` (admin)

@@ -408,3 +408,34 @@ test('deleting: admin-only, and never after stock moved', async () => {
   assert.equal(gone.status, 200);
   assert.equal(get('SELECT COUNT(*) AS c FROM samples WHERE id = ?', fresh.id).c, 0);
 });
+
+test('metrics: pipeline, attention lists, and the cohort funnel', async () => {
+  const andrew = await login('andrew');
+  const m = (await andrew('GET', '/samples/metrics')).data;
+  for (const k of ['pipeline', 'overdue', 'staleShipped', 'followupsDue', 'funnel']) {
+    assert.ok(k in m, `metrics has ${k}`);
+  }
+  assert.equal(m.funnel.length, 6);
+
+  // Seeded fixtures: 0003 stalled in approval, 0004 approved-not-pulled,
+  // 0001 stale AND past its follow-up, 0002 due later this week.
+  const nos = (list) => list.map((s) => s.sample_no);
+  assert.ok(nos(m.overdue).includes('SMP-CA-STK-01-0003'));
+  assert.match(m.overdue.find((s) => s.sample_no === 'SMP-CA-STK-01-0003').overdueReason, /awaiting approval/);
+  assert.ok(nos(m.overdue).includes('SMP-CA-STK-01-0004'));
+  assert.match(m.overdue.find((s) => s.sample_no === 'SMP-CA-STK-01-0004').overdueReason, /not pulled/);
+  assert.ok(nos(m.staleShipped).includes('SMP-CA-STK-01-0001'));
+  assert.ok(m.staleShipped.find((s) => s.sample_no === 'SMP-CA-STK-01-0001').days_shipped >= 30);
+  assert.ok(nos(m.followupsDue).includes('SMP-CA-STK-01-0002'), 'follow-up later this week is listed');
+  assert.ok(nos(m.followupsDue).includes('SMP-CA-STK-01-0001'), 'past-due follow-ups stay on the due list');
+
+  const totals = m.funnel.reduce(
+    (acc, r) => ({ requested: acc.requested + r.requested, shipped: acc.shipped + r.shipped, converted: acc.converted + r.converted }),
+    { requested: 0, shipped: 0, converted: 0 }
+  );
+  assert.ok(totals.requested >= 8, 'the seed cohort is in the funnel');
+  assert.ok(totals.shipped >= 3);
+  assert.ok(totals.converted >= 1);
+  assert.ok(totals.requested >= totals.shipped && totals.shipped >= totals.converted, 'funnel is monotone');
+  assert.ok(m.pipeline.requested >= 1 && m.pipeline.shipped >= 1);
+});
