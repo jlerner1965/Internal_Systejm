@@ -98,6 +98,18 @@ router.get('/:id', (req, res) => {
   res.json(row);
 });
 
+router.get('/:id/documents/:docId', (req, res) => {
+  const row = get(
+    'SELECT filename, mime, data FROM sample_documents WHERE id = ? AND sample_id = ?',
+    Number(req.params.docId), Number(req.params.id)
+  );
+  if (!row) return res.status(404).json({ error: 'Document not found' });
+  res.set('Content-Type', row.mime);
+  res.set('Content-Disposition', `inline; filename="${row.filename.replace(/"/g, '')}"`);
+  res.set('Cache-Control', 'private, max-age=300');
+  res.send(Buffer.from(row.data));
+});
+
 function siteCodeOrDefault(res, raw) {
   const code = isStr(raw) ? raw.trim() : 'CA-STK-01';
   if (!get('SELECT id FROM mine_sites WHERE code = ?', code)) {

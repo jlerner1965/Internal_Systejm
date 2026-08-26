@@ -82,9 +82,14 @@ test('≤ 50 lb of a standard grade auto-approves; sample_no is SMP-<site>-<seq>
   assert.equal(r1.data.auto_approved, 1);
   assert.equal(r1.data.approved_by, null);
   assert.ok(r1.data.approved_at, 'auto-approval stamps approved_at');
-  assert.equal(r1.data.sample_no, 'SMP-CA-STK-01-0001');
+  const m = /^SMP-CA-STK-01-(\d{4})$/.exec(r1.data.sample_no);
+  assert.ok(m, `sample_no follows SMP-<site>-<seq>: ${r1.data.sample_no}`);
   const r2 = await andrew('POST', '/samples', newSampleBody());
-  assert.equal(r2.data.sample_no, 'SMP-CA-STK-01-0002', 'per-site sequence increments');
+  assert.equal(
+    r2.data.sample_no,
+    `SMP-CA-STK-01-${String(Number(m[1]) + 1).padStart(4, '0')}`,
+    'per-site sequence increments'
+  );
 });
 
 test('over 50 lb needs an approver: staff blocked, manager approves', async () => {

@@ -198,8 +198,30 @@ const customers = crudRouter({
     if (i) return `Cannot delete: customer has ${i} invoice(s)`;
     const s = count('SELECT COUNT(*) AS c FROM shipments WHERE customer_id = ?', id);
     if (s) return `Cannot delete: customer has ${s} shipment(s)`;
+    const sm = count('SELECT COUNT(*) AS c FROM samples WHERE customer_id = ?', id);
+    if (sm) return `Cannot delete: customer has ${sm} sample(s)`;
     return null;
   },
+});
+
+// Named contacts per account (used by the samples program). Open to staff —
+// adding a contact is a sales step, like logging maintenance is an ops step.
+customers.get('/:id/contacts', (req, res) => {
+  const id = Number(req.params.id);
+  if (!get('SELECT id FROM customers WHERE id = ?', id)) return res.status(404).json({ error: 'Customer not found' });
+  res.json(all('SELECT * FROM contacts WHERE customer_id = ? ORDER BY name', id));
+});
+
+customers.post('/:id/contacts', (req, res) => {
+  const id = Number(req.params.id);
+  if (!get('SELECT id FROM customers WHERE id = ?', id)) return res.status(404).json({ error: 'Customer not found' });
+  const b = req.body || {};
+  if (!isStr(b.name)) return bad(res, 'Contact name is required');
+  const r = run(
+    'INSERT INTO contacts (customer_id, name, title, email, phone, notes) VALUES (?, ?, ?, ?, ?, ?)',
+    id, b.name.trim(), N(b.title?.trim()), N(b.email?.trim()), N(b.phone?.trim()), N(b.notes?.trim())
+  );
+  res.status(201).json(get('SELECT * FROM contacts WHERE id = ?', Number(r.lastInsertRowid)));
 });
 
 // ---- equipment (+ maintenance logs) -----------------------------------------

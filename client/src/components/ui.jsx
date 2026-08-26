@@ -22,6 +22,7 @@ const ICON_PATHS = {
   plus: 'M12 5v14M5 12h14',
   dollar: 'M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6',
   compass: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88l6.36-2.12z',
+  beaker: 'M9 2h6M10 2v6.6L4 19a2 2 0 0 0 1.8 3h12.4a2 2 0 0 0 1.8-3L14 8.6V2M6.8 15h10.4',
 };
 
 export function Icon({ name, size = 16 }) {
@@ -67,6 +68,7 @@ const STATUS_KIND = {
   active: 'ok', paused: 'warn', closed: 'muted',
   operational: 'ok', maintenance: 'warn', out_of_service: 'danger',
   pending: 'warn', approved: 'ok', rejected: 'danger',
+  requested: 'warn', pulled: 'info', shipped: 'info',
 };
 
 export function Badge({ kind = 'muted', children }) {

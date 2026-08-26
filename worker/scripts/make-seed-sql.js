@@ -62,13 +62,14 @@ const TABLES = [
   'order_items', 'invoices', 'invoice_items', 'payments', 'shipments',
   'expenses', 'expense_approvals', 'budgets',
   'site_inputs', 'site_markets', 'equipment_schedule', 'site_obligations',
-  'contacts', 'samples', 'sample_followups', // sample_documents holds blobs — like attachments, never dumped
+  'contacts', 'samples', 'sample_documents', 'sample_followups',
 ];
 
 function sqlValue(v) {
   if (v === null || v === undefined) return 'NULL';
   if (typeof v === 'number') return Number.isFinite(v) ? String(v) : 'NULL';
   if (typeof v === 'bigint') return v.toString();
+  if (v instanceof Uint8Array) return `X'${Buffer.from(v).toString('hex')}'`; // seeded COA stubs
   return `'${String(v).replace(/'/g, "''")}'`;
 }
 

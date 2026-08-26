@@ -101,6 +101,21 @@ router.get('/:id', async (c) => {
   return c.json(row);
 });
 
+router.get('/:id/documents/:docId', async (c) => {
+  const row = await get(
+    'SELECT filename, mime, data FROM sample_documents WHERE id = ? AND sample_id = ?',
+    Number(c.req.param('docId')), Number(c.req.param('id'))
+  );
+  if (!row) return c.json({ error: 'Document not found' }, 404);
+  return new Response(row.data, {
+    headers: {
+      'Content-Type': row.mime,
+      'Content-Disposition': `inline; filename="${row.filename.replace(/"/g, '')}"`,
+      'Cache-Control': 'private, max-age=300',
+    },
+  });
+});
+
 async function requireSiteCode(raw) {
   const code = isStr(raw) ? raw.trim() : 'CA-STK-01';
   if (!(await get('SELECT id FROM mine_sites WHERE code = ?', code))) {
