@@ -62,6 +62,7 @@ const TABLES = [
   'order_items', 'invoices', 'invoice_items', 'payments', 'shipments',
   'expenses', 'expense_approvals', 'budgets',
   'site_inputs', 'site_markets', 'equipment_schedule', 'site_obligations',
+  'contacts', 'samples', 'sample_followups', // sample_documents holds blobs — like attachments, never dumped
 ];
 
 function sqlValue(v) {

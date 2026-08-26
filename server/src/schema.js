@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS minerals (
   name TEXT NOT NULL UNIQUE,
   code TEXT NOT NULL UNIQUE,
   grade TEXT,
+  standard_grade INTEGER NOT NULL DEFAULT 1,
   unit TEXT NOT NULL DEFAULT 't',
   price_per_unit REAL NOT NULL DEFAULT 0,
   min_stock REAL NOT NULL DEFAULT 0,
@@ -78,7 +79,7 @@ CREATE TABLE IF NOT EXISTS stock_movements (
   type TEXT NOT NULL CHECK (type IN ('in','out','adjust')),
   quantity REAL NOT NULL,
   date TEXT NOT NULL,
-  source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual','production','order','transfer')),
+  source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual','production','order','transfer','sample')),
   reference TEXT,
   transfer_group TEXT,
   notes TEXT,
@@ -289,6 +290,86 @@ CREATE TABLE IF NOT EXISTS site_obligations (
   source_status TEXT NOT NULL DEFAULT 'needs_number' CHECK (source_status IN ('confirmed','estimate','needs_number')),
   source_note TEXT
 );
+
+-- ---- Samples program: trial quantities sent to prospects --------------------
+-- A sample walks requested → approved → pulled → shipped → closed; rejected is
+-- the terminal branch of approval. Accounts are the existing customers table;
+-- contacts adds named people per account. minerals.standard_grade marks the
+-- catalog grades eligible for auto-approval (≤ 50 lb); a pull deducts stock
+-- via a movement tagged source='sample' so it never counts as a sale.
+
+CREATE TABLE IF NOT EXISTS contacts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  title TEXT,
+  email TEXT,
+  phone TEXT,
+  notes TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_contacts_customer ON contacts(customer_id);
+
+CREATE TABLE IF NOT EXISTS samples (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sample_no TEXT NOT NULL UNIQUE,
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  contact_id INTEGER REFERENCES contacts(id),
+  mineral_id INTEGER NOT NULL REFERENCES minerals(id),
+  site_code TEXT NOT NULL DEFAULT 'CA-STK-01',
+  quantity_lb REAL NOT NULL,
+  purpose TEXT,
+  status TEXT NOT NULL DEFAULT 'requested' CHECK (status IN ('requested','approved','rejected','pulled','shipped','closed')),
+  auto_approved INTEGER NOT NULL DEFAULT 0,
+  approved_by INTEGER REFERENCES users(id),
+  approved_at TEXT,
+  rejection_reason TEXT,
+  warehouse_id INTEGER REFERENCES warehouses(id),
+  lot_no TEXT,
+  unit_value REAL,
+  pulled_by INTEGER REFERENCES users(id),
+  pulled_at TEXT,
+  carrier TEXT,
+  tracking_number TEXT,
+  shipped_by INTEGER REFERENCES users(id),
+  shipped_at TEXT,
+  next_followup_at TEXT,
+  outcome TEXT CHECK (outcome IN ('converted','declined','no_response')),
+  outcome_notes TEXT,
+  order_id INTEGER REFERENCES orders(id),
+  closed_by INTEGER REFERENCES users(id),
+  closed_at TEXT,
+  notes TEXT,
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_samples_status ON samples(status);
+CREATE INDEX IF NOT EXISTS idx_samples_customer ON samples(customer_id);
+
+CREATE TABLE IF NOT EXISTS sample_documents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sample_id INTEGER NOT NULL REFERENCES samples(id) ON DELETE CASCADE,
+  doc_type TEXT NOT NULL CHECK (doc_type IN ('coa','spec_sheet','sds','other')),
+  filename TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  data BLOB NOT NULL,
+  uploaded_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_sample_documents ON sample_documents(sample_id);
+
+CREATE TABLE IF NOT EXISTS sample_followups (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sample_id INTEGER NOT NULL REFERENCES samples(id) ON DELETE CASCADE,
+  date TEXT NOT NULL,
+  method TEXT NOT NULL DEFAULT 'call' CHECK (method IN ('call','email','visit','other')),
+  summary TEXT NOT NULL,
+  next_followup_at TEXT,
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_sample_followups ON sample_followups(sample_id);
 `;
 
 // ---- in-place upgrade of pre-Plan-module databases --------------------------
@@ -367,6 +448,40 @@ function migrate(db) {
   }
   if (!hasColumn(db, 'invoices', 'site_code')) {
     db.exec(`ALTER TABLE invoices ADD COLUMN site_code TEXT NOT NULL DEFAULT 'CA-STK-01'`);
+  }
+  if (!hasColumn(db, 'minerals', 'standard_grade')) {
+    db.exec('ALTER TABLE minerals ADD COLUMN standard_grade INTEGER NOT NULL DEFAULT 1');
+  }
+  const movementsSql =
+    db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'stock_movements'`).get()?.sql || '';
+  if (!movementsSql.includes("'sample'")) {
+    // The source CHECK gains 'sample' (sample pulls deduct stock without
+    // counting as sales), so the table is rebuilt — SQLite cannot alter a
+    // CHECK in place. Mirrored for the live D1 in worker/patches/live.sql.
+    db.exec('PRAGMA foreign_keys = OFF');
+    db.exec(`
+      CREATE TABLE stock_movements_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        mineral_id INTEGER NOT NULL REFERENCES minerals(id),
+        warehouse_id INTEGER NOT NULL REFERENCES warehouses(id),
+        type TEXT NOT NULL CHECK (type IN ('in','out','adjust')),
+        quantity REAL NOT NULL,
+        date TEXT NOT NULL,
+        source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual','production','order','transfer','sample')),
+        reference TEXT,
+        transfer_group TEXT,
+        notes TEXT,
+        created_by INTEGER REFERENCES users(id),
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      INSERT INTO stock_movements_new (id, mineral_id, warehouse_id, type, quantity, date, source, reference, transfer_group, notes, created_by, created_at)
+        SELECT id, mineral_id, warehouse_id, type, quantity, date, source, reference, transfer_group, notes, created_by, created_at FROM stock_movements;
+      DROP TABLE stock_movements;
+      ALTER TABLE stock_movements_new RENAME TO stock_movements;
+      CREATE INDEX IF NOT EXISTS idx_movements_mw ON stock_movements(mineral_id, warehouse_id);
+      CREATE INDEX IF NOT EXISTS idx_movements_date ON stock_movements(date);
+    `);
+    db.exec('PRAGMA foreign_keys = ON');
   }
 }
 
