@@ -324,6 +324,71 @@ test('overdue flags: a stalled request shows up in the overdue filter', async ()
   assert.match(found.overdueReason, /awaiting approval/);
 });
 
+test('documents API: types, caps, and the COA ship gate end to end', async () => {
+  const andrew = await login('andrew');
+  const shane = await login('shane');
+  const admin = await login('admin');
+  const plant = warehouseByName('Stockton Plant Warehouse');
+  const pdf = { filename: 'doc.pdf', mime: 'application/pdf', data_base64: Buffer.from('%PDF-1.4 tiny').toString('base64') };
+
+  const sample = (await andrew('POST', '/samples', newSampleBody())).data; // auto-approved
+
+  const spec = await andrew('POST', `/samples/${sample.id}/documents`, { doc_type: 'spec_sheet', ...pdf });
+  assert.equal(spec.status, 201);
+  assert.equal(spec.data.doc_type, 'spec_sheet');
+
+  const badType = await andrew('POST', `/samples/${sample.id}/documents`, { doc_type: 'contract', ...pdf });
+  assert.equal(badType.status, 400);
+  const badMime = await andrew('POST', `/samples/${sample.id}/documents`, { ...pdf, doc_type: 'coa', mime: 'application/zip' });
+  assert.equal(badMime.status, 400);
+  const empty = await andrew('POST', `/samples/${sample.id}/documents`, { doc_type: 'coa', filename: 'x.pdf', mime: 'application/pdf', data_base64: '' });
+  assert.equal(empty.status, 400);
+  const oversize = await andrew('POST', `/samples/${sample.id}/documents`, {
+    doc_type: 'coa', filename: 'big.pdf', mime: 'application/pdf',
+    data_base64: Buffer.alloc(850001).toString('base64'),
+  });
+  assert.equal(oversize.status, 400);
+  assert.match(oversize.data.error, /too large/);
+
+  await shane('POST', `/samples/${sample.id}/pull`, { warehouse_id: plant.id, lot_no: 'LOT-DOC' });
+  const noCoa = await shane('POST', `/samples/${sample.id}/ship`, { tracking_number: 'TRK-DOC' });
+  assert.equal(noCoa.status, 409, 'spec sheet alone does not satisfy the COA gate');
+
+  const coa = await shane('POST', `/samples/${sample.id}/documents`, { doc_type: 'coa', ...pdf, filename: 'COA-LOT-DOC.pdf' });
+  assert.equal(coa.status, 201);
+  const shipped = await shane('POST', `/samples/${sample.id}/ship`, { tracking_number: 'TRK-DOC' });
+  assert.equal(shipped.status, 200, 'the uploaded COA unlocks shipping');
+
+  const notAdmin = await shane('DELETE', `/samples/${sample.id}/documents/${coa.data.id}`);
+  assert.equal(notAdmin.status, 403);
+  const lockedNow = await admin('DELETE', `/samples/${sample.id}/documents/${coa.data.id}`);
+  assert.equal(lockedNow.status, 409, 'shipped samples keep their documents');
+
+  const download = await fetch(`${base}/api/samples/${sample.id}/documents/${coa.data.id}`);
+  assert.equal(download.status, 401, 'documents are behind auth');
+
+  const second = (await andrew('POST', '/samples', newSampleBody())).data;
+  const doc2 = await andrew('POST', `/samples/${second.id}/documents`, { doc_type: 'sds', ...pdf });
+  const removed = await admin('DELETE', `/samples/${second.id}/documents/${doc2.data.id}`);
+  assert.equal(removed.status, 200, 'admins can remove a wrong upload before shipping');
+
+  for (let i = 0; i < 9; i++) {
+    const r = await andrew('POST', `/samples/${second.id}/documents`, { doc_type: 'other', ...pdf, filename: `f${i}.pdf` });
+    assert.equal(r.status, 201);
+  }
+  const overCap = await andrew('POST', `/samples/${second.id}/documents`, { doc_type: 'other', ...pdf, filename: 'f10.pdf' });
+  assert.equal(overCap.status, 201, '10th document still fits');
+  const rejectedCap = await andrew('POST', `/samples/${second.id}/documents`, { doc_type: 'other', ...pdf, filename: 'f11.pdf' });
+  assert.equal(rejectedCap.status, 400);
+  assert.match(rejectedCap.data.error, /No more than 10/);
+
+  const nick = await login('nick');
+  const toReject = (await andrew('POST', '/samples', newSampleBody({ quantity_lb: 700 }))).data;
+  await nick('POST', `/samples/${toReject.id}/reject`, { reason: 'Not this month' });
+  const onRejected = await andrew('POST', `/samples/${toReject.id}/documents`, { doc_type: 'coa', ...pdf });
+  assert.equal(onRejected.status, 409, 'no documents on a rejected sample');
+});
+
 test('deleting: admin-only, and never after stock moved', async () => {
   const andrew = await login('andrew');
   const shane = await login('shane');

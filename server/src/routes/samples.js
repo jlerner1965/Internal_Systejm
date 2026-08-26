@@ -110,6 +110,59 @@ router.get('/:id/documents/:docId', (req, res) => {
   res.send(Buffer.from(row.data));
 });
 
+// Documents on a sample (COA, spec sheet, SDS) follow the attachments
+// pattern: small blobs in the database, base64 over JSON, photos downscaled
+// client-side. The COA is what the ship gate checks; once the sample has
+// shipped, its documents are part of the record and cannot be removed.
+const DOC_TYPES = ['coa', 'spec_sheet', 'sds', 'other'];
+const DOC_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+const DOC_MAX_BYTES = 850000;
+const DOC_MAX_PER_SAMPLE = 10;
+
+const cleanName = (name) =>
+  String(name || 'document').split(/[\\/]/).pop().slice(0, 120) || 'document';
+
+router.post('/:id/documents', (req, res) => {
+  const id = Number(req.params.id);
+  const sample = get('SELECT * FROM samples WHERE id = ?', id);
+  if (!sample) return res.status(404).json({ error: 'Sample not found' });
+  if (['rejected', 'closed'].includes(sample.status)) {
+    return res.status(409).json({ error: `Documents cannot be added to a ${sample.status} sample` });
+  }
+  const b = req.body || {};
+  if (!DOC_TYPES.includes(b.doc_type)) return bad(res, 'Document type must be coa, spec_sheet, sds or other');
+  if (!DOC_MIMES.includes(b.mime)) return bad(res, 'Only photos (JPEG/PNG/WebP) and PDFs can be attached');
+  const bytes = Buffer.from(String(b.data_base64 || ''), 'base64');
+  if (bytes.length < 1) return bad(res, 'The file is empty');
+  if (bytes.length > DOC_MAX_BYTES) {
+    return bad(res, `File is too large (${Math.round(bytes.length / 1024)} KB — the limit is ${Math.round(DOC_MAX_BYTES / 1024)} KB). Photos are compressed automatically; for a large PDF, photograph the pages instead.`);
+  }
+  const count = get('SELECT COUNT(*) AS c FROM sample_documents WHERE sample_id = ?', id).c;
+  if (count >= DOC_MAX_PER_SAMPLE) return bad(res, `No more than ${DOC_MAX_PER_SAMPLE} documents per sample`);
+  const r = run(
+    'INSERT INTO sample_documents (sample_id, doc_type, filename, mime, size, data, uploaded_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    id, b.doc_type, cleanName(b.filename), b.mime, bytes.length, bytes, req.user.id
+  );
+  const created = get(
+    `SELECT d.id, d.doc_type, d.filename, d.mime, d.size, d.created_at, u.full_name AS uploaded_by_name
+     FROM sample_documents d JOIN users u ON u.id = d.uploaded_by WHERE d.id = ?`,
+    Number(r.lastInsertRowid)
+  );
+  res.status(201).json(created);
+});
+
+router.delete('/:id/documents/:docId', requireRole('admin'), (req, res) => {
+  const id = Number(req.params.id);
+  const doc = get('SELECT * FROM sample_documents WHERE id = ? AND sample_id = ?', Number(req.params.docId), id);
+  if (!doc) return res.status(404).json({ error: 'Document not found' });
+  const sample = get('SELECT status FROM samples WHERE id = ?', id);
+  if (['shipped', 'closed'].includes(sample.status)) {
+    return res.status(409).json({ error: 'Documents on a shipped sample are part of the record and cannot be removed' });
+  }
+  run('DELETE FROM sample_documents WHERE id = ?', doc.id);
+  res.json({ ok: true });
+});
+
 function siteCodeOrDefault(res, raw) {
   const code = isStr(raw) ? raw.trim() : 'CA-STK-01';
   if (!get('SELECT id FROM mine_sites WHERE code = ?', code)) {

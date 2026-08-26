@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, StatusBadge, Badge, EmptyState, num } from '../components/ui.jsx';
+import { prepareFile, toBase64 } from '../components/Attachments.jsx';
 import { fmtMoney, fmtDate, todayISO } from '../format.js';
 
 // Samples program: request → approve → pull → ship → follow up → close.
@@ -175,9 +176,45 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
   const [error, setError] = useState(null);
   const [pane, setPane] = useState(null); // 'reject' | 'pull' | 'ship' | 'close' | 'followup'
   const [form, setForm] = useState({});
+  const [docType, setDocType] = useState('coa');
+  const [uploading, setUploading] = useState(false);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
   if (!sample) return null;
+
+  const uploadDocs = async (e) => {
+    const picked = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!picked.length) return;
+    setError(null);
+    setUploading(true);
+    for (const file of picked) {
+      try {
+        const prepared = await prepareFile(file);
+        await api(`/samples/${sample.id}/documents`, {
+          method: 'POST',
+          body: { doc_type: docType, filename: prepared.filename, mime: prepared.mime, data_base64: await toBase64(prepared.blob) },
+        });
+      } catch (err) {
+        setError(err.message);
+        break;
+      }
+    }
+    setUploading(false);
+    reload();
+    onChanged();
+  };
+
+  const removeDoc = async (docId) => {
+    setError(null);
+    try {
+      await api(`/samples/${sample.id}/documents/${docId}`, { method: 'DELETE' });
+      reload();
+      onChanged();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
 
   const act = async (path, body, closePane = true) => {
     setError(null);
@@ -275,7 +312,12 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
                 <div className="t"><a href={`/api/samples/${sample.id}/documents/${d.id}`} target="_blank" rel="noreferrer">{d.filename}</a></div>
                 <div className="s">{Math.max(1, Math.round(d.size / 1024))} KB · {d.uploaded_by_name}</div>
               </div>
-              <Badge kind={d.doc_type === 'coa' ? 'ok' : 'muted'}>{DOC_LABELS[d.doc_type] || d.doc_type}</Badge>
+              <span>
+                <Badge kind={d.doc_type === 'coa' ? 'ok' : 'muted'}>{DOC_LABELS[d.doc_type] || d.doc_type}</Badge>{' '}
+                {can('admin') && !['shipped', 'closed'].includes(sample.status) && (
+                  <button className="icon-btn" title="Remove document" onClick={() => removeDoc(d.id)}>✕</button>
+                )}
+              </span>
             </li>
           ))}
         </ul>
@@ -285,6 +327,18 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
             No documents yet. A COA must be attached before this sample can ship.
           </div>
         )
+      )}
+      {['approved', 'pulled', 'shipped'].includes(sample.status) && (
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12 }}>
+          <SelectInput value={docType} onChange={setDocType} style={{ width: 'auto' }}
+            options={Object.entries(DOC_LABELS).map(([value, label]) => ({ value, label }))} />
+          <label className="btn small" style={{ cursor: 'pointer' }}>
+            {uploading ? 'Uploading…' : '+ Attach photo / PDF'}
+            <input type="file" multiple accept="image/*,application/pdf" style={{ display: 'none' }}
+              onChange={uploadDocs} disabled={uploading} />
+          </label>
+          {sample.status === 'pulled' && !hasCoa && <span className="dim" style={{ fontSize: 12 }}>the COA unlocks shipping</span>}
+        </div>
       )}
 
       {isManager && sample.status === 'approved' && pane !== 'pull' && (

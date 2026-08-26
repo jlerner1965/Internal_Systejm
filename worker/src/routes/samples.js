@@ -116,6 +116,72 @@ router.get('/:id/documents/:docId', async (c) => {
   });
 });
 
+// Documents on a sample (COA, spec sheet, SDS) follow the attachments
+// pattern: small blobs in the same D1 database, base64 over JSON, photos
+// downscaled client-side. The COA is what the ship gate checks; once the
+// sample has shipped, its documents are part of the record and cannot be
+// removed.
+const DOC_TYPES = ['coa', 'spec_sheet', 'sds', 'other'];
+const DOC_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+const DOC_MAX_BYTES = 850_000;
+const DOC_MAX_PER_SAMPLE = 10;
+
+const cleanName = (name) =>
+  String(name || 'document').split(/[\\/]/).pop().slice(0, 120) || 'document';
+
+function decodeBase64(b64) {
+  let bin;
+  try {
+    bin = atob(String(b64));
+  } catch {
+    throw badReq('File data is not valid base64');
+  }
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+router.post('/:id/documents', async (c) => {
+  const id = Number(c.req.param('id'));
+  const sample = await get('SELECT * FROM samples WHERE id = ?', id);
+  if (!sample) return c.json({ error: 'Sample not found' }, 404);
+  if (['rejected', 'closed'].includes(sample.status)) {
+    return c.json({ error: `Documents cannot be added to a ${sample.status} sample` }, 409);
+  }
+  const b = await readBody(c);
+  if (!DOC_TYPES.includes(b.doc_type)) throw badReq('Document type must be coa, spec_sheet, sds or other');
+  if (!DOC_MIMES.includes(b.mime)) throw badReq('Only photos (JPEG/PNG/WebP) and PDFs can be attached');
+  const bytes = decodeBase64(b.data_base64);
+  if (bytes.length < 1) throw badReq('The file is empty');
+  if (bytes.length > DOC_MAX_BYTES) {
+    throw badReq(`File is too large (${Math.round(bytes.length / 1024)} KB — the limit is ${Math.round(DOC_MAX_BYTES / 1024)} KB). Photos are compressed automatically; for a large PDF, photograph the pages instead.`);
+  }
+  const count = (await get('SELECT COUNT(*) AS c FROM sample_documents WHERE sample_id = ?', id)).c;
+  if (count >= DOC_MAX_PER_SAMPLE) throw badReq(`No more than ${DOC_MAX_PER_SAMPLE} documents per sample`);
+  const r = await run(
+    'INSERT INTO sample_documents (sample_id, doc_type, filename, mime, size, data, uploaded_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    id, b.doc_type, cleanName(b.filename), b.mime, bytes.length, bytes, c.get('user').id
+  );
+  const created = await get(
+    `SELECT d.id, d.doc_type, d.filename, d.mime, d.size, d.created_at, u.full_name AS uploaded_by_name
+     FROM sample_documents d JOIN users u ON u.id = d.uploaded_by WHERE d.id = ?`,
+    Number(r.lastInsertRowid)
+  );
+  return c.json(created, 201);
+});
+
+router.delete('/:id/documents/:docId', requireRole('admin'), async (c) => {
+  const id = Number(c.req.param('id'));
+  const doc = await get('SELECT * FROM sample_documents WHERE id = ? AND sample_id = ?', Number(c.req.param('docId')), id);
+  if (!doc) return c.json({ error: 'Document not found' }, 404);
+  const sample = await get('SELECT status FROM samples WHERE id = ?', id);
+  if (['shipped', 'closed'].includes(sample.status)) {
+    return c.json({ error: 'Documents on a shipped sample are part of the record and cannot be removed' }, 409);
+  }
+  await run('DELETE FROM sample_documents WHERE id = ?', doc.id);
+  return c.json({ ok: true });
+});
+
 async function requireSiteCode(raw) {
   const code = isStr(raw) ? raw.trim() : 'CA-STK-01';
   if (!(await get('SELECT id FROM mine_sites WHERE code = ?', code))) {
