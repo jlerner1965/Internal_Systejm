@@ -788,3 +788,215 @@ export async function bootstrapSite({ name, code, location, manager_name, notes 
   ]);
   return Number(r.lastInsertRowid);
 }
+
+// ---- samples program --------------------------------------------------------
+// Async port of the samples rules in server/src/services.js — same rules,
+// same messages. Reads and validation run first; the writes that must land
+// together (movement + status on a pull, log + reminder on a follow-up) go
+// through one atomic batch().
+
+export const SAMPLE_STATUSES = ['requested', 'approved', 'rejected', 'pulled', 'shipped', 'closed'];
+export const SAMPLE_OUTCOMES = ['converted', 'declined', 'no_response'];
+export const SAMPLE_FOLLOWUP_METHODS = ['call', 'email', 'visit', 'other'];
+export const SAMPLE_AUTO_APPROVE_MAX_LB = 50;
+export const SAMPLE_FOLLOWUP_DAYS = 7;
+export const SAMPLE_OVERDUE_RULES = { approvalHours: 48, pullDays: 5, shipDays: 2, outcomeDays: 30 };
+
+const LB_PER_TONNE = 2204.62;
+
+const isNonEmpty = (v) => typeof v === 'string' && v.trim() !== '';
+
+// Movements are denominated in the product's unit: tonnes for bulk products,
+// bags for the 50 lb bag SKU (1 bag = 50 lb).
+export function sampleDeduction(mineral, quantityLb) {
+  const qty = mineral.unit === 'bag' ? quantityLb / 50 : quantityLb / LB_PER_TONNE;
+  return Math.max(Math.round(qty * 10000) / 10000, 0.0001);
+}
+
+// SMP-<site_code>-<sequence>, one sequence per site: SMP-CA-STK-01-0001, …
+export async function nextSampleNumber(siteCode) {
+  const prefix = `SMP-${siteCode}`;
+  const row = await get(
+    `SELECT MAX(CAST(substr(sample_no, -4) AS INTEGER)) AS maxSeq FROM samples WHERE sample_no LIKE ?`,
+    `${prefix}-%`
+  );
+  return `${prefix}-${String((row?.maxSeq || 0) + 1).padStart(4, '0')}`;
+}
+
+export function sampleFlags(sample, nowMs = Date.now()) {
+  const daysSince = (iso) => {
+    const t = Date.parse(String(iso).slice(0, 10) + 'T00:00:00Z');
+    return Number.isFinite(t) ? (nowMs - t) / 86400000 : 0;
+  };
+  let overdueReason = null;
+  if (sample.status === 'requested') {
+    const t = Date.parse(String(sample.created_at).replace(' ', 'T') + 'Z');
+    const hours = Number.isFinite(t) ? (nowMs - t) / 3600000 : 0;
+    if (hours >= SAMPLE_OVERDUE_RULES.approvalHours) {
+      overdueReason = `awaiting approval over ${SAMPLE_OVERDUE_RULES.approvalHours} h`;
+    }
+  } else if (sample.status === 'approved' && daysSince(sample.approved_at || sample.created_at) > SAMPLE_OVERDUE_RULES.pullDays) {
+    overdueReason = `approved over ${SAMPLE_OVERDUE_RULES.pullDays} days, not pulled`;
+  } else if (sample.status === 'pulled' && daysSince(sample.pulled_at) > SAMPLE_OVERDUE_RULES.shipDays) {
+    overdueReason = `pulled over ${SAMPLE_OVERDUE_RULES.shipDays} days, not shipped`;
+  } else if (sample.status === 'shipped' && sample.next_followup_at && daysSince(sample.next_followup_at) > 0) {
+    overdueReason = 'follow-up past due';
+  }
+  const stale = sample.status === 'shipped' && daysSince(sample.shipped_at) > SAMPLE_OVERDUE_RULES.outcomeDays;
+  return { overdue: !!overdueReason, overdueReason, stale };
+}
+
+export async function createSample(s, userId) {
+  // s: { customer_id? or new_account?, contact_id?, new_contact?, mineral_id,
+  //      quantity_lb, purpose, site_code, notes? } — the route validates the
+  //      referenced rows. D1 has no transactions, so a failed sample insert
+  //      compensates by removing the account/contact it just created.
+  let customerId = s.customer_id;
+  let createdCustomer = null;
+  let createdContact = null;
+  try {
+    if (!customerId && s.new_account) {
+      const a = s.new_account;
+      const r = await run(
+        'INSERT INTO customers (name, contact_name, email, phone, country, notes) VALUES (?, ?, ?, ?, ?, ?)',
+        a.name, N(a.contact_name), N(a.email), N(a.phone), N(a.country), N(a.notes)
+      );
+      customerId = createdCustomer = Number(r.lastInsertRowid);
+    }
+    let contactId = s.contact_id || null;
+    if (!contactId && s.new_contact) {
+      const p = s.new_contact;
+      const r = await run(
+        'INSERT INTO contacts (customer_id, name, title, email, phone) VALUES (?, ?, ?, ?, ?)',
+        customerId, p.name, N(p.title), N(p.email), N(p.phone)
+      );
+      contactId = createdContact = Number(r.lastInsertRowid);
+    }
+    const mineral = await get('SELECT * FROM minerals WHERE id = ?', s.mineral_id);
+    const autoApproved = mineral.standard_grade === 1 && s.quantity_lb <= SAMPLE_AUTO_APPROVE_MAX_LB;
+    return await withDocNumberRetry(async () => {
+      const number = await nextSampleNumber(s.site_code);
+      const r = await run(
+        `INSERT INTO samples (sample_no, customer_id, contact_id, mineral_id, site_code, quantity_lb, purpose, status, auto_approved, approved_at, notes, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        number, customerId, contactId, s.mineral_id, s.site_code, s.quantity_lb, N(s.purpose),
+        autoApproved ? 'approved' : 'requested', autoApproved ? 1 : 0,
+        autoApproved ? new Date().toISOString().slice(0, 10) : null,
+        N(s.notes), userId
+      );
+      return Number(r.lastInsertRowid);
+    });
+  } catch (err) {
+    if (createdContact) await run('DELETE FROM contacts WHERE id = ?', createdContact); // compensate
+    if (createdCustomer) await run('DELETE FROM customers WHERE id = ?', createdCustomer);
+    throw err;
+  }
+}
+
+export async function decideSample(id, approver, decision, reason) {
+  const sample = await get('SELECT * FROM samples WHERE id = ?', id);
+  if (!sample) throw new ApiError(404, 'Sample not found');
+  if (sample.status !== 'requested') throw new ApiError(409, `Sample is already ${sample.status}`);
+  if (sample.created_by === approver.id) {
+    throw new ApiError(409, 'You cannot decide your own sample request');
+  }
+  if (decision === 'rejected') {
+    if (!isNonEmpty(reason)) {
+      throw new ApiError(400, 'A brief explanation is required when rejecting — it is returned to the requester');
+    }
+    await run(
+      `UPDATE samples SET status = 'rejected', approved_by = ?, rejection_reason = ? WHERE id = ?`,
+      approver.id, String(reason).trim(), id
+    );
+  } else {
+    await run(
+      `UPDATE samples SET status = 'approved', approved_by = ?, approved_at = date('now') WHERE id = ?`,
+      approver.id, id
+    );
+  }
+}
+
+export async function pullSample(id, { warehouse_id, lot_no, date }, userId) {
+  const sample = await get('SELECT * FROM samples WHERE id = ?', id);
+  if (!sample) throw new ApiError(404, 'Sample not found');
+  if (sample.status !== 'approved') {
+    throw new ApiError(409, `Only approved samples can be pulled (this one is ${sample.status})`);
+  }
+  if (!isNonEmpty(lot_no)) {
+    throw new ApiError(400, 'A lot number is required when pulling a sample — it goes on the COA');
+  }
+  const mineral = await get('SELECT * FROM minerals WHERE id = ?', sample.mineral_id);
+  const qty = sampleDeduction(mineral, sample.quantity_lb);
+  await assertAvailable(sample.mineral_id, warehouse_id, qty);
+  await batch([
+    movementInsert({
+      mineral_id: sample.mineral_id, warehouse_id, type: 'out', quantity: qty, date,
+      source: 'sample', reference: sample.sample_no,
+      notes: `Lot ${String(lot_no).trim()} — ${sample.quantity_lb} lb sample`,
+    }, userId),
+    {
+      sql: `UPDATE samples SET status = 'pulled', warehouse_id = ?, lot_no = ?, unit_value = ?, pulled_by = ?, pulled_at = ? WHERE id = ?`,
+      params: [warehouse_id, String(lot_no).trim(), mineral.price_per_unit, userId, date, id],
+    },
+  ]);
+}
+
+export async function shipSample(id, { carrier, tracking_number, date }, userId) {
+  const sample = await get('SELECT * FROM samples WHERE id = ?', id);
+  if (!sample) throw new ApiError(404, 'Sample not found');
+  if (sample.status !== 'pulled') {
+    throw new ApiError(409, `Only pulled samples can be shipped (this one is ${sample.status})`);
+  }
+  if (!isNonEmpty(tracking_number)) {
+    throw new ApiError(400, 'A tracking number is required to mark a sample shipped');
+  }
+  if (!(await get(`SELECT id FROM sample_documents WHERE sample_id = ? AND doc_type = 'coa'`, id))) {
+    throw new ApiError(409, 'A COA must be attached before the sample ships — upload it on the Lot & COA panel');
+  }
+  await run(
+    `UPDATE samples SET status = 'shipped', carrier = ?, tracking_number = ?, shipped_by = ?, shipped_at = ?, next_followup_at = date(?, ?) WHERE id = ?`,
+    N(carrier), String(tracking_number).trim(), userId, date, date, `+${SAMPLE_FOLLOWUP_DAYS} day`, id
+  );
+}
+
+export async function closeSample(id, { outcome, outcome_notes, order_id, date }, userId) {
+  const sample = await get('SELECT * FROM samples WHERE id = ?', id);
+  if (!sample) throw new ApiError(404, 'Sample not found');
+  if (!['approved', 'pulled', 'shipped'].includes(sample.status)) {
+    throw new ApiError(409, `A ${sample.status} sample cannot be closed`);
+  }
+  if (!SAMPLE_OUTCOMES.includes(outcome)) {
+    throw new ApiError(400, `Closing a sample requires an outcome: ${SAMPLE_OUTCOMES.join(', ')}`);
+  }
+  if (order_id) {
+    const order = await get('SELECT * FROM orders WHERE id = ?', order_id);
+    if (!order) throw new ApiError(404, 'Linked order not found');
+    if (order.customer_id !== sample.customer_id) {
+      throw new ApiError(409, 'The linked order belongs to a different account');
+    }
+  }
+  await run(
+    `UPDATE samples SET status = 'closed', outcome = ?, outcome_notes = ?, order_id = ?, closed_by = ?, closed_at = ?, next_followup_at = NULL WHERE id = ?`,
+    outcome, N(outcome_notes), N(order_id), userId, date, id
+  );
+}
+
+export async function logSampleFollowup(sampleId, { date, method, summary, next_followup_at }, userId) {
+  const sample = await get('SELECT * FROM samples WHERE id = ?', sampleId);
+  if (!sample) throw new ApiError(404, 'Sample not found');
+  if (sample.status !== 'shipped') {
+    throw new ApiError(409, 'Follow-ups are logged once the sample has shipped');
+  }
+  if (!SAMPLE_FOLLOWUP_METHODS.includes(method)) {
+    throw new ApiError(400, `Method must be one of: ${SAMPLE_FOLLOWUP_METHODS.join(', ')}`);
+  }
+  // The sample's reminder moves to the logged next date — or clears when the
+  // rep decides no further follow-up is needed.
+  await batch([
+    {
+      sql: 'INSERT INTO sample_followups (sample_id, date, method, summary, next_followup_at, created_by) VALUES (?, ?, ?, ?, ?, ?)',
+      params: [sampleId, date, method, String(summary).trim(), N(next_followup_at), userId],
+    },
+    { sql: 'UPDATE samples SET next_followup_at = ? WHERE id = ?', params: [N(next_followup_at), sampleId] },
+  ]);
+}

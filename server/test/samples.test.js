@@ -1,0 +1,340 @@
+// Samples program — status rules, enforced server-side. Boots the real app
+// (schema + demo seed + routes + auth) against a scratch database and drives
+// it over HTTP, so role checks and validations are exercised end to end.
+//   npm test   (from server/)
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const os = require('node:os');
+const path = require('node:path');
+const fs = require('node:fs');
+
+const DB_PATH = path.join(os.tmpdir(), `aragocor-samples-test-${process.pid}.db`);
+for (const suffix of ['', '-wal', '-shm']) fs.rmSync(DB_PATH + suffix, { force: true });
+process.env.DB_PATH = DB_PATH;
+
+const { app } = require('../src/app');
+const { get, run } = require('../src/db');
+const svc = require('../src/services');
+
+let base;
+let server;
+
+test.before(async () => {
+  await new Promise((resolve) => {
+    server = app.listen(0, () => resolve());
+  });
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+
+test.after(() => {
+  server.close();
+  for (const suffix of ['', '-wal', '-shm']) fs.rmSync(DB_PATH + suffix, { force: true });
+});
+
+// ---- tiny HTTP client with a session cookie ---------------------------------
+async function login(username) {
+  const res = await fetch(`${base}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password: `${username}123` }),
+  });
+  assert.equal(res.status, 200, `login as ${username}`);
+  const cookie = String(res.headers.get('set-cookie')).split(';')[0];
+  return async (method, urlPath, body) => {
+    const r = await fetch(`${base}/api${urlPath}`, {
+      method,
+      headers: { Cookie: cookie, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const data = await r.json().catch(() => ({}));
+    return { status: r.status, data };
+  };
+}
+
+// Demo-seed lookups by stable business keys (never by raw ids).
+const mineralByCode = (code) => get('SELECT * FROM minerals WHERE code = ?', code);
+const warehouseByName = (name) => get('SELECT * FROM warehouses WHERE name = ?', name);
+const customerByName = (name) => get('SELECT * FROM customers WHERE name = ?', name);
+const stockOf = (mineralId, warehouseId) => svc.stockOf(mineralId, warehouseId);
+
+const attachCoa = (sampleId, uploadedBy = 1) =>
+  run(
+    `INSERT INTO sample_documents (sample_id, doc_type, filename, mime, size, data, uploaded_by)
+     VALUES (?, 'coa', 'coa.pdf', 'application/pdf', 3, X'000102', ?)`,
+    sampleId, uploadedBy
+  );
+
+const newSampleBody = (over = {}) => ({
+  customer_id: customerByName('GEO').id,
+  mineral_id: mineralByCode('ARG-B').id,
+  quantity_lb: 50,
+  purpose: 'Reef substrate evaluation',
+  ...over,
+});
+
+// ---- auto-approval ----------------------------------------------------------
+
+test('≤ 50 lb of a standard grade auto-approves; sample_no is SMP-<site>-<seq>', async () => {
+  const andrew = await login('andrew');
+  const r1 = await andrew('POST', '/samples', newSampleBody());
+  assert.equal(r1.status, 201);
+  assert.equal(r1.data.status, 'approved');
+  assert.equal(r1.data.auto_approved, 1);
+  assert.equal(r1.data.approved_by, null);
+  assert.ok(r1.data.approved_at, 'auto-approval stamps approved_at');
+  assert.equal(r1.data.sample_no, 'SMP-CA-STK-01-0001');
+  const r2 = await andrew('POST', '/samples', newSampleBody());
+  assert.equal(r2.data.sample_no, 'SMP-CA-STK-01-0002', 'per-site sequence increments');
+});
+
+test('over 50 lb needs an approver: staff blocked, manager approves', async () => {
+  const andrew = await login('andrew');
+  const nick = await login('nick');
+  const created = await andrew('POST', '/samples', newSampleBody({ quantity_lb: 51 }));
+  assert.equal(created.data.status, 'requested');
+  assert.equal(created.data.auto_approved, 0);
+  const denied = await andrew('POST', `/samples/${created.data.id}/approve`, {});
+  assert.equal(denied.status, 403, 'staff cannot approve');
+  const approved = await nick('POST', `/samples/${created.data.id}/approve`, {});
+  assert.equal(approved.status, 200);
+  assert.equal(approved.data.status, 'approved');
+  assert.equal(approved.data.approved_by_name, 'Nick (Finance)');
+});
+
+test('a specialty (non-standard) grade never auto-approves, even at 5 lb', async () => {
+  run(`UPDATE minerals SET standard_grade = 0 WHERE code = 'ARG-F'`);
+  const andrew = await login('andrew');
+  const r = await andrew('POST', '/samples', newSampleBody({ mineral_id: mineralByCode('ARG-F').id, quantity_lb: 5 }));
+  assert.equal(r.data.status, 'requested');
+});
+
+test('no deciding your own request', async () => {
+  const nick = await login('nick');
+  const shane = await login('shane');
+  const created = await nick('POST', '/samples', newSampleBody({ quantity_lb: 200 }));
+  assert.equal(created.data.status, 'requested');
+  const self = await nick('POST', `/samples/${created.data.id}/approve`, {});
+  assert.equal(self.status, 409);
+  assert.match(self.data.error, /your own sample request/);
+  const other = await shane('POST', `/samples/${created.data.id}/approve`, {});
+  assert.equal(other.status, 200);
+});
+
+test('rejecting requires a reason and is terminal', async () => {
+  const andrew = await login('andrew');
+  const nick = await login('nick');
+  const created = await andrew('POST', '/samples', newSampleBody({ quantity_lb: 300 }));
+  const noReason = await nick('POST', `/samples/${created.data.id}/reject`, {});
+  assert.equal(noReason.status, 400);
+  assert.match(noReason.data.error, /explanation is required/);
+  const rejected = await nick('POST', `/samples/${created.data.id}/reject`, { reason: 'No stock to spare this month' });
+  assert.equal(rejected.status, 200);
+  assert.equal(rejected.data.status, 'rejected');
+  assert.equal(rejected.data.rejection_reason, 'No stock to spare this month');
+  const again = await nick('POST', `/samples/${created.data.id}/approve`, {});
+  assert.equal(again.status, 409, 'a decided sample cannot be re-decided');
+});
+
+// ---- pull -------------------------------------------------------------------
+
+test('pull: manager-only, approved-only, lot required, stock-checked, tagged as sample', async () => {
+  const andrew = await login('andrew');
+  const shane = await login('shane');
+  const bulk = mineralByCode('ARG-B');
+  const plant = warehouseByName('Stockton Plant Warehouse');
+  const pad = warehouseByName('Port of Stockton — Pad');
+
+  const requested = await andrew('POST', '/samples', newSampleBody({ quantity_lb: 500 }));
+  const early = await shane('POST', `/samples/${requested.data.id}/pull`, { warehouse_id: plant.id, lot_no: 'LOT-1' });
+  assert.equal(early.status, 409, 'cannot pull before approval');
+
+  const sample = (await andrew('POST', '/samples', newSampleBody())).data; // auto-approved
+  const staffPull = await andrew('POST', `/samples/${sample.id}/pull`, { warehouse_id: plant.id, lot_no: 'LOT-1' });
+  assert.equal(staffPull.status, 403, 'staff cannot pull');
+
+  const noLot = await shane('POST', `/samples/${sample.id}/pull`, { warehouse_id: plant.id });
+  assert.equal(noLot.status, 400);
+  assert.match(noLot.data.error, /lot number/i);
+
+  const noStock = await shane('POST', `/samples/${sample.id}/pull`, { warehouse_id: pad.id, lot_no: 'LOT-1' });
+  assert.equal(noStock.status, 409, 'no bulk product on the pad');
+  assert.match(noStock.data.error, /Insufficient stock/);
+
+  const before = stockOf(bulk.id, plant.id);
+  const pulled = await shane('POST', `/samples/${sample.id}/pull`, { warehouse_id: plant.id, lot_no: 'LOT-2026-081', date: '2026-08-20' });
+  assert.equal(pulled.status, 200);
+  assert.equal(pulled.data.status, 'pulled');
+  assert.equal(pulled.data.lot_no, 'LOT-2026-081');
+  assert.equal(pulled.data.unit_value, bulk.price_per_unit, 'value snapshot taken at pull');
+  const after = stockOf(bulk.id, plant.id);
+  assert.equal(Math.round((before - after) * 10000) / 10000, 0.0227, '50 lb ≈ 0.0227 t deducted');
+  const movement = get(`SELECT * FROM stock_movements WHERE source = 'sample' AND reference = ?`, sample.sample_no);
+  assert.ok(movement, 'movement tagged source=sample, referenced by sample number');
+  assert.equal(movement.type, 'out');
+  assert.match(movement.notes, /LOT-2026-081/);
+});
+
+// ---- ship -------------------------------------------------------------------
+
+test('ship: pulled-only, requires COA document and tracking number, schedules follow-up +7 days', async () => {
+  const andrew = await login('andrew');
+  const shane = await login('shane');
+  const plant = warehouseByName('Stockton Plant Warehouse');
+
+  const sample = (await andrew('POST', '/samples', newSampleBody())).data;
+  const beforePull = await shane('POST', `/samples/${sample.id}/ship`, { tracking_number: '1Z999' });
+  assert.equal(beforePull.status, 409, 'cannot ship before pulling');
+
+  await shane('POST', `/samples/${sample.id}/pull`, { warehouse_id: plant.id, lot_no: 'LOT-3' });
+  const noTracking = await shane('POST', `/samples/${sample.id}/ship`, {});
+  assert.equal(noTracking.status, 400);
+  assert.match(noTracking.data.error, /tracking number/i);
+
+  const noCoa = await shane('POST', `/samples/${sample.id}/ship`, { tracking_number: '1Z999AA10123456784' });
+  assert.equal(noCoa.status, 409);
+  assert.match(noCoa.data.error, /COA/);
+
+  attachCoa(sample.id);
+  const shipped = await shane('POST', `/samples/${sample.id}/ship`, {
+    carrier: 'UPS Ground', tracking_number: '1Z999AA10123456784', date: '2026-08-21',
+  });
+  assert.equal(shipped.status, 200);
+  assert.equal(shipped.data.status, 'shipped');
+  assert.equal(shipped.data.shipped_at, '2026-08-21');
+  assert.equal(shipped.data.next_followup_at, '2026-08-28', 'first follow-up lands shipped_at + 7 days');
+  assert.equal(shipped.data.tracking_number, '1Z999AA10123456784');
+});
+
+// ---- follow-ups -------------------------------------------------------------
+
+test('follow-ups log on shipped samples and move the reminder date', async () => {
+  const andrew = await login('andrew');
+  const shane = await login('shane');
+  const plant = warehouseByName('Stockton Plant Warehouse');
+
+  const sample = (await andrew('POST', '/samples', newSampleBody())).data;
+  const tooEarly = await andrew('POST', `/samples/${sample.id}/followups`, { summary: 'Called ahead' });
+  assert.equal(tooEarly.status, 409, 'no follow-ups before shipping');
+
+  await shane('POST', `/samples/${sample.id}/pull`, { warehouse_id: plant.id, lot_no: 'LOT-4' });
+  attachCoa(sample.id);
+  await shane('POST', `/samples/${sample.id}/ship`, { tracking_number: 'TRK-1', date: '2026-08-10' });
+
+  const logged = await andrew('POST', `/samples/${sample.id}/followups`, {
+    date: '2026-08-18', method: 'email', summary: 'Sent lab contact the spec sheet', next_followup_at: '2026-08-25',
+  });
+  assert.equal(logged.status, 200);
+  assert.equal(logged.data.followups.length, 1);
+  assert.equal(logged.data.followups[0].method, 'email');
+  assert.equal(logged.data.next_followup_at, '2026-08-25', 'reminder moves to the logged next date');
+
+  const last = await andrew('POST', `/samples/${sample.id}/followups`, {
+    date: '2026-08-25', method: 'call', summary: 'They are running the trial now', next_followup_at: '',
+  });
+  assert.equal(last.data.next_followup_at, null, 'empty next date clears the reminder');
+});
+
+// ---- close ------------------------------------------------------------------
+
+test('closing requires an outcome; a linked order must belong to the account', async () => {
+  const andrew = await login('andrew');
+  const shane = await login('shane');
+  const plant = warehouseByName('Stockton Plant Warehouse');
+  const geo = customerByName('GEO');
+
+  const requested = await andrew('POST', '/samples', newSampleBody({ quantity_lb: 400 }));
+  const closeRequested = await andrew('POST', `/samples/${requested.data.id}/close`, { outcome: 'declined' });
+  assert.equal(closeRequested.status, 409, 'an undecided request is decided, not closed');
+
+  const sample = (await andrew('POST', '/samples', newSampleBody())).data;
+  await shane('POST', `/samples/${sample.id}/pull`, { warehouse_id: plant.id, lot_no: 'LOT-5' });
+  attachCoa(sample.id);
+  await shane('POST', `/samples/${sample.id}/ship`, { tracking_number: 'TRK-2' });
+
+  const noOutcome = await andrew('POST', `/samples/${sample.id}/close`, {});
+  assert.equal(noOutcome.status, 400);
+  assert.match(noOutcome.data.error, /outcome/);
+  const badOutcome = await andrew('POST', `/samples/${sample.id}/close`, { outcome: 'maybe' });
+  assert.equal(badOutcome.status, 400);
+
+  const foreignOrder = get(
+    'SELECT o.id FROM orders o WHERE o.customer_id != ? LIMIT 1', geo.id
+  );
+  const wrongOrder = await andrew('POST', `/samples/${sample.id}/close`, { outcome: 'converted', order_id: foreignOrder.id });
+  assert.equal(wrongOrder.status, 409);
+  assert.match(wrongOrder.data.error, /different account/);
+
+  const geoOrder = get('SELECT id, order_number FROM orders WHERE customer_id = ? LIMIT 1', geo.id);
+  const closed = await andrew('POST', `/samples/${sample.id}/close`, {
+    outcome: 'converted', order_id: geoOrder.id, outcome_notes: 'Standing monthly add-on', date: '2026-08-24',
+  });
+  assert.equal(closed.status, 200);
+  assert.equal(closed.data.status, 'closed');
+  assert.equal(closed.data.outcome, 'converted');
+  assert.equal(closed.data.order_number, geoOrder.order_number);
+  assert.equal(closed.data.next_followup_at, null, 'closing clears the reminder');
+
+  const reclose = await andrew('POST', `/samples/${sample.id}/close`, { outcome: 'declined' });
+  assert.equal(reclose.status, 409, 'closed is terminal');
+});
+
+// ---- rejection reason / inline account / misc -------------------------------
+
+test('inline account creation makes the customer and contact with the sample', async () => {
+  const andrew = await login('andrew');
+  const created = await andrew('POST', '/samples', newSampleBody({
+    customer_id: undefined,
+    new_account: { name: 'Sierra Glassworks', email: 'lab@sierraglass.example', country: 'USA — NV' },
+    new_contact: { name: 'Imani Cole', title: 'Materials Lab Lead' },
+    purpose: 'Glass-grade evaluation',
+  }));
+  assert.equal(created.status, 201);
+  assert.equal(created.data.customer_name, 'Sierra Glassworks');
+  assert.equal(created.data.contact_name, 'Imani Cole');
+  const account = customerByName('Sierra Glassworks');
+  assert.ok(account, 'customer row created');
+  assert.ok(get('SELECT id FROM contacts WHERE customer_id = ? AND name = ?', account.id, 'Imani Cole'));
+
+  const dupe = await andrew('POST', '/samples', newSampleBody({
+    customer_id: undefined, new_account: { name: 'Sierra Glassworks' },
+  }));
+  assert.equal(dupe.status, 409);
+  assert.match(dupe.data.error, /already exists/);
+});
+
+test('unit conversion: tonnes for bulk products, bags for the 50 lb SKU', () => {
+  assert.equal(svc.sampleDeduction({ unit: 't' }, 50), 0.0227);
+  assert.equal(svc.sampleDeduction({ unit: 't' }, 500), 0.2268);
+  assert.equal(svc.sampleDeduction({ unit: 'bag' }, 100), 2);
+  assert.equal(svc.sampleDeduction({ unit: 't' }, 0.1), 0.0001, 'never rounds to zero');
+});
+
+test('overdue flags: a stalled request shows up in the overdue filter', async () => {
+  const andrew = await login('andrew');
+  const created = await andrew('POST', '/samples', newSampleBody({ quantity_lb: 999, purpose: 'Stalled request' }));
+  run(`UPDATE samples SET created_at = datetime('now', '-3 day') WHERE id = ?`, created.data.id);
+  const overdue = await andrew('GET', '/samples?overdue=1');
+  const found = overdue.data.find((s) => s.id === created.data.id);
+  assert.ok(found, 'stalled request is flagged');
+  assert.match(found.overdueReason, /awaiting approval/);
+});
+
+test('deleting: admin-only, and never after stock moved', async () => {
+  const andrew = await login('andrew');
+  const shane = await login('shane');
+  const admin = await login('admin');
+  const plant = warehouseByName('Stockton Plant Warehouse');
+
+  const pulled = (await andrew('POST', '/samples', newSampleBody())).data;
+  await shane('POST', `/samples/${pulled.id}/pull`, { warehouse_id: plant.id, lot_no: 'LOT-6' });
+  const blocked = await admin('DELETE', `/samples/${pulled.id}`);
+  assert.equal(blocked.status, 409);
+  assert.match(blocked.data.error, /moved stock/);
+
+  const fresh = (await andrew('POST', '/samples', newSampleBody({ quantity_lb: 800 }))).data;
+  const notAdmin = await shane('DELETE', `/samples/${fresh.id}`);
+  assert.equal(notAdmin.status, 403);
+  const gone = await admin('DELETE', `/samples/${fresh.id}`);
+  assert.equal(gone.status, 200);
+  assert.equal(get('SELECT COUNT(*) AS c FROM samples WHERE id = ?', fresh.id).c, 0);
+});
