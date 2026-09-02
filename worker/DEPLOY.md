@@ -88,14 +88,23 @@ mechanism for this is `patches/live.sql`: fill it with the migration, run the
 and empty the file in a follow-up commit once applied (runs 9 and 14 set the
 pattern).
 
-**Pending: the documents module.** `patches/live.sql` currently holds the brand
-config seed and the document-number priming. The tables themselves — including
-`document_files`, the vault index — arrive with `schema.sql` in the same run, so
-**one** Deploy to Cloudflare with `seed: skip` completes the whole module. The
-action creates the R2 bucket itself before touching the schema, so step 0 needs
-no hand-running first; if the token lacks the R2 permission it stops there and
-says so, rather than deploying a Worker whose vault binding points at nothing.
-Empty `patches/live.sql` in a follow-up commit once applied.
+**The documents module is half-landed.** Run 26 (2026-09-02, `seed: skip`, from
+`main`) applied the schema and the data patch — the register tables,
+`document_files`, brand config version 1 and the document-number priming are all
+in the live database — but its **Worker deploy failed**: the R2 binding could not
+resolve, because R2 is not switched on for the account (`Please enable R2 through
+the Cloudflare Dashboard [code: 10042]`). That is an account setting, not a token
+scope: no API token can create a bucket until someone enables R2 at
+dash.cloudflare.com → R2 Object Storage (it asks for a payment method; the free
+tier — 10 GB, no egress charges — covers this usage comfortably).
+
+So the live Worker is still serving the pre-documents code against a database
+that already has the documents tables, which is harmless — the old code does not
+read them. **To finish: enable R2, then re-run Deploy to Cloudflare from `main`
+with `seed: skip`.** `patches/live.sql` is already empty and must stay that way;
+the patch it held has been applied and is idempotent besides. The vault step now
+stops the run on 10042 before the schema and patch steps touch D1, so a repeat of
+this failure costs nothing.
 
 Applied so far: run 9 (data patch), run 12 (go-live wipe + real seed),
 run 14 (April–July historical actuals), **run 19 (2026-08-25: the
@@ -108,6 +117,15 @@ this file's git history (commit a426898) and was validated end-to-end
 against a local replica of the live database (schema + go-live seed +
 run-14 actuals); the July 2026 reconciliation in
 `docs/JULY-2026-RECONCILIATION.md` was produced from that patched replica.
+
+**Run 26 (2026-09-02: the documents-module migration)** — brand config
+version 1 and the `doc_sequences` priming, 2 queries, 2 rows written, on
+top of the schema step's 33 tables; pre-patch state restorable ~30 days
+via D1 Time Travel at bookmark
+`00000031-0000000d-000050da-7c7b1cae1819d36659c13df8605b6e33`. The
+migration SQL is in this file's git history (the commit that empties
+`patches/live.sql`). The same run's Worker deploy failed on R2 — see
+above; the database half is complete and does not need re-running.
 
 ## Local development
 

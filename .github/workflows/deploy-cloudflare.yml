@@ -74,8 +74,18 @@ jobs:
           # Create-failed does not mean missing: the usual cause is that it is
           # already there. Ask for the list rather than parsing the error text,
           # and only stop the run when the list comes back without it.
-          if npx wrangler r2 bucket create aragocor-documents; then
+          if CREATE_ERR=$(npx wrangler r2 bucket create aragocor-documents 2>&1); then
             echo "bucket created"
+          elif echo "$CREATE_ERR" | grep -q '10042'; then
+            # 10042 = R2 is not switched on for the account at all. No token can
+            # create a bucket until it is, so the deploy cannot succeed: stop here,
+            # before the schema and patch steps mutate D1 for a Worker that will
+            # not ship (run 26 failed this way, after the migration had run).
+            echo "R2 is not enabled on this Cloudflare account."
+            echo "Enable it once at dash.cloudflare.com → R2 Object Storage (it asks for"
+            echo "a payment method; the free tier — 10 GB, no egress charges — covers this"
+            echo "usage). Then re-run this workflow; nothing else needs doing by hand."
+            exit 1
           elif ! BUCKETS=$(npx wrangler r2 bucket list 2>&1); then
             echo "Could not create or list the R2 bucket aragocor-documents."
             echo "Add Account · Workers R2 Storage · Edit to the token (R2 also wants a"
