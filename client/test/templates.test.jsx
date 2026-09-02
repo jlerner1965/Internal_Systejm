@@ -13,6 +13,8 @@ import { renderToBuffer } from '@react-pdf/renderer';
 import React from 'react';
 import Invoice from '../src/documents/templates/Invoice.tsx';
 import Quote from '../src/documents/templates/Quote.tsx';
+import TDS from '../src/documents/templates/TDS.tsx';
+import { TDS_SECTIONS, TDS_ANALYSIS, NOT_ESTABLISHED } from '../src/documents/tds-format.ts';
 import { STATIC_BRAND } from '../src/documents/primitives.tsx';
 
 const DATA = {
@@ -183,7 +185,27 @@ async function allText(el) {
       out += '\n';
     }
   }
-  return Buffer.from(out, 'latin1').toString('utf8');
+  // react-pdf emits one run per wrapped line, so collapse whitespace before
+  // matching — otherwise a phrase that happens to wrap looks like it is absent.
+  return winAnsi(out).replace(/\s+/g, ' ');
+}
+
+// The base-14 faces encode WinAnsi (cp1252), which differs from latin1 only in
+// 0x80-0x9F — exactly where the dashes and quotes live. Node has no cp1252
+// decoder, so map that range by hand rather than read an en dash as a control
+// character and conclude the text is missing.
+const WINANSI_HIGH = {
+  0x91: '\u2018', 0x92: '\u2019', 0x93: '\u201c', 0x94: '\u201d',
+  0x95: '\u2022', 0x96: '\u2013', 0x97: '\u2014', 0x85: '\u2026',
+  0x82: '\u201a', 0x84: '\u201e', 0x89: '\u2030', 0x8b: '\u2039', 0x9b: '\u203a',
+};
+function winAnsi(latin1) {
+  let out = '';
+  for (let i = 0; i < latin1.length; i++) {
+    const code = latin1.charCodeAt(i);
+    out += WINANSI_HIGH[code] ?? latin1[i];
+  }
+  return out;
 }
 
 test('a quote carries a validity period, not a due date', async () => {
@@ -246,6 +268,103 @@ test('the acceptance block stays whole — it never orphans a signature line', a
 test('a quote follows the brand version it is handed, like the invoice', async () => {
   const v2 = { ...STATIC_BRAND, colors: { ...STATIC_BRAND.colors, ink: '#0E2A47' } };
   const r = inspect(await renderToBuffer(<Quote data={QUOTE} brand={v2} />));
+  assert.ok(r.paints('#0E2A47'));
+  assert.ok(!r.paints(STATIC_BRAND.colors.ink));
+});
+
+/* -------------------------------------------------------- technical data sheets */
+
+const SHEET = {
+  formatVersion: 1,
+  docNumber: 'TDS-OA-001',
+  productName: 'Oolitic Aragonite — Bulk',
+  gradeCode: 'ARG-B',
+  origin: 'Ocean Cay, The Bahamas',
+  chemicalName: 'Calcium carbonate (aragonite polymorph)',
+  casNumber: '471-34-1',
+  description: 'Naturally occurring marine oolitic aragonite, dried and screened.',
+  physical: { appearance: 'Off-white granular solid', hardness: '3.5–4' },
+  applications: ['Soil amendment', 'Aquaculture substrate'],
+  handling: 'Store under cover and keep dry.',
+  compliance: [
+    { label: 'OMRI listing', state: 'pending', detail: 'application filed' },
+    { label: 'Food-grade certification', state: 'not_established' },
+  ],
+  revision: { revision: 'A', date: '2026-09-02' },
+};
+
+test('a data sheet reports every analyte the shared format defines', async () => {
+  const t = await allText(<TDS data={SHEET} />);
+  assert.ok(t.includes('TECHNICAL DATA SHEET'));
+  assert.ok(t.includes('TDS-OA-001'));
+  // The rows come from tds-format.ts, not from the template.
+  for (const row of TDS_ANALYSIS) {
+    assert.ok(t.includes(row.label), `analyte missing from the sheet: ${row.label}`);
+    if (row.method) assert.ok(t.includes(row.method), `test method missing: ${row.method}`);
+  }
+});
+
+test('the section order is the shared format, not the template', async () => {
+  const t = await allText(<TDS data={SHEET} />);
+  const headings = TDS_SECTIONS.filter((x) => x.kind !== 'prose' || SHEET[x.key]).map((x) => x.heading);
+  let cursor = -1;
+  for (const h of headings) {
+    const at = t.indexOf(h);
+    assert.ok(at > -1, `section missing: ${h}`);
+    assert.ok(at > cursor, `section out of order: ${h}`);
+    cursor = at;
+  }
+});
+
+test('a figure the lab has not given is stated, never left blank', async () => {
+  const t = await allText(<TDS data={SHEET} />);
+  // Nothing in `analysis` was supplied, so every analyte must say so rather
+  // than leave a cell a reader could fill in with an assumption.
+  const stated = (t.match(new RegExp(NOT_ESTABLISHED, 'g')) || []).length;
+  assert.ok(stated >= TDS_ANALYSIS.length, `expected at least ${TDS_ANALYSIS.length} stated gaps, found ${stated}`);
+  assert.ok(t.includes('Hardness'), 'a supplied figure still shows');
+  assert.ok(t.includes('3.5–4'));
+});
+
+test('a unit is only shown against a figure that exists', async () => {
+  const t = await allText(<TDS data={{ ...SHEET, physical: { hardness: '3.5–4' } }} />);
+  // "Mohs" belongs to hardness, which is reported. Brightness is not, so its
+  // GE unit must not appear as though something were measured in it.
+  assert.ok(t.includes('Mohs'));
+  assert.ok(!t.includes('GE'), 'a unit without a value would imply a measurement');
+});
+
+test('a filed application never reads as a granted one', async () => {
+  const t = await allText(<TDS data={SHEET} />);
+  assert.ok(t.includes('OMRI listing: Application filed'), 'pending states say so plainly');
+  assert.ok(t.includes('Food-grade certification: Not established'));
+  assert.ok(!t.includes('OMRI listing: Held'));
+});
+
+test('the sheet carries the limitation that makes its numbers honest', async () => {
+  const t = await allText(<TDS data={SHEET} />);
+  assert.ok(t.includes('do not constitute a specification'));
+  assert.ok(t.includes('Typical values from routine production testing'));
+});
+
+test('a continued table carries its header onto the next page', async () => {
+  const full = {
+    ...SHEET,
+    analysis: Object.fromEntries(TDS_ANALYSIS.map((r) => [r.key, '1.0'])),
+    gradation: { plus_16: '2', plus_30: '18', plus_50: '44', plus_100: '28', plus_200: '6', minus_200: '2' },
+    packaging: 'Bulk, super sacks and 50 lb bags.',
+  };
+  const buf = await renderToBuffer(<TDS data={full} />);
+  assert.ok(countPages(buf) >= 2, 'a full sheet runs to more than one page');
+  const t = await allText(<TDS data={full} />);
+  // One PROPERTY header per table, plus one more wherever a table continued.
+  const headers = (t.match(/PROPERTY/g) || []).length;
+  assert.ok(headers > 3, `expected a repeated header across the break, found ${headers}`);
+});
+
+test('a data sheet follows the brand version it is handed', async () => {
+  const v2 = { ...STATIC_BRAND, colors: { ...STATIC_BRAND.colors, ink: '#0E2A47' } };
+  const r = inspect(await renderToBuffer(<TDS data={SHEET} brand={v2} />));
   assert.ok(r.paints('#0E2A47'));
   assert.ok(!r.paints(STATIC_BRAND.colors.ink));
 });

@@ -25,6 +25,14 @@ import brandConfig, {
 
 /* ----------------------------------------------------------------- fonts */
 
+/**
+ * react-pdf hyphenates long words at line ends by default, which turns a
+ * chemical name into "poly-morph" and a grade code into something a reader has
+ * to reassemble. These are reference documents; nothing here is set justified,
+ * so hyphenation buys no evenness and costs precision.
+ */
+Font.registerHyphenationCallback((word) => [word]);
+
 let fontsRegistered = false;
 
 /**

@@ -3,6 +3,7 @@
 //
 //   client/src/brand/brand.config.ts    -> server/src/brand-defaults.json
 //   client/src/documents/numbering.ts   -> server/src/doc-numbering.json
+//   client/src/documents/tds-format.ts  -> server/src/tds-format.json
 //
 // client/src/brand/brand.config.ts is the single source of truth for the brand
 // (spec §2). It is TypeScript, and it lives in the client because that is where
@@ -32,6 +33,8 @@ const BRAND_OUT = path.join(OUT_DIR, 'brand-defaults.json');
 const BRAND_SRC = path.join(SRC_DIR, 'brand', 'brand.config.ts');
 const NUM_OUT = path.join(OUT_DIR, 'doc-numbering.json');
 const NUM_SRC = path.join(SRC_DIR, 'documents', 'numbering.ts');
+const TDS_OUT = path.join(OUT_DIR, 'tds-format.json');
+const TDS_SRC = path.join(SRC_DIR, 'documents', 'tds-format.ts');
 
 const load = async (file) => {
   if (!fs.existsSync(file)) throw new Error(`source not found at ${file}`);
@@ -64,6 +67,22 @@ async function buildBrand() {
   };
 }
 
+/**
+ * The technical data sheet format, as the artifact the website resources
+ * library consumes (spec §5). Emitting it rather than describing it is what
+ * makes "byte-for-byte the same document" mechanical instead of aspirational:
+ * both renderers read the same sections, units and test methods.
+ */
+async function buildTdsFormat() {
+  const m = await load(TDS_SRC);
+  return {
+    _generated: 'server/scripts/make-defaults.js — do not edit by hand',
+    _source: 'client/src/documents/tds-format.ts',
+    _note: 'Shared with the aragocorminerals.com resources library. Format only — it carries no measured values.',
+    ...m.TDS_FORMAT,
+  };
+}
+
 // The prefix table and the site-scoped list belong to the spec (§3.1) and are
 // authored in numbering.ts. The server allocates real numbers, so it needs them
 // too — generated rather than retyped, for the same reason as the brand values.
@@ -88,6 +107,7 @@ if (process.argv.includes('--check') && !canReadTypeScript()) {
 Promise.all([
   buildBrand().then((data) => ({ out: BRAND_OUT, src: 'client/src/brand/brand.config.ts', data })),
   buildNumbering().then((data) => ({ out: NUM_OUT, src: 'client/src/documents/numbering.ts', data })),
+  buildTdsFormat().then((data) => ({ out: TDS_OUT, src: 'client/src/documents/tds-format.ts', data })),
 ])
   .then((artifacts) => {
     const check = process.argv.includes('--check');

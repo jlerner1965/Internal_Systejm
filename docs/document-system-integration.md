@@ -6,9 +6,10 @@ brief). Both of those describe the module as designed. This file records how it
 lands **in this repository**, where that differed from the brief, and what is
 still open.
 
-Status: **all five tasks complete** — migration and brand seed, the
-Settings → Brand screen, invoice generation end to end, the register with its
-assets vault, and quotes with convert-to-invoice.
+Status: **all five tasks complete**, plus the technical data sheet — migration
+and brand seed, the Settings → Brand screen, invoice generation end to end, the
+register with its assets vault, quotes with convert-to-invoice, and the TDS
+renderer sharing its format with the website resources library.
 
 ---
 
@@ -395,7 +396,79 @@ tests could not:
 
 ---
 
-## 8. Verified on D1
+## 8. Technical data sheets
+
+### The numbering conflict, and which side won
+
+Spec §3.1 lists the sheet number as `TDS-OA-001` and marks it **"existing
+scheme, keep"**. The delivered `formatDocNumber()` applies the generic
+`PREFIX-YYYY-NNNN` shape to every type and would have produced
+`TDS-OA-2026-0001`.
+
+The spec wins: sheets under the existing scheme are already published, and a
+data sheet is a long-lived reference document — it is revised, not reissued
+annually — so a year in the number would be wrong as well as inconsistent.
+`numbering.ts` is left as delivered; the divergence lives in `doc-numbering.js`
+as an explicit `UNSCOPED_BY_YEAR` entry, and the sequence is stored against
+year 0 so the run never restarts.
+
+### The format, shared with the website
+
+Spec §5 asks that the renderer "share its format definition with the website
+resources library so a sheet published to aragocorminerals.com and one attached
+to a quote are byte-for-byte the same document."
+
+That only works if the format is **data**, not markup. `tds-format.ts` holds the
+section order, the analytes, their units and their test methods as plain
+serialisable values — no JSX. `make-defaults.js` emits it to
+`server/src/tds-format.json`, and `GET /api/documents/tds-format` serves it, so
+the website can build its resources library from the same artifact rather than
+from a description of one. Both backends serve it and the smoke test asserts it
+matches what the renderer reads.
+
+The renderer, the builder form and the served format all read that one file: the
+template walks `TDS_SECTIONS` for its headings and order, and the builder
+generates its inputs from the same rows. Adding an analyte is a one-file change
+that reaches all three.
+
+### What the sheet does NOT contain
+
+**No measured values, anywhere in this work.** A technical data sheet is a lab
+claim (spec §7 — technical review before issue, "these carry lab claims"), and a
+plausible-looking CaCO3 percentage invented here would be indistinguishable from
+a real one on a customer's desk. The format defines *which* analytes are
+reported and *how* they are measured; the figures are typed in by whoever holds
+the result.
+
+Consequently a gap is stated rather than left blank: an unreported figure prints
+**"Not established"**, and its unit is suppressed, because a unit with no value
+implies a measurement. Compliance positions carry an explicit state — Held,
+Application filed, Not applicable, Not established — so a filed OMRI application
+cannot read as a granted listing.
+
+The only prose the sheet asserts is the standard limitation that typical values
+are not a specification. That is what makes the numbers above it honest; it is
+not payment or liability copy, which remains unapproved (spec §9).
+
+### Two rendering defects the sheet surfaced
+
+- **Unicode subscripts do not survive.** The PDF base-14 faces encode WinAnsi,
+  which has no U+2080–2089, so `CaCO₃` reached the page as `CaCO?`. Formulae are
+  written with ASCII digits — `CaCO3` — which is also how a plain-text sheet is
+  normally set. Worth revisiting if real font files are ever served (§9 item 1).
+  For the record, `−` (U+2212, true minus) corrupts the same way; `–`, `—`, `·`,
+  `µ`, `²` and `³` are all fine.
+- **Hyphenation broke chemical names.** react-pdf hyphenates by default, which
+  turned "polymorph" into "poly-morph". Nothing here is set justified, so
+  hyphenation bought no evenness and cost precision; it is now disabled for
+  every template.
+
+A property table that runs past the page break carries its header with it, so a
+continued table is never a set of unlabelled columns.
+
+---
+
+## 9. Verified on D1
 
 The flow was run end to end against a real D1 database in `workerd`
 (`wrangler dev --local`) rather than the hand-written node:sqlite shim the smoke
@@ -455,7 +528,7 @@ or the **Deploy to Cloudflare** action with `seed: skip`, which does both.
 
 ---
 
-## 9. Open questions
+## 10. Open questions
 
 ### The INV number space — needs a decision
 
@@ -537,7 +610,7 @@ Still worth deciding before Task 4 puts presentations in the vault.
 
 ---
 
-## 10. Tests
+## 11. Tests
 
 `server/test/documents.test.js` — 28 tests covering the brand seed, the loader's
 merge and fallback, version pinning, sequence priming, the register's guarantees
@@ -563,9 +636,10 @@ refuses bad input, and only admins may edit.
 
 ```bash
 npm run generate --prefix server   # rebuild the derived artifacts
-npm test --prefix server           # 107 tests: 17 samples + 28 documents + 17 invoice documents
+npm test --prefix server           # 118 tests: 17 samples + 28 documents + 17 invoice documents
                                    #            + 15 brand screen + 16 register & vault + 14 quotes
-npm test --prefix client           # 15 template checks — renders real PDFs
+                                   #            + 11 technical data sheets
+npm test --prefix client           # 23 template checks — renders real PDFs
 npm test --prefix worker           # worker smoke test, documents + brand flows included
 ```
 

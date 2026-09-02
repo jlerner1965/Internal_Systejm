@@ -20,7 +20,26 @@ const { get, run } = require('./db');
 
 const MAX_ATTEMPTS = 5;
 
+/**
+ * Technical data sheets keep the scheme they already have: TDS-OA-001, with no
+ * year and three digits (spec §3.1, "existing scheme, keep"). Sheets under that
+ * scheme are already published, and a sheet is a long-lived reference document
+ * — it is revised, not reissued annually — so a year in the number would be
+ * misleading as well as inconsistent.
+ *
+ * The delivered formatDocNumber() in numbering.ts applies the generic
+ * PREFIX-YYYY-NNNN shape to every type and would produce TDS-OA-2026-0001.
+ * That file is left as delivered; the divergence lives here.
+ */
+const UNSCOPED_BY_YEAR = { tds: { pad: 3 } };
+
+// Sequences are keyed (doc_type, year); year 0 is the sentinel for a type whose
+// numbering does not restart annually.
+const seqYear = (docType, year) => (UNSCOPED_BY_YEAR[docType] ? 0 : year);
+
 function baseNumber(docType, year, seq) {
+  const unscoped = UNSCOPED_BY_YEAR[docType];
+  if (unscoped) return `${PREFIX[docType]}-${String(seq).padStart(unscoped.pad, '0')}`;
   return `${PREFIX[docType]}-${year}-${String(seq).padStart(4, '0')}`;
 }
 
@@ -62,10 +81,11 @@ function allocateDocNumber(docType, { siteCode, year } = {}) {
     throw new Error(`No number format is defined for document type "${docType}"`);
   }
   const yr = year ?? new Date().getUTCFullYear();
+  const key = seqYear(docType, yr);
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    run('INSERT OR IGNORE INTO doc_sequences (doc_type, year, next_seq) VALUES (?, ?, 1)', docType, yr);
-    const row = get('SELECT next_seq FROM doc_sequences WHERE doc_type = ? AND year = ?', docType, yr);
+    run('INSERT OR IGNORE INTO doc_sequences (doc_type, year, next_seq) VALUES (?, ?, 1)', docType, key);
+    const row = get('SELECT next_seq FROM doc_sequences WHERE doc_type = ? AND year = ?', docType, key);
     if (!row) continue;
 
     const read = row.next_seq;
@@ -76,7 +96,7 @@ function allocateDocNumber(docType, { siteCode, year } = {}) {
     // this attempt actually observed, or a concurrent allocation could slip past.
     const claimed = run(
       'UPDATE doc_sequences SET next_seq = ? WHERE doc_type = ? AND year = ? AND next_seq = ?',
-      seq + 1, docType, yr, read
+      seq + 1, docType, key, read
     );
     if (claimed.changes !== 1) continue; // lost the race, retry
 

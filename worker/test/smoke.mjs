@@ -392,6 +392,33 @@ const iRow = regAfter.data.find((d) => d.id === converted.data.document.id);
 assert.equal(iRow.source_document_number, qIssued.data.doc_number, 'the invoice points back at the quote');
 assert.equal(qRow.status, 'issued', 'the quote is left as it was sent');
 
+// ---- technical data sheets on D1 ---------------------------------------------
+const fmt = await call('GET', '/api/documents/tds-format', { cookie: shane });
+assert.equal(fmt.status, 200);
+assert.ok(fmt.data.version >= 1, 'the shared format is served for the website');
+assert.ok(fmt.data.sections.some((x) => x.key === 'analysis'));
+
+const tdsDoc = await call('POST', '/api/documents', { cookie: shane, body: {
+  doc_type: 'tds', title: 'Oolitic Aragonite — Bulk — technical data sheet',
+  payload: { formatVersion: fmt.data.version, productName: 'Oolitic Aragonite — Bulk', gradeCode: 'ARG-B',
+             analysis: { caco3: '96.2' }, physical: {}, gradation: {},
+             revision: { revision: 'A', date: '2026-09-02' } },
+} });
+assert.equal(tdsDoc.status, 200, JSON.stringify(tdsDoc.data));
+assert.equal(tdsDoc.data.requirement.count, 1, 'a sheet needs a technical review even at no value');
+
+const tdsEarly = await call('POST', `/api/documents/${tdsDoc.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } });
+assert.equal(tdsEarly.status, 409, 'no issue without the review');
+
+await call('POST', `/api/documents/${tdsDoc.data.id}/submit`, { cookie: shane });
+await call('POST', `/api/documents/${tdsDoc.data.id}/approve`, { cookie: donald, body: {} });
+const tdsIssued = await call('POST', `/api/documents/${tdsDoc.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } });
+assert.equal(tdsIssued.status, 200, JSON.stringify(tdsIssued.data));
+// Spec §3.1: the existing scheme, kept — no year, three digits.
+assert.match(tdsIssued.data.doc_number, /^TDS-OA-\d{3}$/, `expected TDS-OA-NNN, got ${tdsIssued.data.doc_number}`);
+assert.equal(raw.prepare("SELECT year FROM doc_sequences WHERE doc_type = 'tds'").get().year, 0,
+  'the sheet sequence is not keyed by year');
+
 // ---- Brand screen: versioned saves on D1 ------------------------------------
 // The flip has to be atomic and ordered: idx_brand_config_active permits one
 // active row, and D1 has no interactive transaction, so it goes through batch().

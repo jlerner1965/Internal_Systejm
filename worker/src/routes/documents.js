@@ -3,6 +3,7 @@ import { get, all, blobBytes } from '../db.js';
 import { requireRole } from '../auth.js';
 import { badReq, isStr, readBody } from '../validate.js';
 import * as docs from '../documents.js';
+import TDS_FORMAT from '../../../server/src/tds-format.json' with { type: 'json' };
 import { loadActiveBrand, loadBrandVersion } from '../brand.js';
 
 const router = new Hono();
@@ -52,6 +53,10 @@ router.get('/', async (c) => c.json(await docs.listDocuments({
   customer_id: c.req.query('customer_id'), q: c.req.query('q'),
   from: c.req.query('from'), to: c.req.query('to'),
 })));
+
+// The technical data sheet format (spec §5), served so the website resources
+// library builds from the same definition this renderer uses.
+router.get('/tds-format', (c) => c.json(TDS_FORMAT));
 
 // The brand a document renders under: its pinned version once issued, the
 // active one while it is still a draft.

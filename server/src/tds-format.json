@@ -1,0 +1,169 @@
+{
+  "_generated": "server/scripts/make-defaults.js — do not edit by hand",
+  "_source": "client/src/documents/tds-format.ts",
+  "_note": "Shared with the aragocorminerals.com resources library. Format only — it carries no measured values.",
+  "version": 1,
+  "sections": [
+    {
+      "key": "description",
+      "heading": "Description",
+      "kind": "prose"
+    },
+    {
+      "key": "analysis",
+      "heading": "Typical chemical analysis",
+      "kind": "properties",
+      "rows": [
+        {
+          "key": "caco3",
+          "label": "Calcium carbonate (CaCO3)",
+          "unit": "%",
+          "method": "ASTM C25"
+        },
+        {
+          "key": "mgco3",
+          "label": "Magnesium carbonate (MgCO3)",
+          "unit": "%",
+          "method": "ASTM C25"
+        },
+        {
+          "key": "sio2",
+          "label": "Silica (SiO2)",
+          "unit": "%",
+          "method": "XRF"
+        },
+        {
+          "key": "al2o3",
+          "label": "Alumina (Al2O3)",
+          "unit": "%",
+          "method": "XRF"
+        },
+        {
+          "key": "fe2o3",
+          "label": "Iron oxide (Fe2O3)",
+          "unit": "%",
+          "method": "XRF"
+        },
+        {
+          "key": "moisture",
+          "label": "Moisture, as shipped",
+          "unit": "%",
+          "method": "ASTM C566"
+        },
+        {
+          "key": "loi",
+          "label": "Loss on ignition",
+          "unit": "%",
+          "method": "ASTM C25"
+        }
+      ],
+      "note": "Typical values from routine production testing. Not a specification unless stated in a supply agreement."
+    },
+    {
+      "key": "physical",
+      "heading": "Physical properties",
+      "kind": "properties",
+      "rows": [
+        {
+          "key": "appearance",
+          "label": "Appearance"
+        },
+        {
+          "key": "crystal_form",
+          "label": "Crystal form"
+        },
+        {
+          "key": "bulk_density",
+          "label": "Bulk density, loose",
+          "unit": "lb/ft³",
+          "method": "ASTM C29"
+        },
+        {
+          "key": "specific_gravity",
+          "label": "Specific gravity",
+          "method": "ASTM C128"
+        },
+        {
+          "key": "hardness",
+          "label": "Hardness",
+          "unit": "Mohs"
+        },
+        {
+          "key": "brightness",
+          "label": "Brightness",
+          "unit": "GE",
+          "method": "ASTM E313"
+        },
+        {
+          "key": "ph",
+          "label": "pH, 10% slurry",
+          "method": "ASTM D1293"
+        }
+      ]
+    },
+    {
+      "key": "gradation",
+      "heading": "Typical gradation",
+      "kind": "sieve",
+      "rows": [
+        {
+          "key": "plus_16",
+          "label": "Retained on No. 16 (1.18 mm)",
+          "unit": "%"
+        },
+        {
+          "key": "plus_30",
+          "label": "Retained on No. 30 (600 µm)",
+          "unit": "%"
+        },
+        {
+          "key": "plus_50",
+          "label": "Retained on No. 50 (300 µm)",
+          "unit": "%"
+        },
+        {
+          "key": "plus_100",
+          "label": "Retained on No. 100 (150 µm)",
+          "unit": "%"
+        },
+        {
+          "key": "plus_200",
+          "label": "Retained on No. 200 (75 µm)",
+          "unit": "%"
+        },
+        {
+          "key": "minus_200",
+          "label": "Passing No. 200 (75 µm)",
+          "unit": "%"
+        }
+      ]
+    },
+    {
+      "key": "applications",
+      "heading": "Applications",
+      "kind": "list"
+    },
+    {
+      "key": "handling",
+      "heading": "Handling and storage",
+      "kind": "prose"
+    },
+    {
+      "key": "packaging",
+      "heading": "Packaging",
+      "kind": "prose"
+    },
+    {
+      "key": "compliance",
+      "heading": "Regulatory and compliance",
+      "kind": "compliance"
+    }
+  ],
+  "notEstablished": "Not established",
+  "complianceLabels": {
+    "granted": "Held",
+    "pending": "Application filed",
+    "not_applicable": "Not applicable",
+    "not_established": "Not established"
+  }
+}

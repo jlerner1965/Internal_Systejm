@@ -18,6 +18,7 @@ import { prepareFile, toBase64 } from '../components/Attachments.jsx';
 
 // The builder pulls in @react-pdf/renderer; keep it out of the main bundle.
 const QuoteBuilder = lazy(() => import('../components/QuoteBuilder.jsx'));
+const TdsBuilder = lazy(() => import('../components/TdsBuilder.jsx'));
 
 const TYPE_LABELS = {
   invoice: 'Invoice',
@@ -382,6 +383,7 @@ export default function Documents() {
   const [uploading, setUploading] = useState(false);
   const [quoting, setQuoting] = useState(false);   // false | true (new) | id (reopen)
   const [converting, setConverting] = useState(null);
+  const [sheeting, setSheeting] = useState(false); // false | true (new) | id (reopen)
 
   const query = useMemo(() => {
     const p = new URLSearchParams();
@@ -404,6 +406,7 @@ export default function Documents() {
         actions={
           <>
             <button className="btn" onClick={() => setUploading(true)} disabled={!customers}>Add a file</button>
+            {can('manager') && <button className="btn" onClick={() => setSheeting(true)}>New data sheet</button>}
             {can('manager') && <button className="btn primary" onClick={() => setQuoting(true)}>New quotation</button>}
           </>
         }
@@ -456,6 +459,11 @@ export default function Documents() {
                       <Icon name="download" />
                     </a>
                   )}
+                  {d.doc_type === 'tds' && d.status !== 'void' && (
+                    <button className="btn small" onClick={() => setSheeting(d.id)} title="Open the data sheet">
+                      Open
+                    </button>
+                  )}
                   {d.doc_type === 'quote' && d.status !== 'issued' && d.status !== 'void' && (
                     <button className="btn small" onClick={() => setQuoting(d.id)} title="Open the quotation to preview and issue it">
                       Open
@@ -491,6 +499,15 @@ export default function Documents() {
       )}
       {converting && (
         <ConvertDialog doc={converting} onClose={() => { setConverting(null); reload(); }} onDone={reload} />
+      )}
+      {sheeting && (
+        <Suspense fallback={null}>
+          <TdsBuilder
+            documentId={sheeting === true ? undefined : sheeting}
+            onClose={() => { setSheeting(false); reload(); }}
+            onIssued={reload}
+          />
+        </Suspense>
       )}
       {quoting && (
         <Suspense fallback={null}>

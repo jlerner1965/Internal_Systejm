@@ -11,7 +11,21 @@ import { get, run } from './db.js';
 const { PREFIX, SITE_SCOPED } = DEFAULTS;
 const MAX_ATTEMPTS = 5;
 
+/**
+ * Technical data sheets keep the scheme they already have: TDS-OA-001, no year,
+ * three digits (spec §3.1, "existing scheme, keep"). A sheet is a long-lived
+ * reference document — revised, not reissued annually. The delivered
+ * formatDocNumber() would produce TDS-OA-2026-0001; that file is left as
+ * delivered and the divergence lives here.
+ */
+const UNSCOPED_BY_YEAR = { tds: { pad: 3 } };
+
+// Sequences are keyed (doc_type, year); year 0 means "does not restart annually".
+const seqYear = (docType, year) => (UNSCOPED_BY_YEAR[docType] ? 0 : year);
+
 function baseNumber(docType, year, seq) {
+  const unscoped = UNSCOPED_BY_YEAR[docType];
+  if (unscoped) return `${PREFIX[docType]}-${String(seq).padStart(unscoped.pad, '0')}`;
   return `${PREFIX[docType]}-${year}-${String(seq).padStart(4, '0')}`;
 }
 
@@ -44,10 +58,11 @@ export async function allocateDocNumber(docType, { siteCode, year } = {}) {
     throw new Error(`No number format is defined for document type "${docType}"`);
   }
   const yr = year ?? new Date().getUTCFullYear();
+  const key = seqYear(docType, yr);
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    await run('INSERT OR IGNORE INTO doc_sequences (doc_type, year, next_seq) VALUES (?, ?, 1)', docType, yr);
-    const row = await get('SELECT next_seq FROM doc_sequences WHERE doc_type = ? AND year = ?', docType, yr);
+    await run('INSERT OR IGNORE INTO doc_sequences (doc_type, year, next_seq) VALUES (?, ?, 1)', docType, key);
+    const row = await get('SELECT next_seq FROM doc_sequences WHERE doc_type = ? AND year = ?', docType, key);
     if (!row) continue;
 
     const read = row.next_seq;
@@ -58,7 +73,7 @@ export async function allocateDocNumber(docType, { siteCode, year } = {}) {
     // this attempt observed, or a concurrent allocation could slip past.
     const claimed = await run(
       'UPDATE doc_sequences SET next_seq = ? WHERE doc_type = ? AND year = ? AND next_seq = ?',
-      seq + 1, docType, yr, read
+      seq + 1, docType, key, read
     );
     if (claimed.changes !== 1) continue; // lost the race, retry
 

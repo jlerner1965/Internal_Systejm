@@ -64,6 +64,14 @@ router.get('/', (req, res) => {
   }));
 });
 
+/**
+ * The technical data sheet format (spec §5). Served so the website resources
+ * library can build its sheets from the same definition this renderer uses —
+ * that is what "byte-for-byte the same document" needs to be more than a hope.
+ * Public to any signed-in user; it is a format, and carries no measured values.
+ */
+router.get('/tds-format', (req, res) => res.json(require('../tds-format.json')));
+
 // The brand a document renders under: its pinned version once issued, the
 // active one while it is still a draft.
 router.get('/brand', (req, res) => {
