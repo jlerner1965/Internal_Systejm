@@ -377,6 +377,91 @@ CREATE TABLE IF NOT EXISTS sample_followups (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_sample_followups ON sample_followups(sample_id);
+
+-- ---- Documents module: brand layer, register & vault ------------------------
+-- One place where any AragoCor document is generated, numbered, stored and
+-- retrieved (docs/document-system-spec.md). Three rules are structural here:
+--   * numbers are allocated at ISSUE, never at draft, so abandoned drafts
+--     don't burn sequence numbers and leave gaps an auditor has to ask about;
+--   * documents are voided, never deleted — the register is the audit trail;
+--   * every document pins the brand_version it was generated under, so
+--     reissuing a March 2027 invoice reproduces March 2027's letterhead.
+
+-- Versioned brand record. Editing the brand writes a NEW row and flips
+-- is_active; it is never an UPDATE in place, because documents point at the
+-- version they were generated under. Page geometry and the logo size cap stay
+-- in client/src/brand/brand.config.ts — they are code decisions, not brand-
+-- screen fields — and the loader merges this row over those defaults.
+CREATE TABLE IF NOT EXISTS brand_config (
+  version INTEGER PRIMARY KEY,
+  effective_from TEXT NOT NULL,
+  is_active INTEGER NOT NULL DEFAULT 0,
+  logo_full_url TEXT,
+  logo_knockout_url TEXT,
+  logo_mark_url TEXT,
+  colors_json TEXT NOT NULL,
+  type_json TEXT NOT NULL,
+  company_json TEXT NOT NULL,
+  legal_footer_text TEXT NOT NULL,
+  legal_footer_internal TEXT,
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_brand_config_active
+  ON brand_config(is_active) WHERE is_active = 1;
+
+-- Per type, per year sequence. Rows are claimed with a conditional UPDATE
+-- (see allocateDocNumber in services.js) because neither node:sqlite's helper
+-- API nor D1 gives us SELECT ... FOR UPDATE.
+CREATE TABLE IF NOT EXISTS doc_sequences (
+  doc_type TEXT NOT NULL,
+  year INTEGER NOT NULL,
+  next_seq INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (doc_type, year)
+);
+
+-- The register. 'uploaded' covers non-generated files (lab COAs, the OMRI
+-- listing, signed contracts) so there is one place to look for any AragoCor
+-- document; those carry no doc_number.
+CREATE TABLE IF NOT EXISTS documents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  doc_type TEXT NOT NULL CHECK (doc_type IN
+    ('invoice','quote','purchase_order','sample_dispatch','tds','presentation','letter','uploaded')),
+  doc_number TEXT UNIQUE,
+  title TEXT NOT NULL,
+  linked_type TEXT CHECK (linked_type IN ('sale','invoice','sample','customer','site','expense')),
+  linked_id INTEGER,
+  site_code TEXT,
+  brand_version INTEGER NOT NULL REFERENCES brand_config(version),
+  template_version INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'draft'
+    CHECK (status IN ('draft','pending_approval','issued','void')),
+  file_key TEXT,
+  file_format TEXT,
+  file_size INTEGER,
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  issued_at TEXT,
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  void_reason TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_documents_type_status ON documents(doc_type, status);
+CREATE INDEX IF NOT EXISTS idx_documents_linked ON documents(linked_type, linked_id);
+CREATE INDEX IF NOT EXISTS idx_documents_created ON documents(created_at);
+
+-- A reissue keeps the original number and adds a revision row.
+CREATE TABLE IF NOT EXISTS document_revisions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  revision_no INTEGER NOT NULL,
+  file_key TEXT NOT NULL,
+  note TEXT,
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (document_id, revision_no)
+);
+CREATE INDEX IF NOT EXISTS idx_document_revisions ON document_revisions(document_id);
 `;
 
 // ---- in-place upgrade of pre-Plan-module databases --------------------------
@@ -557,9 +642,66 @@ function migrate(db) {
   }
 }
 
+// ---- documents module: brand config seed + sequence priming -----------------
+// Runs on every start, idempotently. Two jobs:
+//
+// 1. There must always be an active brand_config row, so a document generated
+//    before anyone opens Settings -> Brand still pins a real version. Version 1
+//    is seeded from brand-defaults.json, which is generated from
+//    client/src/brand/brand.config.ts (scripts/make-brand-defaults.js).
+//    Later versions come from the Brand screen and are never touched here.
+//
+// 2. The register allocates invoice numbers as INV-YYYY-NNNN — the same shape
+//    the Sales module has been minting into invoices.invoice_number since
+//    before this module existed. Priming doc_sequences past the highest number
+//    already issued keeps the two from ever handing out the same number,
+//    whichever way the overlap is finally resolved.
+function seedDocumentsModule(db) {
+  const brandRows = db.prepare('SELECT COUNT(*) AS c FROM brand_config').get().c;
+  if (brandRows === 0) {
+    const d = require('./brand-defaults.json');
+    db.prepare(
+      `INSERT INTO brand_config
+         (version, effective_from, is_active, logo_full_url, logo_knockout_url,
+          logo_mark_url, colors_json, type_json, company_json,
+          legal_footer_text, legal_footer_internal, updated_by, updated_at)
+       VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, NULL, datetime('now'))`
+    ).run(
+      d.version, d.effectiveFrom,
+      d.logo.full, d.logo.knockout, d.logo.markOnly,
+      JSON.stringify(d.colors), JSON.stringify(d.type), JSON.stringify(d.company),
+      d.legalFooter, d.legalFooterInternal
+    );
+  }
+
+  primeDocSequences(db);
+}
+
+// Separate from the brand seed because it has to run AFTER any demo/real seed
+// too: ensureSchema runs before seed.js creates its invoices, so on a fresh
+// database the first pass has nothing to prime from.
+function primeDocSequences(db) {
+  // Highest INV-YYYY-NNNN the Sales module has already used, per year.
+  const used = db.prepare(
+    `SELECT CAST(substr(invoice_number, 5, 4) AS INTEGER) AS year,
+            MAX(CAST(substr(invoice_number, -4) AS INTEGER)) AS maxSeq
+       FROM invoices
+      WHERE invoice_number LIKE 'INV-____-____'
+      GROUP BY year`
+  ).all();
+  for (const { year, maxSeq } of used) {
+    if (!year || !maxSeq) continue;
+    db.prepare(
+      `INSERT INTO doc_sequences (doc_type, year, next_seq) VALUES ('invoice', ?, ?)
+       ON CONFLICT (doc_type, year) DO UPDATE SET next_seq = MAX(next_seq, excluded.next_seq)`
+    ).run(year, maxSeq + 1);
+  }
+}
+
 function ensureSchema(db) {
   db.exec(SCHEMA);
   migrate(db);
+  seedDocumentsModule(db);
 }
 
-module.exports = { ensureSchema, SCHEMA };
+module.exports = { ensureSchema, primeDocSequences, SCHEMA };

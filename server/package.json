@@ -11,7 +11,8 @@
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning src/index.js",
     "dev": "node --watch --disable-warning=ExperimentalWarning src/index.js",
-    "test": "node --disable-warning=ExperimentalWarning --test \"test/**/*.test.js\""
+    "test": "node scripts/make-brand-defaults.js --check && node --disable-warning=ExperimentalWarning --test \"test/**/*.test.js\"",
+    "brand:defaults": "node scripts/make-brand-defaults.js"
   },
   "dependencies": {
     "express": "^4.21.2"

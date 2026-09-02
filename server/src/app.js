@@ -3,11 +3,14 @@ const fs = require('node:fs');
 const express = require('express');
 
 const { db } = require('./db');
-const { ensureSchema } = require('./schema');
+const { ensureSchema, primeDocSequences } = require('./schema');
 ensureSchema(db);
 
 const { maybeSeed } = require('./seed');
 const seeded = maybeSeed();
+// After the seed, so a freshly seeded database's invoice numbers are already
+// covered by the document register's sequence.
+primeDocSequences(db);
 
 const { authRequired } = require('./auth');
 const masters = require('./routes/masters');

@@ -25,10 +25,13 @@ for (const suffix of ['', '-wal', '-shm']) fs.rmSync(scratch + suffix, { force: 
 process.env.DB_PATH = scratch;
 
 const { db, all, run } = require(path.join(serverSrc, 'db.js'));
-const { ensureSchema, SCHEMA } = require(path.join(serverSrc, 'schema.js'));
+const { ensureSchema, primeDocSequences, SCHEMA } = require(path.join(serverSrc, 'schema.js'));
 ensureSchema(db);
 const { maybeSeed } = require(path.join(serverSrc, 'seed.js'));
 const seeded = maybeSeed();
+// The document register's invoice sequence has to clear the numbers the seed
+// just minted, or a fresh D1 could hand out a number the demo data already uses.
+primeDocSequences(db);
 
 // ---- re-hash passwords into the Workers PBKDF2 format -----------------------
 const ITERATIONS = 40000;
@@ -63,6 +66,10 @@ const TABLES = [
   'expenses', 'expense_approvals', 'budgets',
   'site_inputs', 'site_markets', 'equipment_schedule', 'site_obligations',
   'contacts', 'samples', 'sample_documents', 'sample_followups',
+  // Documents module. brand_config leads: documents.brand_version references
+  // it, and a fresh database needs an active brand row before the register can
+  // record anything at all.
+  'brand_config', 'doc_sequences', 'documents', 'document_revisions',
 ];
 
 function sqlValue(v) {

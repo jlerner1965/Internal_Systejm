@@ -1,0 +1,118 @@
+{
+  "_generated": "server/scripts/make-brand-defaults.js — do not edit by hand",
+  "_source": "client/src/brand/brand.config.ts",
+  "version": 1,
+  "effectiveFrom": "2026-09-02",
+  "colors": {
+    "ink": "#0E3540",
+    "abyss": "#0D141C",
+    "tide": "#526A70",
+    "shore": "#7C97A0",
+    "sand": "#D7C59C",
+    "bone": "#F7F4ED",
+    "paper": "#FFFFFF",
+    "aqua": "#42A7B9",
+    "leaf": "#49613C"
+  },
+  "type": {
+    "heading": {
+      "family": "Source Serif 4",
+      "fallback": "Times-Roman",
+      "officeFallback": "Georgia",
+      "weight": 600,
+      "letterSpacing": -0.15
+    },
+    "body": {
+      "family": "Inter",
+      "fallback": "Helvetica",
+      "officeFallback": "Calibri",
+      "weight": 400,
+      "size": 10.5,
+      "lineHeight": 1.45
+    },
+    "eyebrow": {
+      "family": "IBM Plex Mono",
+      "fallback": "Courier",
+      "officeFallback": "Consolas",
+      "size": 8,
+      "letterSpacing": 0.96,
+      "transform": "uppercase",
+      "color": "#7C97A0"
+    },
+    "data": {
+      "family": "Inter",
+      "fallback": "Helvetica",
+      "officeFallback": "Calibri",
+      "size": 9.5,
+      "tabularFigures": true
+    }
+  },
+  "logo": {
+    "full": "/brand/aragocor-logo.png",
+    "knockout": null,
+    "markOnly": null,
+    "intrinsic": {
+      "w": 398,
+      "h": 94
+    },
+    "aspect": 4.23404255319149,
+    "maxWidthIn": 1.2,
+    "minWidthIn": 0.75,
+    "requiresDarkGround": true,
+    "clearSpaceEm": 1
+  },
+  "wordmarkLockup": {
+    "primary": {
+      "text": "ARAGOCOR",
+      "role": "heading",
+      "letterSpacing": 2.2
+    },
+    "secondary": {
+      "text": "MINERALS",
+      "role": "eyebrow",
+      "letterSpacing": 3.4
+    },
+    "rule": {
+      "color": "#42A7B9",
+      "widthPt": 2
+    }
+  },
+  "company": {
+    "legalName": "AragoCor Minerals LLC",
+    "displayName": "AragoCor Minerals",
+    "address": {
+      "line1": "2453 Grand Canal Blvd.",
+      "line2": "Ste 200",
+      "city": "Stockton",
+      "state": "CA",
+      "postal": "95207",
+      "country": "USA"
+    },
+    "phone": "+1 (209) 487-0110",
+    "email": "info@aragocorminerals.com",
+    "web": "aragocorminerals.com",
+    "siteCode": "CA-STK-01",
+    "descriptor": "Bahamian-origin oolitic aragonite supplied for industrial and agricultural applications."
+  },
+  "legalFooter": "AragoCor Minerals LLC · 2453 Grand Canal Blvd. Ste 200, Stockton, CA 95207 · aragocorminerals.com",
+  "legalFooterInternal": "AragoCor Minerals LLC — Internal. Not for distribution outside the company.",
+  "page": {
+    "size": "LETTER",
+    "marginLeftPt": 54,
+    "marginRightPt": 54,
+    "marginBottomPt": 36,
+    "headerBandPt": 79,
+    "headerBandContinuationPt": 40,
+    "footerPt": 36,
+    "slide": {
+      "wide": {
+        "w": 13.33,
+        "h": 7.5
+      },
+      "phone": {
+        "w": 4.5,
+        "h": 8
+      }
+    }
+  }
+}
