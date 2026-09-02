@@ -91,9 +91,11 @@ pattern).
 **Pending: the documents module.** `patches/live.sql` currently holds the brand
 config seed and the document-number priming. The tables themselves — including
 `document_files`, the vault index — arrive with `schema.sql` in the same run, so
-**one** Deploy to Cloudflare with `seed: skip` completes the whole module.
-Create the R2 bucket first (step 0 above), or uploads will fail after the
-migration lands. Empty `patches/live.sql` in a follow-up commit once applied.
+**one** Deploy to Cloudflare with `seed: skip` completes the whole module. The
+action creates the R2 bucket itself before touching the schema, so step 0 needs
+no hand-running first; if the token lacks the R2 permission it stops there and
+says so, rather than deploying a Worker whose vault binding points at nothing.
+Empty `patches/live.sql` in a follow-up commit once applied.
 
 Applied so far: run 9 (data patch), run 12 (go-live wipe + real seed),
 run 14 (April–July historical actuals), **run 19 (2026-08-25: the
