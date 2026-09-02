@@ -88,23 +88,25 @@ mechanism for this is `patches/live.sql`: fill it with the migration, run the
 and empty the file in a follow-up commit once applied (runs 9 and 14 set the
 pattern).
 
-**The documents module is half-landed.** Run 26 (2026-09-02, `seed: skip`, from
-`main`) applied the schema and the data patch — the register tables,
-`document_files`, brand config version 1 and the document-number priming are all
-in the live database — but its **Worker deploy failed**: the R2 binding could not
-resolve, because R2 is not switched on for the account (`Please enable R2 through
-the Cloudflare Dashboard [code: 10042]`). That is an account setting, not a token
-scope: no API token can create a bucket until someone enables R2 at
-dash.cloudflare.com → R2 Object Storage (it asks for a payment method; the free
-tier — 10 GB, no egress charges — covers this usage comfortably).
+**The documents module is live** as of run 27 (2026-09-02). It took two runs, and
+the reason is worth keeping: run 26 applied the schema and the data patch but its
+Worker deploy failed, because R2 was not switched on for the Cloudflare account
+at all (`Please enable R2 through the Cloudflare Dashboard [code: 10042]`). That
+is an account setting, not a token scope — no API token can create a bucket until
+someone enables R2 at dash.cloudflare.com → R2 Object Storage (it asks for a
+payment method; the free tier, 10 GB with no egress charges, covers this usage
+comfortably). Once R2 was on and `aragocor-documents` existed, run 27 deployed
+unchanged code and wrangler reported the binding it had refused before:
 
-So the live Worker is still serving the pre-documents code against a database
-that already has the documents tables, which is harmless — the old code does not
-read them. **To finish: enable R2, then re-run Deploy to Cloudflare from `main`
-with `seed: skip`.** `patches/live.sql` is already empty and must stay that way;
-the patch it held has been applied and is idempotent besides. The vault step now
-stops the run on 10042 before the schema and patch steps touch D1, so a repeat of
-this failure costs nothing.
+```
+env.DB (aragocor)                D1 Database
+env.VAULT (aragocor-documents)   R2 Bucket
+env.ASSETS                       Assets
+```
+
+The vault step now recognises 10042 and stops the run there, before the schema
+and patch steps mutate D1 for a Worker that cannot ship — so that ordering cannot
+repeat. `patches/live.sql` is empty and stays that way.
 
 Applied so far: run 9 (data patch), run 12 (go-live wipe + real seed),
 run 14 (April–July historical actuals), **run 19 (2026-08-25: the
@@ -124,8 +126,10 @@ top of the schema step's 33 tables; pre-patch state restorable ~30 days
 via D1 Time Travel at bookmark
 `00000031-0000000d-000050da-7c7b1cae1819d36659c13df8605b6e33`. The
 migration SQL is in this file's git history (the commit that empties
-`patches/live.sql`). The same run's Worker deploy failed on R2 — see
-above; the database half is complete and does not need re-running.
+`patches/live.sql`). That run's Worker deploy failed on R2; **run 27**
+shipped the same commit successfully once R2 was enabled, and verified
+live (health, the 401 login probe, and the SPA shell). Worker version
+a4988952-c921-4362-ba25-dfe2ae3b93c8.
 
 ## Local development
 
