@@ -191,7 +191,11 @@ router.get('/:id/documents/:docId', async (c) => {
 // removed.
 const DOC_TYPES = ['coa', 'spec_sheet', 'sds', 'other'];
 const DOC_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
-const DOC_MAX_BYTES = 850_000;
+// 800 KB, and the client compresses to the same number — see MAX_BYTES in
+// client/src/components/Attachments.jsx. If the two ever disagree the
+// compressor targets a size the server refuses, which reads to the user as a
+// photo that simply will not upload. A test holds them together.
+const DOC_MAX_BYTES = 800 * 1024;
 const DOC_MAX_PER_SAMPLE = 10;
 
 const cleanName = (name) =>

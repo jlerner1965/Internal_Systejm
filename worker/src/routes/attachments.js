@@ -9,7 +9,11 @@ import { badReq, readBody } from '../validate.js';
 // evidence sits next to the record it supports and is covered by D1's
 // point-in-time recovery. Excluded from the JSON backup export by design.
 export const ATTACHMENT_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
-export const MAX_BYTES = 850_000;
+// 800 KB, and the client compresses to the same number — see MAX_BYTES in
+// client/src/components/Attachments.jsx. If the two ever disagree the
+// compressor targets a size the server refuses, which reads to the user as a
+// photo that simply will not upload. A test holds them together.
+export const MAX_BYTES = 800 * 1024;
 const MAX_PER_PARENT = 10;
 const PARENTS = { expense: 'expenses', invoice: 'invoices' };
 

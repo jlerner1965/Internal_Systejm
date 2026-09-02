@@ -252,3 +252,23 @@ grades auto-approve; ship requires a COA + tracking; closing requires an outcome
 `GET|POST /api/documents` (+ `/upload`, `/:id/submit /approve /reject /issue /revise /void`,
 `/:id/convert`, `GET /:id/file[?version=]`, `GET /:id/files`, `GET /invoice-data/:invoiceId`, `GET /tds-format`; list filters `?type= &status= &customer_id= &from= &to= &q=`) · `GET /api/brand` (+ `POST` admin, `/versions/:v`, `/versions/:v/restore`)
 `GET /api/dashboard` · `GET|POST|PUT /api/users` (admin)
+
+## Follow-ups
+
+- **Move attachments/sample docs to R2 once the vault pattern is proven.**
+  Receipt photos, invoice backup and sample COAs are still stored as blobs in
+  the database, capped at 800 KB with photos downscaled in the browser before
+  upload. Generated documents and vault files already live in object storage
+  (R2 on Cloudflare, the data volume on the Express deployment) behind
+  `vault-store.js`; these can follow the same pattern once it has some real use
+  behind it, which would retire the cap.
+- **Capability one-pager** needs a document-number prefix before it can be
+  built — it is in the spec's phase 1 list but has no entry in the numbering
+  table.
+- **Presigned uploads.** Vault files arrive as base64 in a JSON body, which
+  caps them at 25 MB. Uploading straight to the bucket would lift that.
+- Spec §9 items are unchanged: vector logo files, the deck palette migration,
+  approved legal-footer wording, the confirmed company block, and invoice
+  payment terms. See
+  [docs/document-system-integration.md](docs/document-system-integration.md).
+

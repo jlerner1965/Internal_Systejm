@@ -6,7 +6,11 @@ const { bad } = require('../validate');
 // Documents attached to expenses (receipts, itemized quotes) and invoices
 // (customer invoice PDFs, backup). Mirrors worker/src/routes/attachments.js.
 const ATTACHMENT_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
-const MAX_BYTES = 850000;
+// 800 KB, and the client compresses to the same number — see MAX_BYTES in
+// client/src/components/Attachments.jsx. If the two ever disagree the
+// compressor targets a size the server refuses, which reads to the user as a
+// photo that simply will not upload. A test holds them together.
+const MAX_BYTES = 800 * 1024;
 const MAX_PER_PARENT = 10;
 const PARENTS = { expense: 'expenses', invoice: 'invoices' };
 

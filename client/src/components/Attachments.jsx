@@ -3,10 +3,16 @@ import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, Badge } from './ui.jsx';
 
-// Documents on an expense or invoice: receipt photos and PDFs, stored in the
-// system database. Photos are downscaled in the browser before upload so a
-// phone camera shot fits the ~830 KB server cap.
-const MAX_BYTES = 850000;
+// Documents on an expense or invoice, and on a sample: receipt photos, COAs and
+// PDFs. These stay in the system database — they are small evidence sitting next
+// to the record they support, inside the same point-in-time recovery (policy §5).
+// Generated documents and vault files went to object storage; these did not.
+//
+// Because they stay in a database row they are capped, and photos are downscaled
+// here before upload so a phone camera shot fits rather than being rejected.
+// This number must match MAX_BYTES on the server routes — a compressor aiming at
+// a size the server refuses reads to the user as a photo that will not upload.
+export const MAX_BYTES = 800 * 1024;
 
 function downscale(file, maxDim, quality) {
   return new Promise((resolve, reject) => {
