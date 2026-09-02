@@ -346,3 +346,12 @@ textarea.input { resize: vertical; min-height: 58px; }
 .color-row { display: flex; gap: 8px; align-items: center; }
 .color-input { width: 38px; height: 32px; padding: 2px; border: 1px solid var(--border); border-radius: 6px; background: none; }
 .input.mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
+
+/* ---- document register ------------------------------------------------------ */
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.filters .search { flex: 1 1 220px; min-width: 180px; }
+.filters .select, .filters .input { flex: 0 1 160px; min-width: 130px; }
+.btn.small.danger { color: var(--danger-ink); border-color: #ecc4bf; }
+/* A voided document stays in the register — it must not read as a live one. */
+.table tbody tr.voided td { color: var(--ink-3); }
+.table tbody tr.voided td.strong { text-decoration: line-through; }

@@ -21,6 +21,7 @@ const NAV = [
       { to: '/samples', label: 'Samples', icon: 'beaker' },
       { to: '/orders', label: 'Sales Orders', icon: 'cart' },
       { to: '/invoices', label: 'Invoices', icon: 'invoice' },
+      { to: '/documents', label: 'Documents', icon: 'folder' },
     ],
   },
   {

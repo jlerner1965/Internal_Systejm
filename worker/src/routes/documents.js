@@ -10,16 +10,25 @@ const router = new Hono();
 // Generated files come up from the browser as base64 — the client renders them
 // (spec §6: no headless browser on Workers).
 const MAX_BYTES = 850_000;
-const FORMATS = {
+
+// What this system produces.
+const GENERATED = {
   pdf: 'application/pdf',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 };
 
-function decodeFile(b) {
+// What the vault will take on top of that: a lab COA or a signed contract
+// arrives as often as a scan as it does a PDF.
+const UPLOADED = {
+  ...GENERATED,
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp',
+};
+
+function decodeFile(b, formats = GENERATED) {
   const format = String(b.file_format || 'pdf').toLowerCase();
-  if (!FORMATS[format]) throw badReq(`Unsupported file format "${format}"`);
+  if (!formats[format]) throw badReq(`Unsupported file format "${format}"`);
   let bin;
   try {
     bin = atob(String(b.file_base64 || ''));
@@ -32,7 +41,7 @@ function decodeFile(b) {
   if (bytes.length > MAX_BYTES) {
     throw badReq(`File is too large (${Math.round(bytes.length / 1024)} KB — the limit is ${Math.round(MAX_BYTES / 1024)} KB)`);
   }
-  return { bytes, format, mime: FORMATS[format] };
+  return { bytes, format, mime: formats[format] };
 }
 
 /* ------------------------------------------------------ the register itself */
@@ -40,6 +49,7 @@ function decodeFile(b) {
 router.get('/', async (c) => c.json(await docs.listDocuments({
   doc_type: c.req.query('type'), status: c.req.query('status'),
   linked_type: c.req.query('linked_type'), linked_id: c.req.query('linked_id'),
+  customer_id: c.req.query('customer_id'), q: c.req.query('q'),
   from: c.req.query('from'), to: c.req.query('to'),
 })));
 
@@ -136,6 +146,13 @@ router.get('/:id/file', async (c) => {
 
 // Drafting is open to everyone (spec §7); issuing is what the tier matrix gates.
 router.post('/', async (c) => c.json(await docs.createDocument(await readBody(c), c.get('user').id)));
+
+// The assets vault: a file this system did not generate, filed in the same
+// register so there is one place to look for any AragoCor document.
+router.post('/upload', async (c) => {
+  const b = await readBody(c);
+  return c.json(await docs.uploadDocument(b, decodeFile(b, UPLOADED), c.get('user').id));
+});
 
 router.post('/:id/submit', async (c) => c.json(await docs.submitDocument(Number(c.req.param('id')))));
 

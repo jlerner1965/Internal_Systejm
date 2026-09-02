@@ -92,6 +92,14 @@ invoice document carries **its invoice's own number** rather than a second
 identifier. Numbers are allocated at issue so abandoned drafts burn none;
 documents are voided, never deleted; every document pins the brand version it
 was generated under, so a reissue reproduces the letterhead of its own date.
+**Documents** (the register) lists every generated document beside every filed
+one, with the customer and the source record each came from — filter by type,
+status, customer, date range, or search by number, title or customer. Row
+actions are view, download and void; a voided document keeps its number and
+stays in the list, struck through. It is also the **assets vault**: files this
+system did not generate (lab COAs, the OMRI listing, signed contracts, as PDFs
+or scans) are filed in the same register, carrying no document number.
+
 **Settings → Brand** shows the active version — swatches with tokens and roles,
 type roles with their PDF and Office fallbacks, the logo previewed on the dark
 ground it requires with its 1.2 in size cap, the company block, both legal
@@ -217,6 +225,6 @@ worker/            Cloudflare Workers + D1 port (production) — same rules
 `GET /actual`, `GET /payment-schedule.csv|.xlsx?month=`)
 `GET|POST /api/samples` (+ `/approve /reject /pull /ship /close /followups /documents` — ≤ 50 lb standard
 grades auto-approve; ship requires a COA + tracking; closing requires an outcome) · `GET /api/samples/metrics`
-`GET|POST /api/documents` (+ `/:id/submit /approve /reject /issue /revise /void`, `GET /:id/file`,
-`GET /invoice-data/:invoiceId`) · `GET /api/brand` (+ `POST` admin, `/versions/:v`, `/versions/:v/restore`)
+`GET|POST /api/documents` (+ `/upload`, `/:id/submit /approve /reject /issue /revise /void`,
+`GET /:id/file`, `GET /invoice-data/:invoiceId`; list filters `?type= &status= &customer_id= &from= &to= &q=`) · `GET /api/brand` (+ `POST` admin, `/versions/:v`, `/versions/:v/restore`)
 `GET /api/dashboard` · `GET|POST|PUT /api/users` (admin)

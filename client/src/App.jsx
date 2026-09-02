@@ -18,6 +18,7 @@ import Shipments from './pages/Shipments.jsx';
 import Equipment from './pages/Equipment.jsx';
 import Users from './pages/Users.jsx';
 import Brand from './pages/Brand.jsx';
+import Documents from './pages/Documents.jsx';
 
 function Protected() {
   const { user, loading } = useAuth();
@@ -47,6 +48,7 @@ export default function App() {
           <Route path="/shipments" element={<Shipments />} />
           <Route path="/equipment" element={<Equipment />} />
           <Route path="/users" element={<Users />} />
+          <Route path="/documents" element={<Documents />} />
           <Route path="/brand" element={<Brand />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

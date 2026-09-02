@@ -236,12 +236,12 @@ await call('POST', `/api/orders/${dOrder.data.id}/confirm`, { cookie: shane });
 const dInvoice = await call('POST', `/api/orders/${dOrder.data.id}/invoice`, { cookie: shane, body: { issue_date: '2026-09-02', due_date: '2026-10-02' } });
 assert.equal(dInvoice.status, 201, JSON.stringify(dInvoice.data));
 const invId = dInvoice.data.invoice_id;
-const invRow = raw.prepare('SELECT invoice_number FROM invoices WHERE id = ?').get(invId);
+const invRow0 = raw.prepare('SELECT invoice_number FROM invoices WHERE id = ?').get(invId);
 
 // the Sales record maps into Invoice.tsx's InvoiceData shape
 const mapped = await call('GET', `/api/documents/invoice-data/${invId}`, { cookie: shane });
 assert.equal(mapped.status, 200);
-assert.equal(mapped.data.docNumber, invRow.invoice_number);
+assert.equal(mapped.data.docNumber, invRow0.invoice_number);
 assert.equal(mapped.data.terms, 'Net 30');
 assert.equal(mapped.data.lines[0].unit, 'tons');
 assert.equal(mapped.data.lines[0].amount, 3000);
@@ -250,7 +250,7 @@ assert.deepEqual(mapped.data.remittance, [], 'no payment copy is invented (spec 
 
 // draft burns no number; the tier comes from the §4 matrix on the total
 const dDoc = await call('POST', '/api/documents', { cookie: shane, body: {
-  doc_type: 'invoice', title: `Invoice ${invRow.invoice_number}`,
+  doc_type: 'invoice', title: `Invoice ${invRow0.invoice_number}`,
   linked_type: 'invoice', linked_id: invId, amount: 3000,
 } });
 assert.equal(dDoc.status, 200, JSON.stringify(dDoc.data));
@@ -274,7 +274,7 @@ assert.equal(second.data.satisfied, true);
 const issued = await call('POST', `/api/documents/${dDoc.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } });
 assert.equal(issued.status, 200, JSON.stringify(issued.data));
 assert.equal(issued.data.status, 'issued');
-assert.equal(issued.data.doc_number, invRow.invoice_number, 'the document reuses the invoice number');
+assert.equal(issued.data.doc_number, invRow0.invoice_number, 'the document reuses the invoice number');
 
 // the stored bytes come back down
 const fileRes = await worker.fetch(new Request(`https://aragocor.test/api/documents/${dDoc.data.id}/file?download=1`, { headers: { Cookie: shane } }), env, {});
@@ -291,7 +291,7 @@ assert.ok(fileBytes.equals(expectedBytes), 'the downloaded file is byte-identica
 // a reissue keeps the number and records a revision
 const revised = await call('POST', `/api/documents/${dDoc.data.id}/revise`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf', note: 'Corrected freight' } });
 assert.equal(revised.status, 200, JSON.stringify(revised.data));
-assert.equal(revised.data.doc_number, invRow.invoice_number);
+assert.equal(revised.data.doc_number, invRow0.invoice_number);
 assert.equal(revised.data.revisions.length, 1);
 
 // a quote allocates from the register instead
@@ -306,6 +306,42 @@ assert.equal(voided.data.status, 'void');
 assert.equal(voided.data.void_reason, 'Superseded');
 const stillThere = await call('GET', `/api/documents/${dDoc.data.id}`, { cookie: shane });
 assert.equal(stillThere.status, 200, 'the register row survives a void');
+
+// ---- register + assets vault -------------------------------------------------
+// The row label has to survive the join chain on D1, not just on SQLite.
+const reg = await call('GET', '/api/documents', { cookie: shane });
+assert.equal(reg.status, 200);
+const invRow = reg.data.find((d) => d.doc_number === invRow0.invoice_number);
+assert.ok(invRow, 'the issued invoice document is in the register');
+assert.equal(invRow.customer, 'GEO', 'the register resolves the customer through the invoice');
+assert.equal(invRow.source, invRow0.invoice_number, 'and points back at the record it came from');
+
+const byCustomer = await call('GET', `/api/documents?customer_id=${geo.id}`, { cookie: shane });
+assert.ok(byCustomer.data.length >= 1);
+assert.ok(byCustomer.data.every((d) => d.customer_id === geo.id));
+const byType = await call('GET', '/api/documents?type=quote', { cookie: shane });
+assert.ok(byType.data.every((d) => d.doc_type === 'quote'));
+const searched = await call('GET', `/api/documents?q=${encodeURIComponent(invRow0.invoice_number)}`, { cookie: shane });
+assert.ok(searched.data.length >= 1, 'search finds a document by its number');
+assert.equal((await call('GET', '/api/documents?q=zzzznothing', { cookie: shane })).data.length, 0);
+
+// the vault: a file this system did not generate
+const uploaded = await call('POST', '/api/documents/upload', { cookie: andrew, body: {
+  title: 'OMRI listing 2026', file_base64: FAKE_PDF, file_format: 'pdf',
+  linked_type: 'customer', linked_id: geo.id,
+} });
+assert.equal(uploaded.status, 200, JSON.stringify(uploaded.data));
+assert.equal(uploaded.data.doc_type, 'uploaded');
+assert.equal(uploaded.data.status, 'issued');
+assert.equal(uploaded.data.doc_number, null, 'the register does not number what it did not produce');
+
+const upRes = await worker.fetch(new Request(`https://aragocor.test/api/documents/${uploaded.data.id}/file`, { headers: { Cookie: shane } }), env, {});
+assert.equal(upRes.status, 200);
+const upBytes = Buffer.from(await upRes.arrayBuffer());
+assert.ok(upBytes.equals(Buffer.from(FAKE_PDF, 'base64')), 'the vault returns the bytes that went in');
+
+assert.equal((await call('POST', '/api/documents/upload', { cookie: andrew, body: { file_base64: FAKE_PDF, file_format: 'pdf' } })).status, 400,
+  'an upload with no title is refused — it would be unfindable');
 
 // ---- Brand screen: versioned saves on D1 ------------------------------------
 // The flip has to be atomic and ordered: idx_brand_config_active permits one

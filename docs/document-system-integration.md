@@ -6,9 +6,9 @@ brief). Both of those describe the module as designed. This file records how it
 lands **in this repository**, where that differed from the brief, and what is
 still open.
 
-Status: **Tasks 1, 2 and 3 complete** — migration and brand seed, the
-Settings → Brand screen, and invoice generation end to end. Task 4 (register UI
-/ vault) and Task 5 (quote template) not started.
+Status: **Tasks 1, 2, 3 and 4 complete** — migration and brand seed, the
+Settings → Brand screen, invoice generation end to end, and the register with
+its assets vault. Task 5 (quote template) not started.
 
 ---
 
@@ -280,7 +280,55 @@ The logo is served from `client/public/brand/aragocor-logo.png`, the path
 
 ---
 
-## 6. Verified on D1
+## 6. Task 4 — the register and the assets vault
+
+`GET /api/documents` filters on type, status, customer, date range and a free
+search over number, title and customer name. Filters combine.
+
+Two things the query does that the UI would otherwise need six endpoints for:
+
+- **It resolves the customer.** A document reaches its customer by a different
+  road depending on what it links to — an invoice and an order carry a
+  `customer_id`, so does a sample, and a customer document *is* the customer —
+  so the joins are done once in `LIST_SQL` and coalesced.
+- **It resolves the source.** The invoice number, order number, sample number
+  or expense number of the record the document came from, so a row can point
+  back at where it started.
+
+Dates filter on `COALESCE(issued_at, created_at)`: for an issued document the
+issue date is what anyone will look for, not the day the draft was opened.
+
+### The vault
+
+`POST /api/documents/upload` files something this system did not generate — a
+lab COA, the OMRI listing, a signed contract — into the same register, in one
+step. It lands `issued` and **unnumbered**: nothing was drafted or approved, and
+the sequences belong to documents AragoCor produced. It can still be voided,
+because the register is the audit trail either way.
+
+Uploads accept images as well as the generated formats — a COA or a signed
+contract arrives as a scan as often as a PDF — and the browser downscales photos
+before upload using the same `prepareFile` the attachments already use. The two
+format sets are kept apart: a *generated* document may not claim to be a JPEG.
+
+### The page
+
+Browsable list with the filter bar, and per row: view, download, and — for
+managers — void. A voided row keeps its number, dims, and strikes through the
+number so it cannot be mistaken for a live document.
+
+The detail view leads with the record — type, status, brand version, who created
+it, size — then the approval history, then the revisions, and only then the file
+itself. That order is deliberate: the file is one click from being downloaded,
+whereas the approval trail and the revision history are the reasons to open the
+register at all.
+
+**There is no delete action, because there is no delete route.** A test asserts
+that `DELETE /api/documents/:id` does not exist and the row survives.
+
+---
+
+## 7. Verified on D1
 
 The flow was run end to end against a real D1 database in `workerd`
 (`wrangler dev --local`) rather than the hand-written node:sqlite shim the smoke
@@ -340,7 +388,7 @@ or the **Deploy to Cloudflare** action with `seed: skip`, which does both.
 
 ---
 
-## 7. Open questions
+## 8. Open questions
 
 ### The INV number space — needs a decision
 
@@ -422,7 +470,7 @@ Still worth deciding before Task 4 puts presentations in the vault.
 
 ---
 
-## 8. Tests
+## 9. Tests
 
 `server/test/documents.test.js` — 28 tests covering the brand seed, the loader's
 merge and fallback, version pinning, sequence priming, the register's guarantees
@@ -435,6 +483,12 @@ raise an invoice in Sales, map it, register it, walk the approval tier, issue,
 download the stored bytes, reissue, void. The worker smoke test walks the same
 flow against a D1 shim, so both backends are held to the same behaviour.
 
+`server/test/document-register.test.js` — 16 tests on browsing and the row
+actions: the customer and source resolve through each link type, filters combine,
+search matches number/title/customer, an uploaded file is a register row that
+carries no number and returns its bytes unchanged, a reissue keeps the number, a
+void needs a reason and leaves the row browsable, and there is no delete.
+
 `server/test/brand-screen.test.js` — 15 tests on the versioning rules: a save
 writes a new version and leaves the old one byte-identical, exactly one version
 is active, a document's pin does not move when the brand changes, validation
@@ -442,7 +496,8 @@ refuses bad input, and only admins may edit.
 
 ```bash
 npm run generate --prefix server   # rebuild the derived artifacts
-npm test --prefix server           # 77 tests: 17 samples + 28 documents + 17 invoice documents + 15 brand screen
+npm test --prefix server           # 93 tests: 17 samples + 28 documents + 17 invoice documents
+                                   #           + 15 brand screen + 16 register & vault
 npm test --prefix client           # 8 template checks — renders real PDFs
 npm test --prefix worker           # worker smoke test, documents + brand flows included
 ```

@@ -10,11 +10,26 @@ const router = express.Router();
 // Generated PDFs come up from the browser as base64 — the client renders them
 // (spec §6: no headless browser on Workers).
 const MAX_BYTES = 850_000;
-const FORMATS = { pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
 
-function decodeFile(b) {
+// What this system produces.
+const GENERATED = {
+  pdf: 'application/pdf',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+};
+
+// What the vault will take on top of that. A lab COA or a signed contract
+// arrives as often as a scan as it does a PDF, so images belong here — but not
+// in the set a generated document may claim to be.
+const UPLOADED = {
+  ...GENERATED,
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp',
+};
+
+function decodeFile(b, formats = GENERATED) {
   const format = String(b.file_format || 'pdf').toLowerCase();
-  if (!FORMATS[format]) throw new docs.DocError(400, `Unsupported file format "${format}"`);
+  if (!formats[format]) throw new docs.DocError(400, `Unsupported file format "${format}"`);
   let bin;
   try {
     bin = Buffer.from(String(b.file_base64 || ''), 'base64');
@@ -25,7 +40,7 @@ function decodeFile(b) {
   if (bin.length > MAX_BYTES) {
     throw new docs.DocError(400, `File is too large (${Math.round(bin.length / 1024)} KB — the limit is ${Math.round(MAX_BYTES / 1024)} KB)`);
   }
-  return { bytes: bin, format, mime: FORMATS[format] };
+  return { bytes: bin, format, mime: formats[format] };
 }
 
 // Service errors carry their own status; anything else is a genuine 500.
@@ -44,6 +59,7 @@ router.get('/', (req, res) => {
   res.json(docs.listDocuments({
     doc_type: req.query.type, status: req.query.status,
     linked_type: req.query.linked_type, linked_id: req.query.linked_id,
+    customer_id: req.query.customer_id, q: req.query.q,
     from: req.query.from, to: req.query.to,
   }));
 });
@@ -143,6 +159,11 @@ router.get('/:id/file', (req, res) => {
 
 // Drafting is open to everyone (spec §7); issuing is what the tier matrix gates.
 router.post('/', (req, res) => handle(res, () => docs.createDocument(req.body || {}, req.user.id)));
+
+// The assets vault: a file this system did not generate, filed in the same
+// register so there is one place to look for any AragoCor document.
+router.post('/upload', (req, res) =>
+  handle(res, () => docs.uploadDocument(req.body || {}, decodeFile(req.body || {}, UPLOADED), req.user.id)));
 
 router.post('/:id/submit', (req, res) => handle(res, () => docs.submitDocument(Number(req.params.id))));
 

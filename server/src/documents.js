@@ -75,12 +75,35 @@ function approvalState(doc) {
 
 /* ------------------------------------------------------------------ reading */
 
+/**
+ * The register has to say who each document is FOR, and a document reaches its
+ * customer by a different road depending on what it is linked to: an invoice
+ * and an order carry a customer_id, a sample carries one too, a customer
+ * document is the customer. Resolving that here keeps the browsing UI from
+ * having to fetch six other endpoints to label one row.
+ *
+ * `source` is the human reference for the linked record — the invoice number,
+ * the order number, the sample number — so the register can point back at
+ * whatever the document came from.
+ */
 const LIST_SQL = `
   SELECT d.*, u.full_name AS created_by_name, v.full_name AS voided_by_name,
-         (SELECT COUNT(*) FROM document_revisions r WHERE r.document_id = d.id) AS revision_count
+         (SELECT COUNT(*) FROM document_revisions r WHERE r.document_id = d.id) AS revision_count,
+         COALESCE(ci.id, co.id, cs.id, cc.id)          AS customer_id,
+         COALESCE(ci.name, co.name, cs.name, cc.name)  AS customer,
+         COALESCE(i.invoice_number, o.order_number, sa.sample_no, e.expense_number, ms.code) AS source
     FROM documents d
     JOIN users u ON u.id = d.created_by
-    LEFT JOIN users v ON v.id = d.voided_by`;
+    LEFT JOIN users v ON v.id = d.voided_by
+    LEFT JOIN invoices  i  ON d.linked_type = 'invoice'  AND i.id  = d.linked_id
+    LEFT JOIN customers ci ON ci.id = i.customer_id
+    LEFT JOIN orders    o  ON d.linked_type = 'sale'     AND o.id  = d.linked_id
+    LEFT JOIN customers co ON co.id = o.customer_id
+    LEFT JOIN samples   sa ON d.linked_type = 'sample'   AND sa.id = d.linked_id
+    LEFT JOIN customers cs ON cs.id = sa.customer_id
+    LEFT JOIN customers cc ON d.linked_type = 'customer' AND cc.id = d.linked_id
+    LEFT JOIN expenses  e  ON d.linked_type = 'expense'  AND e.id  = d.linked_id
+    LEFT JOIN mine_sites ms ON d.linked_type = 'site'    AND ms.id = d.linked_id`;
 
 function listDocuments(filters = {}) {
   const clauses = [];
@@ -89,8 +112,19 @@ function listDocuments(filters = {}) {
   if (filters.status) { clauses.push('d.status = ?'); params.push(filters.status); }
   if (filters.linked_type) { clauses.push('d.linked_type = ?'); params.push(filters.linked_type); }
   if (filters.linked_id) { clauses.push('d.linked_id = ?'); params.push(Number(filters.linked_id)); }
-  if (filters.from) { clauses.push('date(d.created_at) >= date(?)'); params.push(filters.from); }
-  if (filters.to) { clauses.push('date(d.created_at) <= date(?)'); params.push(filters.to); }
+  if (filters.customer_id) {
+    clauses.push('COALESCE(ci.id, co.id, cs.id, cc.id) = ?');
+    params.push(Number(filters.customer_id));
+  }
+  // Dates filter on the issue date where there is one: for an issued document
+  // that is the date anyone would look for, not the day the draft was started.
+  if (filters.from) { clauses.push('date(COALESCE(d.issued_at, d.created_at)) >= date(?)'); params.push(filters.from); }
+  if (filters.to) { clauses.push('date(COALESCE(d.issued_at, d.created_at)) <= date(?)'); params.push(filters.to); }
+  if (filters.q) {
+    clauses.push(`(d.doc_number LIKE ? OR d.title LIKE ? OR COALESCE(ci.name, co.name, cs.name, cc.name) LIKE ?)`);
+    const like = `%${String(filters.q).trim()}%`;
+    params.push(like, like, like);
+  }
   const where = clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '';
   return all(`${LIST_SQL}${where} ORDER BY d.id DESC`, ...params);
 }
@@ -252,6 +286,37 @@ function readFile(fileKey) {
 }
 
 /**
+ * Put a file that this system did not generate into the register — a lab COA,
+ * the OMRI listing, a signed contract. The point of the vault is that there is
+ * one place to look for any AragoCor document, not two.
+ *
+ * It lands issued and unnumbered: nothing was drafted or approved, and the
+ * register's sequences belong to documents this system produced. It can still
+ * be voided, because the register is the audit trail either way.
+ */
+function uploadDocument(input, file, userId) {
+  if (!input.title || !String(input.title).trim()) {
+    throw new DocError(400, 'A title is required so the file can be found again');
+  }
+  return tx(() => {
+    const brand = loadActiveBrand();
+    const r = run(
+      `INSERT INTO documents
+         (doc_type, title, linked_type, linked_id, site_code, brand_version,
+          template_version, status, file_format, file_size, created_by, issued_at)
+       VALUES ('uploaded', ?, ?, ?, ?, ?, 1, 'issued', ?, ?, ?, datetime('now'))`,
+      String(input.title).trim(),
+      input.linked_type ?? null, input.linked_id ?? null, input.site_code ?? null,
+      brand.version, file.format, file.bytes.length, userId
+    );
+    const id = Number(r.lastInsertRowid);
+    const fileKey = storeFile(id, file);
+    run('UPDATE documents SET file_key = ? WHERE id = ?', fileKey, id);
+    return getDocument(id);
+  });
+}
+
+/**
  * A reissue keeps the original number. It records a revision and replaces the
  * current file; the number a customer already has stays the number.
  */
@@ -289,6 +354,6 @@ function voidDocument(id, reason, userId) {
 module.exports = {
   DocError, DOC_TYPES, APPROVAL_GATED,
   requirementFor, approvalState,
-  listDocuments, getDocument, createDocument, submitDocument, decideDocument,
+  listDocuments, getDocument, createDocument, submitDocument, decideDocument, uploadDocument,
   issueDocument, reviseDocument, voidDocument, readFile, storeFile,
 };
