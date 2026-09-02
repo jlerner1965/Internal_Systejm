@@ -24,11 +24,23 @@ raw.exec(fs.readFileSync(path.join(workerDir, 'schema.sql'), 'utf8'));
 raw.exec(fs.readFileSync(path.join(workerDir, 'seed-demo.sql'), 'utf8'));
 
 // ---- minimal D1 shim over node:sqlite ---------------------------------------
+// Real D1 hands BLOB columns back as a plain array of byte values, where
+// node:sqlite returns a Buffer. The shim has to do the same or it cannot catch
+// code that passes a stored file straight to new Response() — which downloads
+// as the ASCII text "37,80,68,..." instead of the file.
+const asD1Row = (row) => {
+  if (!row) return row;
+  for (const [k, v] of Object.entries(row)) {
+    if (v instanceof Uint8Array || Buffer.isBuffer(v)) row[k] = Array.from(v);
+  }
+  return row;
+};
+
 const bound = (sql, params) => ({
   _sql: sql,
   _params: params,
-  first: async () => raw.prepare(sql).get(...params) ?? null,
-  all: async () => ({ results: raw.prepare(sql).all(...params) }),
+  first: async () => asD1Row(raw.prepare(sql).get(...params)) ?? null,
+  all: async () => ({ results: raw.prepare(sql).all(...params).map(asD1Row) }),
   run: async () => {
     const r = raw.prepare(sql).run(...params);
     return { meta: { changes: r.changes, last_row_id: Number(r.lastInsertRowid) } };
@@ -133,6 +145,16 @@ const badDoc = await call('POST', `/api/samples/${s1.data.id}/documents`, { cook
 assert.equal(badDoc.status, 400);
 const coaUp = await call('POST', `/api/samples/${s1.data.id}/documents`, { cookie: shane, body: { doc_type: 'coa', filename: 'coa.pdf', mime: 'application/pdf', data_base64: pdfB64 } });
 assert.equal(coaUp.status, 201, JSON.stringify(coaUp.data));
+
+// The COA has to come back down as the bytes that went up. This route and the
+// attachments one serve stored files straight from D1, which returns BLOBs as
+// number arrays — serving one unnormalized turns the file into ASCII digits.
+const coaRes = await worker.fetch(new Request(`https://aragocor.test/api/samples/${s1.data.id}/documents/${coaUp.data.id}`, { headers: { Cookie: shane } }), env, {});
+assert.equal(coaRes.status, 200, 'the stored COA is served');
+const coaBytes = Buffer.from(await coaRes.arrayBuffer());
+const coaExpected = Buffer.from(pdfB64, 'base64');
+assert.equal(coaBytes.length, coaExpected.length, 'a sample COA is not re-serialized on the way out');
+assert.ok(coaBytes.equals(coaExpected), 'the COA downloads byte-identical');
 const shipped = await call('POST', `/api/samples/${s1.data.id}/ship`, { cookie: shane, body: { carrier: 'UPS', tracking_number: '1Z-TEST', date: '2026-08-21' } });
 assert.equal(shipped.status, 200, JSON.stringify(shipped.data));
 assert.equal(shipped.data.next_followup_at, '2026-08-28');
@@ -260,6 +282,11 @@ assert.equal(fileRes.status, 200);
 assert.equal(fileRes.headers.get('content-type'), 'application/pdf');
 const fileBytes = Buffer.from(await fileRes.arrayBuffer());
 assert.equal(fileBytes.toString('utf8', 0, 8), '%PDF-1.4', 'bytes stored are bytes served');
+// D1 returns BLOBs as number arrays; serving one without normalizing turns the
+// file into the ASCII text "37,80,68,...". Guard the byte count and the bytes.
+const expectedBytes = Buffer.from(FAKE_PDF, 'base64');
+assert.equal(fileBytes.length, expectedBytes.length, 'the stored file is not re-serialized on the way out');
+assert.ok(fileBytes.equals(expectedBytes), 'the downloaded file is byte-identical to the one issued');
 
 // a reissue keeps the number and records a revision
 const revised = await call('POST', `/api/documents/${dDoc.data.id}/revise`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf', note: 'Corrected freight' } });

@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { get, all } from '../db.js';
+import { get, all, blobBytes } from '../db.js';
 import { requireRole } from '../auth.js';
 import { badReq, isStr, readBody } from '../validate.js';
 import * as docs from '../documents.js';
@@ -123,7 +123,7 @@ router.get('/:id/file', async (c) => {
   const file = await docs.readFile(doc.file_key);
   if (!file) return c.json({ error: 'The stored file is missing' }, 404);
   const name = `${doc.doc_number || doc.title.replace(/[^\w.-]+/g, '-')}.${doc.file_format || 'pdf'}`;
-  return new Response(file.data, {
+  return new Response(blobBytes(file.data), {
     headers: {
       'Content-Type': file.mime,
       'Content-Disposition': `${c.req.query('download') ? 'attachment' : 'inline'}; filename="${name}"`,

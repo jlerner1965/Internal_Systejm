@@ -20,6 +20,24 @@ const d1 = () => currentEnv().DB;
 // D1 rejects `undefined` bindings — normalize optional values.
 export const N = (v) => (v === undefined || v === '' ? null : v);
 
+/**
+ * D1 hands BLOB columns back as a plain array of byte values — not an
+ * ArrayBuffer and not a typed array, which is what node:sqlite returns on the
+ * Express side. Passing that array straight to `new Response()` stringifies it,
+ * so the file downloads as the ASCII text "37,80,68,..." instead of its bytes:
+ * a 51-byte PNG arrives as 131 bytes of digits and commas.
+ *
+ * Every read of a stored file goes through here. It accepts whatever D1 hands
+ * over — array, ArrayBuffer or view — so it keeps working if that changes.
+ */
+export function blobBytes(value) {
+  if (value == null) return new Uint8Array(0);
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  if (Array.isArray(value)) return Uint8Array.from(value);
+  return new Uint8Array(value);
+}
+
 const bindAll = (stmt, params) => stmt.bind(...params.map(N));
 
 export async function get(sql, ...params) {

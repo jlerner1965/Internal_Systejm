@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { get, all, run } from '../db.js';
+import { get, all, run, blobBytes } from '../db.js';
 import { requireRole } from '../auth.js';
 import { badReq, isStr, isPos, isDate, isId, today, readBody } from '../validate.js';
 import * as svc from '../services.js';
@@ -175,7 +175,7 @@ router.get('/:id/documents/:docId', async (c) => {
     Number(c.req.param('docId')), Number(c.req.param('id'))
   );
   if (!row) return c.json({ error: 'Document not found' }, 404);
-  return new Response(row.data, {
+  return new Response(blobBytes(row.data), {
     headers: {
       'Content-Type': row.mime,
       'Content-Disposition': `inline; filename="${row.filename.replace(/"/g, '')}"`,

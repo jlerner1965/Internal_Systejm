@@ -211,6 +211,66 @@ The logo is served from `client/public/brand/aragocor-logo.png`, the path
 
 ---
 
+## 3b. Verified on D1
+
+The flow was run end to end against a real D1 database in `workerd`
+(`wrangler dev --local`) rather than the hand-written node:sqlite shim the smoke
+test uses. `schema.sql` and the demo seed applied cleanly, and one invoice went
+the whole way:
+
+| Step | Result |
+|---|---|
+| `GET /documents/invoice-data/1` | mapped `INV-2026-0001`, GEO, 1,500 tons ARG-B @ 240, Net 30 |
+| Draft registered | no number, `brand_version` 1 pinned |
+| Issue before approval | refused — needs 3 approvals, 2 executive ($360,000 is the capital tier) |
+| Self-approval by the creator | refused (policy §4) |
+| donald + nick + amit | satisfied: 3 of 3, 2 of 2 executive |
+| Issue | `INV-2026-0001`, `documents/1/v1.pdf`, 3,916 bytes |
+| Download | byte-identical to the PDF that was rendered |
+
+The PDF was rendered from the live D1 data through the real template, not a
+stand-in: header band `#0E3540` at 79 pt on Letter, the GEO line with its grade
+and unit, `USD 360,000.00`, legal footer and `Page 1 of 1`.
+
+**This run found a bug that no amount of SQLite testing would have.** D1 hands
+BLOB columns back as a plain array of byte values, where `node:sqlite` returns a
+Buffer. Passing that array to `new Response()` stringifies it, so a stored file
+downloads as the ASCII text `37,80,68,...` — the 3,916-byte invoice came back as
+13,474 bytes of digits and commas.
+
+The same line was already in two routes that predate this module:
+
+- `routes/attachments.js` — expense receipts (policy §5 evidence) and invoice
+  attachments;
+- `routes/samples.js` — sample COAs, spec sheets and SDS.
+
+Both were verified broken the same way (a 51-byte PNG came back as 131 bytes
+with a different checksum) and both are fixed. The Express deployment was never
+affected — it wraps reads in `Buffer.from()`, which handles either shape.
+
+All three now go through `blobBytes()` in `db.js`. The smoke test's D1 shim was
+changed to return BLOBs as number arrays like the real thing, so the gap that
+hid this is closed, and byte-identity assertions on the invoice PDF and the
+sample COA both fail if the normalization is removed — checked by removing it.
+
+### What has still not been run against the live database
+
+Nothing has touched the production D1. This session has no Cloudflare
+credentials and `wrangler login` needs a browser, so the check above used a
+local D1 in workerd. Same engine, same bindings, same BLOB behaviour — but the
+live migration still has to be applied by someone who can authenticate:
+
+```bash
+cd worker
+export CLOUDFLARE_API_TOKEN=...
+npx wrangler d1 execute aragocor --remote -y --file schema.sql
+npx wrangler d1 execute aragocor --remote -y --file patches/live.sql
+```
+
+or the **Deploy to Cloudflare** action with `seed: skip`, which does both.
+
+---
+
 ## 4. Open questions
 
 ### The INV number space — needs a decision

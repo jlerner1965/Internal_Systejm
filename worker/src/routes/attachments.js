@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { get, all, run } from '../db.js';
+import { get, all, run, blobBytes } from '../db.js';
 import { requireRole } from '../auth.js';
 import { badReq, readBody } from '../validate.js';
 
@@ -48,7 +48,7 @@ const attachments = new Hono();
 attachments.get('/file/:id', async (c) => {
   const row = await get('SELECT filename, mime, data FROM attachments WHERE id = ?', Number(c.req.param('id')));
   if (!row) return c.json({ error: 'Attachment not found' }, 404);
-  return new Response(row.data, {
+  return new Response(blobBytes(row.data), {
     headers: {
       'Content-Type': row.mime,
       'Content-Disposition': `inline; filename="${row.filename.replace(/"/g, '')}"`,
