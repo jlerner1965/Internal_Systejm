@@ -192,5 +192,93 @@ const mvQb = raw.prepare(`SELECT id FROM stock_movements WHERE source='sample' A
 const delMv = await call('DELETE', `/api/inventory/movements/${mvQb.id}`, { cookie: shane });
 assert.equal(delMv.status, 409);
 
+// ---- documents module: the invoice flow, same rules as the Express side ----
+// A stand-in for what @react-pdf/renderer produces in the browser.
+const FAKE_PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n').toString('base64');
+
+// brand config seeded and loading from D1, not the static fallback
+const brandRes = await call('GET', '/api/documents/brand', { cookie: shane });
+assert.equal(brandRes.status, 200);
+assert.equal(brandRes.data.source, 'db', 'the seeded brand row is what loads');
+assert.equal(brandRes.data.version, 1);
+assert.equal(brandRes.data.colors.ink, '#0E3540');
+assert.equal(brandRes.data.logo.maxWidthIn, 1.2, 'the raster cap stays a code decision');
+
+// an invoice raised through Sales, then rendered as a document
+const dOrder = await call('POST', '/api/orders', { cookie: shane, body: {
+  customer_id: geo.id, warehouse_id: plant.id, order_date: '2026-09-02',
+  items: [{ mineral_id: bulk.id, quantity: 12, unit_price: 250 }],
+} });
+assert.equal(dOrder.status, 201, JSON.stringify(dOrder.data));
+await call('POST', `/api/orders/${dOrder.data.id}/confirm`, { cookie: shane });
+const dInvoice = await call('POST', `/api/orders/${dOrder.data.id}/invoice`, { cookie: shane, body: { issue_date: '2026-09-02', due_date: '2026-10-02' } });
+assert.equal(dInvoice.status, 201, JSON.stringify(dInvoice.data));
+const invId = dInvoice.data.invoice_id;
+const invRow = raw.prepare('SELECT invoice_number FROM invoices WHERE id = ?').get(invId);
+
+// the Sales record maps into Invoice.tsx's InvoiceData shape
+const mapped = await call('GET', `/api/documents/invoice-data/${invId}`, { cookie: shane });
+assert.equal(mapped.status, 200);
+assert.equal(mapped.data.docNumber, invRow.invoice_number);
+assert.equal(mapped.data.terms, 'Net 30');
+assert.equal(mapped.data.lines[0].unit, 'tons');
+assert.equal(mapped.data.lines[0].amount, 3000);
+assert.equal(mapped.data.total, 3000);
+assert.deepEqual(mapped.data.remittance, [], 'no payment copy is invented (spec §9 item 5)');
+
+// draft burns no number; the tier comes from the §4 matrix on the total
+const dDoc = await call('POST', '/api/documents', { cookie: shane, body: {
+  doc_type: 'invoice', title: `Invoice ${invRow.invoice_number}`,
+  linked_type: 'invoice', linked_id: invId, amount: 3000,
+} });
+assert.equal(dDoc.status, 200, JSON.stringify(dDoc.data));
+assert.equal(dDoc.data.doc_number, null, 'no number at draft');
+assert.equal(dDoc.data.brand_version, 1, 'brand pinned at generation');
+assert.equal(dDoc.data.requirement.count, 2, '$3,000 needs two approvers');
+
+// issue is refused until the tier is satisfied
+const early = await call('POST', `/api/documents/${dDoc.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } });
+assert.equal(early.status, 409);
+
+await call('POST', `/api/documents/${dDoc.data.id}/submit`, { cookie: shane });
+const selfApprove = await call('POST', `/api/documents/${dDoc.data.id}/approve`, { cookie: shane });
+assert.equal(selfApprove.status, 409, 'no self-approval (policy §4)');
+
+const donald = await login('donald'); // an executive, for the two-approver tier
+await call('POST', `/api/documents/${dDoc.data.id}/approve`, { cookie: donald });
+const second = await call('POST', `/api/documents/${dDoc.data.id}/approve`, { cookie: nick });
+assert.equal(second.data.satisfied, true);
+
+const issued = await call('POST', `/api/documents/${dDoc.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } });
+assert.equal(issued.status, 200, JSON.stringify(issued.data));
+assert.equal(issued.data.status, 'issued');
+assert.equal(issued.data.doc_number, invRow.invoice_number, 'the document reuses the invoice number');
+
+// the stored bytes come back down
+const fileRes = await worker.fetch(new Request(`https://aragocor.test/api/documents/${dDoc.data.id}/file?download=1`, { headers: { Cookie: shane } }), env, {});
+assert.equal(fileRes.status, 200);
+assert.equal(fileRes.headers.get('content-type'), 'application/pdf');
+const fileBytes = Buffer.from(await fileRes.arrayBuffer());
+assert.equal(fileBytes.toString('utf8', 0, 8), '%PDF-1.4', 'bytes stored are bytes served');
+
+// a reissue keeps the number and records a revision
+const revised = await call('POST', `/api/documents/${dDoc.data.id}/revise`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf', note: 'Corrected freight' } });
+assert.equal(revised.status, 200, JSON.stringify(revised.data));
+assert.equal(revised.data.doc_number, invRow.invoice_number);
+assert.equal(revised.data.revisions.length, 1);
+
+// a quote allocates from the register instead
+const quote = await call('POST', '/api/documents', { cookie: shane, body: { doc_type: 'quote', title: 'Quotation', amount: 200 } });
+const quoteIssued = await call('POST', `/api/documents/${quote.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } });
+assert.equal(quoteIssued.status, 200, JSON.stringify(quoteIssued.data));
+assert.match(quoteIssued.data.doc_number, /^QTE-\d{4}-\d{4}$/);
+
+// voided, never deleted
+const voided = await call('POST', `/api/documents/${dDoc.data.id}/void`, { cookie: shane, body: { reason: 'Superseded' } });
+assert.equal(voided.data.status, 'void');
+assert.equal(voided.data.void_reason, 'Superseded');
+const stillThere = await call('GET', `/api/documents/${dDoc.data.id}`, { cookie: shane });
+assert.equal(stillThere.status, 200, 'the register row survives a void');
+
 console.log('WORKER SMOKE TEST PASSED');
 for (const s of ['', '-wal', '-shm']) fs.rmSync(dbPath + s, { force: true });

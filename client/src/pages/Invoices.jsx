@@ -1,9 +1,12 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, Modal, Field, SelectInput, StatusBadge, Badge, EmptyState, num } from '../components/ui.jsx';
 import { fmtMoney, fmtNum, fmtDate, todayISO } from '../format.js';
 import Attachments from '../components/Attachments.jsx';
+// @react-pdf/renderer is ~1.2 MB and only matters once someone actually
+// generates a document, so it is split out of the main bundle.
+const InvoiceDocument = lazy(() => import('../components/InvoiceDocument.jsx'));
 
 function InvoiceForm({ customers, onClose, onSaved }) {
   const [form, setForm] = useState({ customer_id: '', issue_date: todayISO(), due_date: '', notes: '', site_code: 'CA-STK-01' });
@@ -224,6 +227,7 @@ export default function Invoices() {
   const { data: customers } = useLoad(() => api('/customers'));
   const [openId, setOpenId] = useState(null);
   const [creating, setCreating] = useState(false);
+  const [docFor, setDocFor] = useState(null); // the invoice whose PDF we are generating
 
   return (
     <>
@@ -245,6 +249,7 @@ export default function Invoices() {
             <tr>
               <th>Invoice #</th><th>Order</th><th>Customer</th><th>Issued</th><th>Due</th>
               <th className="num">Total</th><th className="num">Paid</th><th className="num">Balance</th><th>Status</th>
+              <th>Document</th>
             </tr>
           </thead>
           <tbody>
@@ -261,13 +266,27 @@ export default function Invoices() {
                 <td className="num">{fmtMoney(i.paid)}</td>
                 <td className="num strong">{fmtMoney(i.total - i.paid)}</td>
                 <td><StatusBadge status={i.status} /> {i.overdue && <Badge kind="danger">overdue</Badge>}</td>
+                <td className="row-actions">
+                  <button
+                    className="btn small"
+                    onClick={(e) => { e.stopPropagation(); setDocFor(i); }}
+                    title="Generate, preview and issue the branded invoice PDF"
+                  >
+                    Generate
+                  </button>
+                </td>
               </tr>
             ))}
-            {data && data.length === 0 && <tr><td colSpan={9}><EmptyState>No invoices yet.</EmptyState></td></tr>}
+            {data && data.length === 0 && <tr><td colSpan={10}><EmptyState>No invoices yet.</EmptyState></td></tr>}
           </tbody>
         </table>
       </div>
       {openId && <InvoiceDetail invoiceId={openId} onClose={() => setOpenId(null)} onChanged={reload} />}
+      {docFor && (
+        <Suspense fallback={null}>
+          <InvoiceDocument invoice={docFor} onClose={() => setDocFor(null)} onChanged={reload} />
+        </Suspense>
+      )}
       {creating && customers && (
         <InvoiceForm customers={customers} onClose={() => setCreating(false)} onSaved={() => { setCreating(false); reload(); }} />
       )}

@@ -80,6 +80,21 @@ created inline with a request. The dashboard tracks overdue steps
 sample-to-order conversion funnel; pulled material exports to QuickBooks
 as Marketing lines (see [docs/QUICKBOOKS.md](docs/QUICKBOOKS.md)).
 
+**Documents** — the branded document system
+([docs/document-system-spec.md](docs/document-system-spec.md)): a versioned
+brand record (palette, type, logo constraints, company block) that every
+template reads, so no document hardcodes a color or an address. Phase 1 ships
+invoice generation end to end — Generate on an invoice maps the Sales record
+into the template, previews the PDF in the browser (rendered client-side, no
+headless browser), routes issue through the **same policy §4 approval matrix**
+the expense module uses, then stores the file and writes the register row. An
+invoice document carries **its invoice's own number** rather than a second
+identifier. Numbers are allocated at issue so abandoned drafts burn none;
+documents are voided, never deleted; every document pins the brand version it
+was generated under, so a reissue reproduces the letterhead of its own date.
+Integration notes and open items:
+[docs/document-system-integration.md](docs/document-system-integration.md).
+
 **Operations** — sites (the transferable site model), production records
 (each one adds its output into warehouse stock), shipments (scheduled →
 in transit → delivered), equipment registry with maintenance history.
@@ -166,7 +181,11 @@ server/            Express API (no native dependencies)
   src/seed.js        demo + go-live seeds (Stockton operation, plan tables,
                      Phase 2 intake drafts)
   data/              SQLite database + JWT secret (git-ignored)
+  src/documents.js   document register: approval, issue, void, reissue
+  src/brand.js       brand config loader (active row over the static defaults)
 client/            React SPA (Vite), served by the API server from client/dist
+  src/brand/         brand.config.ts — the single source of truth for the brand
+  src/documents/     react-pdf primitives and templates (rendered in the browser)
 worker/            Cloudflare Workers + D1 port (production) — same rules
 ```
 
@@ -189,4 +208,6 @@ worker/            Cloudflare Workers + D1 port (production) — same rules
 `GET /actual`, `GET /payment-schedule.csv|.xlsx?month=`)
 `GET|POST /api/samples` (+ `/approve /reject /pull /ship /close /followups /documents` — ≤ 50 lb standard
 grades auto-approve; ship requires a COA + tracking; closing requires an outcome) · `GET /api/samples/metrics`
+`GET|POST /api/documents` (+ `/:id/submit /approve /reject /issue /revise /void`, `GET /:id/file`,
+`GET /invoice-data/:invoiceId`, `GET /brand`)
 `GET /api/dashboard` · `GET|POST|PUT /api/users` (admin)

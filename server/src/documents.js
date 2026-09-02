@@ -1,0 +1,294 @@
+// The document register: creation, approval, issue, void, reissue.
+//
+// Three rules from the spec are load-bearing here and are enforced in this
+// file rather than trusted to callers:
+//
+//   * A number is allocated at ISSUE, never at draft (§3.1), so abandoned
+//     drafts don't burn numbers.
+//   * Documents are voided, never deleted (§7) — the register is the audit
+//     trail and it has to survive questions asked two years later.
+//   * Every document pins the brand_version it was generated under (§3), so a
+//     reissue reproduces the letterhead of its own date.
+//
+// Approval reuses the expense approval matrix (policy §4) rather than defining
+// a second one: same thresholds, same no-self-approval rule, same one-vote-per-
+// approver rule. Only the storage is separate, because a document is not an
+// expense.
+
+const { get, all, run, tx } = require('./db');
+const { allocateDocNumber } = require('./doc-numbering');
+const { loadActiveBrand } = require('./brand');
+const svc = require('./services');
+
+class DocError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const DOC_TYPES = [
+  'invoice', 'quote', 'purchase_order', 'sample_dispatch',
+  'tds', 'presentation', 'letter', 'uploaded',
+];
+
+// Types whose issue is gated by the expense approval matrix (§7). Marketing
+// output — presentations, one-pagers — carries no gate.
+const APPROVAL_GATED = ['invoice', 'quote', 'purchase_order', 'tds'];
+
+/**
+ * What it takes to issue this document.
+ *
+ * The amount drives the tier through the SAME function the expense module
+ * uses. A document with no monetary value (a TDS) still needs review, so it
+ * floors at one approver — those carry lab claims (spec §7).
+ */
+function requirementFor(doc) {
+  if (!APPROVAL_GATED.includes(doc.doc_type)) return { count: 0, minAdmin: 0 };
+  const amount = Number(doc.amount) || 0;
+  const req = svc.approvalRequirement(amount, null, false);
+  if (doc.doc_type === 'tds') {
+    return { count: Math.max(req.count, 1), minAdmin: req.minAdmin };
+  }
+  return req;
+}
+
+function approvalState(doc) {
+  const requirement = requirementFor(doc);
+  const approvals = all(
+    `SELECT da.decision, da.comment, da.created_at, u.full_name AS approver, u.role AS approver_role
+       FROM document_approvals da JOIN users u ON u.id = da.approver_id
+      WHERE da.document_id = ? ORDER BY da.id`,
+    doc.id
+  );
+  const approved = approvals.filter((a) => a.decision === 'approved');
+  return {
+    requirement,
+    approvals,
+    approvedCount: approved.length,
+    adminApprovedCount: approved.filter((a) => a.approver_role === 'admin').length,
+    satisfied:
+      approved.length >= requirement.count &&
+      approved.filter((a) => a.approver_role === 'admin').length >= requirement.minAdmin,
+  };
+}
+
+/* ------------------------------------------------------------------ reading */
+
+const LIST_SQL = `
+  SELECT d.*, u.full_name AS created_by_name, v.full_name AS voided_by_name,
+         (SELECT COUNT(*) FROM document_revisions r WHERE r.document_id = d.id) AS revision_count
+    FROM documents d
+    JOIN users u ON u.id = d.created_by
+    LEFT JOIN users v ON v.id = d.voided_by`;
+
+function listDocuments(filters = {}) {
+  const clauses = [];
+  const params = [];
+  if (filters.doc_type) { clauses.push('d.doc_type = ?'); params.push(filters.doc_type); }
+  if (filters.status) { clauses.push('d.status = ?'); params.push(filters.status); }
+  if (filters.linked_type) { clauses.push('d.linked_type = ?'); params.push(filters.linked_type); }
+  if (filters.linked_id) { clauses.push('d.linked_id = ?'); params.push(Number(filters.linked_id)); }
+  if (filters.from) { clauses.push('date(d.created_at) >= date(?)'); params.push(filters.from); }
+  if (filters.to) { clauses.push('date(d.created_at) <= date(?)'); params.push(filters.to); }
+  const where = clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '';
+  return all(`${LIST_SQL}${where} ORDER BY d.id DESC`, ...params);
+}
+
+function getDocument(id) {
+  const doc = get(`${LIST_SQL} WHERE d.id = ?`, id);
+  if (!doc) throw new DocError(404, 'Document not found');
+  return {
+    ...doc,
+    ...approvalState(doc),
+    revisions: all(
+      `SELECT r.revision_no, r.file_key, r.note, r.created_at, u.full_name AS created_by_name
+         FROM document_revisions r JOIN users u ON u.id = r.created_by
+        WHERE r.document_id = ? ORDER BY r.revision_no`,
+      id
+    ),
+  };
+}
+
+/* ------------------------------------------------------------------ writing */
+
+/**
+ * Register a document as a draft. No number is allocated here — that is the
+ * whole point of allocating at issue.
+ *
+ * brand_version is pinned now, at generation, so the PDF the user previews and
+ * the PDF a reissue produces are the same letterhead.
+ */
+function createDocument(input, userId) {
+  if (!DOC_TYPES.includes(input.doc_type)) {
+    throw new DocError(400, `Unknown document type "${input.doc_type}"`);
+  }
+  if (!input.title || !String(input.title).trim()) {
+    throw new DocError(400, 'A document title is required');
+  }
+  const brand = loadActiveBrand();
+  const r = run(
+    `INSERT INTO documents
+       (doc_type, title, linked_type, linked_id, site_code, amount,
+        brand_version, template_version, status, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)`,
+    input.doc_type, String(input.title).trim(),
+    input.linked_type ?? null, input.linked_id ?? null,
+    input.site_code ?? null, input.amount ?? null,
+    brand.version, input.template_version ?? 1, userId
+  );
+  return getDocument(Number(r.lastInsertRowid));
+}
+
+// Moves a draft into the approval queue. A document whose tier needs nobody
+// skips the queue entirely and is issuable straight away.
+function submitDocument(id) {
+  const doc = get('SELECT * FROM documents WHERE id = ?', id);
+  if (!doc) throw new DocError(404, 'Document not found');
+  if (doc.status !== 'draft') throw new DocError(409, `Document is already ${doc.status}`);
+  const { requirement } = approvalState(doc);
+  if (requirement.count === 0) return getDocument(id);
+  run(`UPDATE documents SET status = 'pending_approval' WHERE id = ?`, id);
+  return getDocument(id);
+}
+
+function decideDocument(id, approver, decision, comment) {
+  const doc = get('SELECT * FROM documents WHERE id = ?', id);
+  if (!doc) throw new DocError(404, 'Document not found');
+  if (doc.status !== 'pending_approval') {
+    throw new DocError(409, `Document is ${doc.status} — only a document awaiting approval can be decided`);
+  }
+  if (doc.created_by === approver.id) {
+    throw new DocError(409, 'You cannot approve a document you created (policy §4)');
+  }
+  if (get('SELECT id FROM document_approvals WHERE document_id = ? AND approver_id = ?', id, approver.id)) {
+    throw new DocError(409, 'You have already reviewed this document');
+  }
+  if (decision === 'rejected' && !(comment && String(comment).trim())) {
+    throw new DocError(400, 'A brief explanation is required when rejecting (policy §6)');
+  }
+  run(
+    'INSERT INTO document_approvals (document_id, approver_id, decision, comment) VALUES (?, ?, ?, ?)',
+    id, approver.id, decision, comment ? String(comment).trim() : null
+  );
+  // A rejection returns the document to draft rather than killing it: the
+  // creator fixes the figure and resubmits, and the vote stays in the history.
+  if (decision === 'rejected') {
+    run(`UPDATE documents SET status = 'draft' WHERE id = ?`, id);
+  }
+  return getDocument(id);
+}
+
+/**
+ * The number a document takes at issue.
+ *
+ * An invoice carries the number its invoice record already has. The Sales
+ * module minted it when the invoice was raised, the customer has seen it, and
+ * a second identifier for the same invoice helps nobody. Everything else
+ * allocates from the register's own sequence.
+ */
+function numberFor(doc) {
+  if (doc.doc_type === 'invoice') {
+    if (doc.linked_type !== 'invoice' || !doc.linked_id) {
+      throw new DocError(409, 'An invoice document must be linked to the invoice it renders');
+    }
+    const invoice = get('SELECT invoice_number FROM invoices WHERE id = ?', doc.linked_id);
+    if (!invoice) throw new DocError(409, 'The linked invoice no longer exists');
+    return invoice.invoice_number;
+  }
+  if (doc.doc_type === 'uploaded') return null; // vault files carry no number
+  return allocateDocNumber(doc.doc_type, { siteCode: doc.site_code });
+}
+
+/**
+ * Allocate the number, store the file, mark the document issued — atomically,
+ * so a failure part-way cannot leave a number burned on an unissued document.
+ */
+function issueDocument(id, file, userId) {
+  return tx(() => {
+    const doc = get('SELECT * FROM documents WHERE id = ?', id);
+    if (!doc) throw new DocError(404, 'Document not found');
+    if (doc.status === 'issued') throw new DocError(409, 'Document is already issued');
+    if (doc.status === 'void') throw new DocError(409, 'A void document cannot be issued');
+
+    const state = approvalState(doc);
+    if (!state.satisfied) {
+      const need = state.requirement;
+      throw new DocError(
+        409,
+        `This document needs ${need.count} approval${need.count === 1 ? '' : 's'}` +
+        (need.minAdmin ? `, at least ${need.minAdmin} from an executive` : '') +
+        ` — it has ${state.approvedCount}`
+      );
+    }
+
+    const docNumber = numberFor(doc);
+    const fileKey = storeFile(doc.id, file);
+    run(
+      `UPDATE documents
+          SET doc_number = ?, status = 'issued', issued_at = datetime('now'),
+              file_key = ?, file_format = ?, file_size = ?
+        WHERE id = ?`,
+      docNumber, fileKey, file.format, file.bytes.length, id
+    );
+    return getDocument(id);
+  });
+}
+
+// R2 would replace this; documents.file_key is the seam. See the note on
+// document_files in schema.js.
+function storeFile(documentId, file, revisionNo = 1) {
+  const key = `documents/${documentId}/v${revisionNo}.${file.format}`;
+  run(
+    `INSERT INTO document_files (file_key, document_id, mime, size, data) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (file_key) DO UPDATE SET mime = excluded.mime, size = excluded.size, data = excluded.data`,
+    key, documentId, file.mime, file.bytes.length, file.bytes
+  );
+  return key;
+}
+
+function readFile(fileKey) {
+  return get('SELECT file_key, mime, size, data FROM document_files WHERE file_key = ?', fileKey);
+}
+
+/**
+ * A reissue keeps the original number. It records a revision and replaces the
+ * current file; the number a customer already has stays the number.
+ */
+function reviseDocument(id, file, note, userId) {
+  return tx(() => {
+    const doc = get('SELECT * FROM documents WHERE id = ?', id);
+    if (!doc) throw new DocError(404, 'Document not found');
+    if (doc.status !== 'issued') throw new DocError(409, 'Only an issued document can be reissued');
+
+    const nextNo = (get('SELECT MAX(revision_no) AS n FROM document_revisions WHERE document_id = ?', id).n || 1) + 1;
+    const fileKey = storeFile(id, file, nextNo);
+    run(
+      `INSERT INTO document_revisions (document_id, revision_no, file_key, note, created_by)
+       VALUES (?, ?, ?, ?, ?)`,
+      id, nextNo, fileKey, note ? String(note).trim() : null, userId
+    );
+    run('UPDATE documents SET file_key = ?, file_size = ? WHERE id = ?', fileKey, file.bytes.length, id);
+    return getDocument(id);
+  });
+}
+
+// Documents are voided, never deleted — the register is the audit trail (§7).
+function voidDocument(id, reason, userId) {
+  const doc = get('SELECT * FROM documents WHERE id = ?', id);
+  if (!doc) throw new DocError(404, 'Document not found');
+  if (doc.status !== 'issued') throw new DocError(409, 'Only an issued document can be voided');
+  if (!(reason && String(reason).trim())) throw new DocError(400, 'A reason is required to void a document');
+  run(
+    `UPDATE documents SET status = 'void', voided_at = datetime('now'), voided_by = ?, void_reason = ? WHERE id = ?`,
+    userId, String(reason).trim(), id
+  );
+  return getDocument(id);
+}
+
+module.exports = {
+  DocError, DOC_TYPES, APPROVAL_GATED,
+  requirementFor, approvalState,
+  listDocuments, getDocument, createDocument, submitDocument, decideDocument,
+  issueDocument, reviseDocument, voidDocument, readFile, storeFile,
+};

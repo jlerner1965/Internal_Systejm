@@ -1,0 +1,166 @@
+const express = require('express');
+const { get, all } = require('../db');
+const { requireRole } = require('../auth');
+const { bad, isStr, isId } = require('../validate');
+const docs = require('../documents');
+const { loadBrandVersion, loadActiveBrand } = require('../brand');
+
+const router = express.Router();
+
+// Generated PDFs come up from the browser as base64 — the client renders them
+// (spec §6: no headless browser on Workers).
+const MAX_BYTES = 850_000;
+const FORMATS = { pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
+
+function decodeFile(b) {
+  const format = String(b.file_format || 'pdf').toLowerCase();
+  if (!FORMATS[format]) throw new docs.DocError(400, `Unsupported file format "${format}"`);
+  let bin;
+  try {
+    bin = Buffer.from(String(b.file_base64 || ''), 'base64');
+  } catch {
+    throw new docs.DocError(400, 'File data is not valid base64');
+  }
+  if (bin.length < 1) throw new docs.DocError(400, 'The generated file is empty');
+  if (bin.length > MAX_BYTES) {
+    throw new docs.DocError(400, `File is too large (${Math.round(bin.length / 1024)} KB — the limit is ${Math.round(MAX_BYTES / 1024)} KB)`);
+  }
+  return { bytes: bin, format, mime: FORMATS[format] };
+}
+
+// Service errors carry their own status; anything else is a genuine 500.
+function handle(res, fn) {
+  try {
+    return res.json(fn());
+  } catch (err) {
+    if (err instanceof docs.DocError) return res.status(err.status).json({ error: err.message });
+    throw err;
+  }
+}
+
+/* ------------------------------------------------------ the register itself */
+
+router.get('/', (req, res) => {
+  res.json(docs.listDocuments({
+    doc_type: req.query.type, status: req.query.status,
+    linked_type: req.query.linked_type, linked_id: req.query.linked_id,
+    from: req.query.from, to: req.query.to,
+  }));
+});
+
+// The brand a document renders under: its pinned version once issued, the
+// active one while it is still a draft.
+router.get('/brand', (req, res) => {
+  res.json(req.query.version ? loadBrandVersion(Number(req.query.version)) : loadActiveBrand());
+});
+
+/**
+ * Everything Invoice.tsx needs, shaped as its InvoiceData interface.
+ *
+ * This is the Sales-module mapping: customer, line items with their grades and
+ * quantities, totals, and the terms. It lives on the server so the numbers on
+ * the PDF are the numbers in the database, not a client-side re-derivation.
+ */
+router.get('/invoice-data/:invoiceId', (req, res) => {
+  const id = Number(req.params.invoiceId);
+  const inv = get(
+    `SELECT i.*, c.name AS customer_name, c.contact_name, c.address, c.country, c.email,
+            o.order_number
+       FROM invoices i
+       JOIN customers c ON c.id = i.customer_id
+       LEFT JOIN orders o ON o.id = i.order_id
+      WHERE i.id = ?`, id
+  );
+  if (!inv) return res.status(404).json({ error: 'Invoice not found' });
+
+  const items = all(
+    `SELECT ii.description, ii.quantity, ii.unit_price, m.code AS grade, m.unit
+       FROM invoice_items ii LEFT JOIN minerals m ON m.id = ii.mineral_id
+      WHERE ii.invoice_id = ? ORDER BY ii.id`, id
+  );
+  const lines = items.map((it) => ({
+    description: it.description,
+    grade: it.grade || undefined,
+    quantity: it.quantity,
+    unit: it.unit === 't' ? 'tons' : (it.unit || 'units'),
+    unitPrice: it.unit_price,
+    amount: Math.round(it.quantity * it.unit_price * 100) / 100,
+  }));
+  const subtotal = Math.round(lines.reduce((s, l) => s + l.amount, 0) * 100) / 100;
+
+  const brand = loadActiveBrand();
+  const addressLines = String(inv.address || '').split('\n').map((l) => l.trim()).filter(Boolean);
+
+  res.json({
+    invoiceId: inv.id,
+    // The number the document will carry. It is the invoice's own number —
+    // the register does not mint a second identifier for the same invoice.
+    docNumber: inv.invoice_number,
+    issueDate: inv.issue_date,
+    dueDate: inv.due_date || '',
+    terms: inv.due_date ? termsFrom(inv.issue_date, inv.due_date) : 'On receipt',
+    poNumber: inv.order_number || undefined,
+    siteCode: inv.site_code || undefined,
+    customer: {
+      name: inv.customer_name,
+      attention: inv.contact_name || undefined,
+      address: addressLines,
+      country: inv.country || undefined,
+    },
+    lines,
+    subtotal,
+    total: subtotal,
+    currency: 'USD',
+    // Placeholder until the remittance details are approved — spec §9 item 5.
+    // Deliberately not invented here.
+    remittance: [],
+    notes: inv.notes || undefined,
+    status: inv.status,
+    brandVersion: brand.version,
+  });
+});
+
+function termsFrom(issue, due) {
+  const days = Math.round((Date.parse(due) - Date.parse(issue)) / 86400000);
+  return Number.isFinite(days) && days > 0 ? `Net ${days}` : 'On receipt';
+}
+
+router.get('/:id', (req, res) => handle(res, () => docs.getDocument(Number(req.params.id))));
+
+router.get('/:id/file', (req, res) => {
+  const doc = get('SELECT doc_number, file_key, file_format, title FROM documents WHERE id = ?', Number(req.params.id));
+  if (!doc || !doc.file_key) return res.status(404).json({ error: 'No file has been stored for this document' });
+  const file = docs.readFile(doc.file_key);
+  if (!file) return res.status(404).json({ error: 'The stored file is missing' });
+  const name = `${doc.doc_number || doc.title.replace(/[^\w.-]+/g, '-')}.${doc.file_format || 'pdf'}`;
+  res.setHeader('Content-Type', file.mime);
+  res.setHeader('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="${name}"`);
+  res.setHeader('Cache-Control', 'private, max-age=300');
+  res.end(Buffer.from(file.data));
+});
+
+/* ----------------------------------------------------------------- lifecycle */
+
+// Drafting is open to everyone (spec §7); issuing is what the tier matrix gates.
+router.post('/', (req, res) => handle(res, () => docs.createDocument(req.body || {}, req.user.id)));
+
+router.post('/:id/submit', (req, res) => handle(res, () => docs.submitDocument(Number(req.params.id))));
+
+router.post('/:id/approve', requireRole('manager'), (req, res) =>
+  handle(res, () => docs.decideDocument(Number(req.params.id), req.user, 'approved', req.body?.comment)));
+
+router.post('/:id/reject', requireRole('manager'), (req, res) => {
+  if (!isStr(req.body?.comment)) return bad(res, 'A brief explanation is required when rejecting (policy §6)');
+  return handle(res, () => docs.decideDocument(Number(req.params.id), req.user, 'rejected', req.body.comment));
+});
+
+router.post('/:id/issue', (req, res) =>
+  handle(res, () => docs.issueDocument(Number(req.params.id), decodeFile(req.body || {}), req.user.id)));
+
+router.post('/:id/revise', requireRole('manager'), (req, res) =>
+  handle(res, () => docs.reviseDocument(Number(req.params.id), decodeFile(req.body || {}), req.body?.note, req.user.id)));
+
+router.post('/:id/void', requireRole('manager'), (req, res) =>
+  handle(res, () => docs.voidDocument(Number(req.params.id), req.body?.reason, req.user.id)));
+
+module.exports = router;

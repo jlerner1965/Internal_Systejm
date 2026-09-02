@@ -10,8 +10,8 @@ import { View, Text, StyleSheet } from '@react-pdf/renderer';
 import {
   BrandedDocument, DocPage, Eyebrow, H1, H2, Body, SectionRule,
   SpecTable, Callout, Column, colors,
-} from './primitives';
-import brand, { company, type as t } from './brand.config';
+} from '../primitives';
+import brand, { company, type as t } from '../../brand/brand.config';
 
 /* ----------------------------------------------------------------- types */
 

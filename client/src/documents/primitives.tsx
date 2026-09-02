@@ -11,7 +11,7 @@ import {
 } from '@react-pdf/renderer';
 import brand, {
   colors, type as t, logo, wordmarkLockup, company, page as pg,
-} from './brand.config';
+} from '../brand/brand.config';
 
 /* ----------------------------------------------------------------- fonts */
 

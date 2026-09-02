@@ -6,8 +6,9 @@ brief). Both of those describe the module as designed. This file records how it
 lands **in this repository**, where that differed from the brief, and what is
 still open.
 
-Status: **Task 1 complete** (migration, brand seed, loader). Tasks 2–5 not
-started.
+Status: **Task 1 complete** (migration, brand seed, loader) and **Task 3
+complete** (invoice generation end to end). Task 2 (Settings → Brand screen),
+Task 4 (register UI / vault) and Task 5 (quote template) not started.
 
 ---
 
@@ -27,9 +28,25 @@ delivered**, under the part of the tree that owns them:
 | `docs/document-system-spec.md` | same |
 
 They sit in `client/` because rendering is client-side (spec §6) — that is where
-`@react-pdf/renderer` will run and where the templates are consumed.
+`@react-pdf/renderer` runs and where the templates are consumed.
 
-Nothing in those four files has been edited.
+**Three import specifiers were changed; nothing else.** The delivered files
+import each other as if all four lived in one directory (`./primitives`,
+`./brand.config`), which contradicts the paths the brief itself gives — a
+`templates/` subdirectory and a separate `brand/`. As written they do not
+resolve and the client will not build. Keeping the brief's structure, the fixes
+were:
+
+| File | Was | Now |
+|---|---|---|
+| `documents/primitives.tsx` | `./brand.config` | `../brand/brand.config` |
+| `documents/templates/Invoice.tsx` | `./primitives` | `../primitives` |
+| `documents/templates/Invoice.tsx` | `./brand.config` | `../../brand/brand.config` |
+
+`diff` against the uploads shows those three lines and nothing else. The
+alternative — flattening all four into one directory — needs no edit but buries
+the brand config among the templates and still contradicts the brief, which puts
+Task 5's `Quote.tsx` in `templates/`.
 
 ### TypeScript in a JavaScript codebase
 
@@ -139,6 +156,61 @@ foreign key held, and `PRAGMA integrity_check` returned `ok`.
 
 ---
 
+## 3a. Task 3 — invoice generation end to end
+
+The flow, and where each part lives:
+
+1. **Generate** — a Generate button on each row of the Invoices page opens the
+   document modal (`client/src/components/InvoiceDocument.jsx`).
+2. **Map** — `GET /api/documents/invoice-data/:invoiceId` returns the Sales
+   record shaped as `Invoice.tsx`'s `InvoiceData`: customer and ship-to,
+   line items with their grade codes and units, quantities, computed line
+   totals, subtotal, and terms derived from the issue and due dates. Line totals
+   are computed server-side so the figures on the PDF are the figures in the
+   database.
+3. **Preview** — the template renders in the browser and shows in an iframe.
+   Nothing is stored yet, and no number has been taken.
+4. **Register** — Generate document writes a `draft` row, pinning
+   `brand_version`. Drafts carry no number (spec §3.1).
+5. **Approve** — the tier comes from `approvalRequirement()`, the same policy §4
+   matrix the expense module uses, applied to the invoice total. No
+   self-approval, one vote per approver, a rejection needs an explanation and
+   returns the document to draft with the vote kept in its history.
+6. **Issue** — re-renders the same element, uploads it as base64, stores it, and
+   marks the document issued with the invoice's number. Refused if the tier is
+   not satisfied.
+7. **Download / reissue / void** — from the register. A reissue keeps the
+   original number and records a revision; a void needs a reason and never
+   deletes.
+
+### Two things Task 2 will need to finish
+
+**The templates read the static brand config, not the active row.**
+`primitives.tsx` and `Invoice.tsx` import `brand.config.ts` directly. Documents
+correctly pin and record `brand_version`, and the loader serves the right
+version to the API — but the renderer itself does not consume it. Today the two
+agree exactly (the seeded row *is* the static config), so output is correct.
+The moment someone saves a new version from the Brand screen, documents would
+keep rendering the old values. Closing that means `primitives.tsx` taking the
+brand as a prop or context instead of a static import — a change to a delivered
+file, so it is flagged here rather than made.
+
+**Fonts are not registered.** `registerBrandFonts()` points at `/fonts/*.ttf`,
+which this deployment does not serve; react-pdf fetches font files lazily, so
+registering faces that 404 fails the render rather than falling back. Nothing
+calls it, and the templates use the PDF base-14 faces their stylesheet already
+names. Rendering verified end to end: header band `#0E3540` at the configured
+79 pt, Letter geometry, both line items with grades and units, totals, the legal
+footer and `Page X of Y` — em-dashes and middle dots included.
+
+The logo is served from `client/public/brand/aragocor-logo.png`, the path
+`brand.config.ts` already specifies, so no edit was needed there.
+
+`@react-pdf/renderer` (~1.2 MB) is loaded lazily: the main bundle stays at
+~327 KB and the PDF machinery only downloads when someone opens the modal.
+
+---
+
 ## 4. Open questions
 
 ### The INV number space — needs a decision
@@ -166,7 +238,14 @@ register would have handed out the same number. The allocator now skips it.
 The base number is what gets compared, so `INV-2026-0006-CA-STK-01` and
 `INV-2026-0006` cannot both exist — they are both the sixth invoice of 2026.
 
-The design question still stands, and Task 3 needs the answer:
+**Decided (2026-09-02): option 1.** An invoice document carries its invoice
+record's number. `numberFor()` in `documents.js` reads `invoice_number` from the
+linked invoice and allocates nothing; an invoice document that is not linked to
+an invoice cannot be issued at all. Every other type allocates from the
+register's own sequence, and the collision guard in `allocateDocNumber` stays as
+a belt-and-braces measure.
+
+The options that were on the table:
 
 1. **An invoice PDF carries its invoice record's existing number.** The register
    links to the `invoices` row and reuses `invoice_number`; `issueDocument()`
@@ -177,9 +256,8 @@ The design question still stands, and Task 3 needs the answer:
 3. **Sales stops numbering and defers to the register** — the largest change,
    and it touches issued financial records.
 
-Option 1 looks right and is the smallest change, but it is a business call about
-what "the invoice number" means, so I have not built it either way. The
-allocator is safe under all three.
+Option 1 is what was chosen: one number per invoice, which is what a customer
+and an auditor both expect.
 
 ### Document storage — R2 vs. the existing pattern
 
@@ -189,12 +267,15 @@ documents are stored as BLOBs in D1, deliberately — the comment in
 `routes/attachments.js` says evidence should sit next to the record it supports
 and inside D1's point-in-time recovery, and caps files at 850 KB.
 
-`documents.file_key` is a plain `TEXT` column, so it holds an R2 key or a local
-reference equally well and nothing is foreclosed. Task 4 needs the choice made:
-adding R2 means provisioning a bucket in the Cloudflare account (an operator
-step I cannot do) and a second backup story; staying with D1 blobs means
-generated PDFs must stay small, which for a one-page invoice is realistic and
-for a presentation is not.
+**Built on the existing pattern for now**, because R2 needs a bucket
+provisioned in the Cloudflare account and that is an operator step. Files go in
+`document_files`, keyed by `documents.file_key` — the same indirection an R2
+key would use, so moving over later means resolving that key against a bucket
+instead of a table, with no change above it. A rendered one-page invoice is
+about 4 KB, so the 850 KB cap is not close to binding; a presentation would be
+a different matter, and that is when the R2 question becomes real.
+
+Still worth deciding before Task 4 puts presentations in the vault.
 
 ### Smaller items
 
@@ -220,10 +301,15 @@ merge and fallback, version pinning, sequence priming, the register's guarantees
 the original number), and allocation (consecutive per type and year, skipping
 numbers Sales holds, site-scoped numbers not escaping their plain twin).
 
+`server/test/invoice-documents.test.js` — 17 tests driving Task 3 over HTTP:
+raise an invoice in Sales, map it, register it, walk the approval tier, issue,
+download the stored bytes, reissue, void. The worker smoke test walks the same
+flow against a D1 shim, so both backends are held to the same behaviour.
+
 ```bash
 npm run generate --prefix server   # rebuild the derived artifacts
-npm test --prefix server           # 45 tests: 17 samples + 28 documents
-npm test --prefix worker           # worker smoke test
+npm test --prefix server           # 62 tests: 17 samples + 28 documents + 17 invoice documents
+npm test --prefix worker           # worker smoke test, documents flow included
 ```
 
 Beyond the suites, the system was booted on a fresh database and exercised over

@@ -432,6 +432,11 @@ CREATE TABLE IF NOT EXISTS documents (
   linked_type TEXT CHECK (linked_type IN ('sale','invoice','sample','customer','site','expense')),
   linked_id INTEGER,
   site_code TEXT,
+  -- The figure the document commits to, where it has one (an invoice total, a
+  -- quote total, a PO value). It drives the approval tier through the same
+  -- §4 matrix the expense module uses; NULL for documents that commit to no
+  -- money, such as a letter or an uploaded file.
+  amount REAL,
   brand_version INTEGER NOT NULL REFERENCES brand_config(version),
   template_version INTEGER NOT NULL DEFAULT 1,
   status TEXT NOT NULL DEFAULT 'draft'
@@ -462,6 +467,39 @@ CREATE TABLE IF NOT EXISTS document_revisions (
   UNIQUE (document_id, revision_no)
 );
 CREATE INDEX IF NOT EXISTS idx_document_revisions ON document_revisions(document_id);
+
+-- Approval votes on a document. The TIER comes from the expense approval
+-- matrix (approvalRequirement in services.js) — the same §4 thresholds, not a
+-- parallel set — and so do the rules around it: no self-approval, one vote per
+-- approver, a rejection must carry an explanation.
+CREATE TABLE IF NOT EXISTS document_approvals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  approver_id INTEGER NOT NULL REFERENCES users(id),
+  decision TEXT NOT NULL CHECK (decision IN ('approved','rejected')),
+  comment TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (document_id, approver_id)
+);
+CREATE INDEX IF NOT EXISTS idx_document_approvals ON document_approvals(document_id);
+
+-- The vault. documents.file_key and document_revisions.file_key point here.
+--
+-- The spec calls for R2; there is no R2 bucket on this account, and this system
+-- already stores its evidence as D1 blobs on purpose (see routes/attachments.js
+-- — files sit next to the record they support and inside D1's point-in-time
+-- recovery). Generated invoices are small enough for that to be the right
+-- trade. file_key is the indirection: moving to R2 later means resolving the
+-- same key against a bucket instead of this table, with no change above.
+CREATE TABLE IF NOT EXISTS document_files (
+  file_key TEXT PRIMARY KEY,
+  document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  data BLOB NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_document_files_doc ON document_files(document_id);
 `;
 
 // ---- in-place upgrade of pre-Plan-module databases --------------------------
@@ -469,6 +507,10 @@ CREATE INDEX IF NOT EXISTS idx_document_revisions ON document_revisions(document
 // before this update (a persistent Express deployment, or the live D1 — which
 // runs the SQL equivalent of this in worker/patches/) are upgraded here.
 // Every step is idempotent: it checks for the column before touching anything.
+
+function tableExists(db, table) {
+  return !!db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(table);
+}
 
 function hasColumn(db, table, column) {
   return !!db.prepare(`SELECT 1 FROM pragma_table_info(?) WHERE name = ?`).get(table, column);
@@ -639,6 +681,13 @@ function migrate(db) {
              WHERE id IN (SELECT DISTINCT customer_id FROM orders WHERE status IN ('confirmed','fulfilled'))`);
     db.exec(`UPDATE customers SET pipeline_stage = 'sampling'
              WHERE pipeline_stage IS NULL AND id IN (SELECT DISTINCT customer_id FROM samples)`);
+  }
+
+  // documents.amount arrived with the invoice-generation work, after the
+  // register tables had already shipped. A database created between the two
+  // has the table without the column.
+  if (tableExists(db, 'documents') && !hasColumn(db, 'documents', 'amount')) {
+    db.exec('ALTER TABLE documents ADD COLUMN amount REAL');
   }
 }
 

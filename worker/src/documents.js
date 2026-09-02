@@ -1,0 +1,236 @@
+// Async port of server/src/documents.js for D1. Same rules, same messages.
+//
+// The register: creation, approval, issue, void, reissue. Numbers allocate at
+// issue; documents are voided, never deleted; every document pins the
+// brand_version it was generated under. Approval reuses the expense approval
+// matrix (policy §4) rather than defining a second one.
+import { get, all, run, batch } from './db.js';
+import { allocateDocNumber } from './doc-numbering.js';
+import { loadActiveBrand } from './brand.js';
+import { approvalRequirement, ApiError } from './services.js';
+
+export const DOC_TYPES = [
+  'invoice', 'quote', 'purchase_order', 'sample_dispatch',
+  'tds', 'presentation', 'letter', 'uploaded',
+];
+
+// Types whose issue is gated by the matrix (spec §7). Marketing output carries
+// no gate.
+export const APPROVAL_GATED = ['invoice', 'quote', 'purchase_order', 'tds'];
+
+export function requirementFor(doc) {
+  if (!APPROVAL_GATED.includes(doc.doc_type)) return { count: 0, minAdmin: 0 };
+  const req = approvalRequirement(Number(doc.amount) || 0, null, false);
+  // A technical data sheet commits to no money but carries lab claims, so it
+  // still needs a reviewer (spec §7).
+  if (doc.doc_type === 'tds') return { count: Math.max(req.count, 1), minAdmin: req.minAdmin };
+  return req;
+}
+
+export async function approvalState(doc) {
+  const requirement = requirementFor(doc);
+  const approvals = await all(
+    `SELECT da.decision, da.comment, da.created_at, u.full_name AS approver, u.role AS approver_role
+       FROM document_approvals da JOIN users u ON u.id = da.approver_id
+      WHERE da.document_id = ? ORDER BY da.id`,
+    doc.id
+  );
+  const approved = approvals.filter((a) => a.decision === 'approved');
+  const adminApprovedCount = approved.filter((a) => a.approver_role === 'admin').length;
+  return {
+    requirement,
+    approvals,
+    approvedCount: approved.length,
+    adminApprovedCount,
+    satisfied: approved.length >= requirement.count && adminApprovedCount >= requirement.minAdmin,
+  };
+}
+
+const LIST_SQL = `
+  SELECT d.*, u.full_name AS created_by_name, v.full_name AS voided_by_name,
+         (SELECT COUNT(*) FROM document_revisions r WHERE r.document_id = d.id) AS revision_count
+    FROM documents d
+    JOIN users u ON u.id = d.created_by
+    LEFT JOIN users v ON v.id = d.voided_by`;
+
+export async function listDocuments(filters = {}) {
+  const clauses = [];
+  const params = [];
+  if (filters.doc_type) { clauses.push('d.doc_type = ?'); params.push(filters.doc_type); }
+  if (filters.status) { clauses.push('d.status = ?'); params.push(filters.status); }
+  if (filters.linked_type) { clauses.push('d.linked_type = ?'); params.push(filters.linked_type); }
+  if (filters.linked_id) { clauses.push('d.linked_id = ?'); params.push(Number(filters.linked_id)); }
+  if (filters.from) { clauses.push('date(d.created_at) >= date(?)'); params.push(filters.from); }
+  if (filters.to) { clauses.push('date(d.created_at) <= date(?)'); params.push(filters.to); }
+  const where = clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '';
+  return all(`${LIST_SQL}${where} ORDER BY d.id DESC`, ...params);
+}
+
+export async function getDocument(id) {
+  const doc = await get(`${LIST_SQL} WHERE d.id = ?`, id);
+  if (!doc) throw new ApiError(404, 'Document not found');
+  return {
+    ...doc,
+    ...(await approvalState(doc)),
+    revisions: await all(
+      `SELECT r.revision_no, r.file_key, r.note, r.created_at, u.full_name AS created_by_name
+         FROM document_revisions r JOIN users u ON u.id = r.created_by
+        WHERE r.document_id = ? ORDER BY r.revision_no`,
+      id
+    ),
+  };
+}
+
+export async function createDocument(input, userId) {
+  if (!DOC_TYPES.includes(input.doc_type)) {
+    throw new ApiError(400, `Unknown document type "${input.doc_type}"`);
+  }
+  if (!input.title || !String(input.title).trim()) {
+    throw new ApiError(400, 'A document title is required');
+  }
+  const brand = await loadActiveBrand();
+  const r = await run(
+    `INSERT INTO documents
+       (doc_type, title, linked_type, linked_id, site_code, amount,
+        brand_version, template_version, status, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)`,
+    input.doc_type, String(input.title).trim(),
+    input.linked_type ?? null, input.linked_id ?? null,
+    input.site_code ?? null, input.amount ?? null,
+    brand.version, input.template_version ?? 1, userId
+  );
+  return getDocument(Number(r.lastInsertRowid));
+}
+
+export async function submitDocument(id) {
+  const doc = await get('SELECT * FROM documents WHERE id = ?', id);
+  if (!doc) throw new ApiError(404, 'Document not found');
+  if (doc.status !== 'draft') throw new ApiError(409, `Document is already ${doc.status}`);
+  const { requirement } = await approvalState(doc);
+  if (requirement.count === 0) return getDocument(id);
+  await run(`UPDATE documents SET status = 'pending_approval' WHERE id = ?`, id);
+  return getDocument(id);
+}
+
+export async function decideDocument(id, approver, decision, comment) {
+  const doc = await get('SELECT * FROM documents WHERE id = ?', id);
+  if (!doc) throw new ApiError(404, 'Document not found');
+  if (doc.status !== 'pending_approval') {
+    throw new ApiError(409, `Document is ${doc.status} — only a document awaiting approval can be decided`);
+  }
+  if (doc.created_by === approver.id) {
+    throw new ApiError(409, 'You cannot approve a document you created (policy §4)');
+  }
+  if (await get('SELECT id FROM document_approvals WHERE document_id = ? AND approver_id = ?', id, approver.id)) {
+    throw new ApiError(409, 'You have already reviewed this document');
+  }
+  if (decision === 'rejected' && !(comment && String(comment).trim())) {
+    throw new ApiError(400, 'A brief explanation is required when rejecting (policy §6)');
+  }
+  await run(
+    'INSERT INTO document_approvals (document_id, approver_id, decision, comment) VALUES (?, ?, ?, ?)',
+    id, approver.id, decision, comment ? String(comment).trim() : null
+  );
+  // A rejection returns the document to draft: the creator fixes the figure and
+  // resubmits, and the vote stays in the history.
+  if (decision === 'rejected') {
+    await run(`UPDATE documents SET status = 'draft' WHERE id = ?`, id);
+  }
+  return getDocument(id);
+}
+
+/**
+ * An invoice carries the number its invoice record already has — the Sales
+ * module minted it, the customer has seen it, and a second identifier for the
+ * same invoice helps nobody. Everything else allocates from the register.
+ */
+async function numberFor(doc) {
+  if (doc.doc_type === 'invoice') {
+    if (doc.linked_type !== 'invoice' || !doc.linked_id) {
+      throw new ApiError(409, 'An invoice document must be linked to the invoice it renders');
+    }
+    const invoice = await get('SELECT invoice_number FROM invoices WHERE id = ?', doc.linked_id);
+    if (!invoice) throw new ApiError(409, 'The linked invoice no longer exists');
+    return invoice.invoice_number;
+  }
+  if (doc.doc_type === 'uploaded') return null;
+  return allocateDocNumber(doc.doc_type, { siteCode: doc.site_code });
+}
+
+const fileKeyFor = (documentId, revisionNo, format) => `documents/${documentId}/v${revisionNo}.${format}`;
+
+const storeFileStmt = (key, documentId, file) => ({
+  sql: `INSERT INTO document_files (file_key, document_id, mime, size, data) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT (file_key) DO UPDATE SET mime = excluded.mime, size = excluded.size, data = excluded.data`,
+  params: [key, documentId, file.mime, file.bytes.length, file.bytes],
+});
+
+export async function issueDocument(id, file, userId) {
+  const doc = await get('SELECT * FROM documents WHERE id = ?', id);
+  if (!doc) throw new ApiError(404, 'Document not found');
+  if (doc.status === 'issued') throw new ApiError(409, 'Document is already issued');
+  if (doc.status === 'void') throw new ApiError(409, 'A void document cannot be issued');
+
+  const state = await approvalState(doc);
+  if (!state.satisfied) {
+    const need = state.requirement;
+    throw new ApiError(
+      409,
+      `This document needs ${need.count} approval${need.count === 1 ? '' : 's'}` +
+      (need.minAdmin ? `, at least ${need.minAdmin} from an executive` : '') +
+      ` — it has ${state.approvedCount}`
+    );
+  }
+
+  // Reads and validation are done; the two writes that must not separate go in
+  // one batch. The number is resolved first: for an invoice it is simply read
+  // from the invoice record, so nothing is burned if the batch fails.
+  const docNumber = await numberFor(doc);
+  const fileKey = fileKeyFor(id, 1, file.format);
+  await batch([
+    storeFileStmt(fileKey, id, file),
+    {
+      sql: `UPDATE documents
+               SET doc_number = ?, status = 'issued', issued_at = datetime('now'),
+                   file_key = ?, file_format = ?, file_size = ?
+             WHERE id = ?`,
+      params: [docNumber, fileKey, file.format, file.bytes.length, id],
+    },
+  ]);
+  return getDocument(id);
+}
+
+export async function reviseDocument(id, file, note, userId) {
+  const doc = await get('SELECT * FROM documents WHERE id = ?', id);
+  if (!doc) throw new ApiError(404, 'Document not found');
+  if (doc.status !== 'issued') throw new ApiError(409, 'Only an issued document can be reissued');
+
+  const nextNo = ((await get('SELECT MAX(revision_no) AS n FROM document_revisions WHERE document_id = ?', id))?.n || 1) + 1;
+  const fileKey = fileKeyFor(id, nextNo, file.format);
+  await batch([
+    storeFileStmt(fileKey, id, file),
+    {
+      sql: `INSERT INTO document_revisions (document_id, revision_no, file_key, note, created_by) VALUES (?, ?, ?, ?, ?)`,
+      params: [id, nextNo, fileKey, note ? String(note).trim() : null, userId],
+    },
+    // The number a customer already has does not change on a reissue.
+    { sql: 'UPDATE documents SET file_key = ?, file_size = ? WHERE id = ?', params: [fileKey, file.bytes.length, id] },
+  ]);
+  return getDocument(id);
+}
+
+export async function voidDocument(id, reason, userId) {
+  const doc = await get('SELECT * FROM documents WHERE id = ?', id);
+  if (!doc) throw new ApiError(404, 'Document not found');
+  if (doc.status !== 'issued') throw new ApiError(409, 'Only an issued document can be voided');
+  if (!(reason && String(reason).trim())) throw new ApiError(400, 'A reason is required to void a document');
+  await run(
+    `UPDATE documents SET status = 'void', voided_at = datetime('now'), voided_by = ?, void_reason = ? WHERE id = ?`,
+    userId, String(reason).trim(), id
+  );
+  return getDocument(id);
+}
+
+export function readFile(fileKey) {
+  return get('SELECT file_key, mime, size, data FROM document_files WHERE file_key = ?', fileKey);
+}
