@@ -227,6 +227,8 @@ function ConvertDialog({ doc, onClose, onDone }) {
 function DocumentDetail({ id, onClose, onChanged }) {
   const { user, can } = useAuth();
   const { data, error, reload } = useLoad(() => api(`/documents/${id}`), [id]);
+  // The vault's history: every version held, newest first.
+  const { data: files } = useLoad(() => api(`/documents/${id}/files`), [id]);
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState(null);
@@ -340,21 +342,34 @@ function DocumentDetail({ id, onClose, onChanged }) {
         </>
       )}
 
-      {data.revisions?.length > 0 && (
+      {files?.length > 0 && (
         <>
-          <div className="section-label">Revisions</div>
+          <div className="section-label">Versions</div>
           <p className="muted small">
-            A reissue keeps the original number — the number a customer already has does not change.
+            Every version is kept. A reissue keeps the document number — the number a customer
+            already has does not change — and the superseded file stays downloadable.
           </p>
           <table className="table">
-            <thead><tr><th>Revision</th><th>Note</th><th>By</th><th>When</th></tr></thead>
+            <thead>
+              <tr><th>Version</th><th>File</th><th className="num">Size</th><th>Note</th><th>By</th><th>When</th><th /></tr>
+            </thead>
             <tbody>
-              {data.revisions.map((r) => (
-                <tr key={r.revision_no}>
-                  <td className="strong">v{r.revision_no}</td>
-                  <td>{r.note || <span className="muted">—</span>}</td>
-                  <td>{r.created_by_name}</td>
-                  <td className="dim">{fmtDate(r.created_at)}</td>
+              {files.map((f) => (
+                <tr key={f.id}>
+                  <td className="strong">
+                    v{f.version}{f.version === files[0].version && <> <Badge kind="ok">current</Badge></>}
+                  </td>
+                  <td className="dim">{f.filename}</td>
+                  <td className="num dim">{fmtKB(f.size)}</td>
+                  <td>{f.note || <span className="muted">—</span>}</td>
+                  <td>{f.uploaded_by_name || <span className="muted">—</span>}</td>
+                  <td className="dim">{fmtDate(f.uploaded_at)}</td>
+                  <td className="row-actions">
+                    <a className="btn small" href={`/api/documents/${data.id}/file?version=${f.version}&download=1`} download
+                      title={`Download version ${f.version}`}>
+                      <Icon name="download" />
+                    </a>
+                  </td>
                 </tr>
               ))}
             </tbody>

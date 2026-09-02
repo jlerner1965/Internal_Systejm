@@ -7,9 +7,15 @@ const { loadBrandVersion, loadActiveBrand } = require('../brand');
 
 const router = express.Router();
 
-// Generated PDFs come up from the browser as base64 — the client renders them
+// Generated files come up from the browser as base64 — the client renders them
 // (spec §6: no headless browser on Workers).
-const MAX_BYTES = 850_000;
+//
+// The old 850 KB cap was a D1 row limit, and it is gone now the bytes go to
+// object storage. What remains is the transport: base64 in a JSON body, which
+// inflates by a third and has to be held in memory at both ends. 25 MB covers a
+// deck comfortably. A presigned upload straight to the bucket is the right
+// answer above that, and the place to add it is here.
+const MAX_BYTES = 25 * 1024 * 1024;
 
 // What this system produces.
 const GENERATED = {
@@ -38,9 +44,17 @@ function decodeFile(b, formats = GENERATED) {
   }
   if (bin.length < 1) throw new docs.DocError(400, 'The generated file is empty');
   if (bin.length > MAX_BYTES) {
-    throw new docs.DocError(400, `File is too large (${Math.round(bin.length / 1024)} KB — the limit is ${Math.round(MAX_BYTES / 1024)} KB)`);
+    throw new docs.DocError(400, `File is too large (${Math.round(bin.length / 1048576)} MB — the limit is ${Math.round(MAX_BYTES / 1048576)} MB)`);
   }
-  return { bytes: bin, format, mime: formats[format] };
+  return {
+    bytes: bin, format, mime: formats[format],
+    // What it was called when it arrived, which is not what it is called in
+    // the bucket. Only an upload has one; a generated file is named from its
+    // document number on the way out.
+    filename: typeof b.filename === 'string' && b.filename.trim()
+      ? b.filename.trim().split(/[\\/]/).pop().slice(0, 160)
+      : undefined,
+  };
 }
 
 // Service errors carry their own status; anything else is a genuine 500.
@@ -151,14 +165,33 @@ function termsFrom(issue, due) {
 
 router.get('/:id', (req, res) => handle(res, () => docs.getDocument(Number(req.params.id))));
 
+// Every version held for a document, newest first — the vault's history.
+router.get('/:id/files', (req, res) => res.json(docs.listFiles(Number(req.params.id))));
+
+// The current file, or ?version=N for an earlier one. A superseded version
+// keeps its own object, so an old link still returns what it always did.
 router.get('/:id/file', (req, res) => {
-  const doc = get('SELECT doc_number, file_key, file_format, title FROM documents WHERE id = ?', Number(req.params.id));
-  if (!doc || !doc.file_key) return res.status(404).json({ error: 'No file has been stored for this document' });
-  const file = docs.readFile(doc.file_key);
-  if (!file) return res.status(404).json({ error: 'The stored file is missing' });
-  const name = `${doc.doc_number || doc.title.replace(/[^\w.-]+/g, '-')}.${doc.file_format || 'pdf'}`;
+  const id = Number(req.params.id);
+  const doc = get('SELECT doc_number, file_key, file_format, title FROM documents WHERE id = ?', id);
+  if (!doc) return res.status(404).json({ error: 'Document not found' });
+
+  const file = req.query.version
+    ? docs.readVersion(id, req.query.version)
+    : (doc.file_key ? docs.readFile(doc.file_key) : null);
+  if (!file) {
+    return res.status(404).json({
+      error: req.query.version
+        ? `No version ${req.query.version} is held for this document`
+        : 'No file has been stored for this document',
+    });
+  }
+
+  // Uploaded files keep the name they arrived with; generated ones are named
+  // from the document number, which is what a recipient will look for.
+  const generated = `${doc.doc_number || doc.title.replace(/[^\w.-]+/g, '-')}.${doc.file_format || 'pdf'}`;
+  const name = file.filename && !/^\d+-v\d+\./.test(file.filename) ? file.filename : generated;
   res.setHeader('Content-Type', file.mime);
-  res.setHeader('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="${name}"`);
+  res.setHeader('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="${String(name).replace(/"/g, '')}"`);
   res.setHeader('Cache-Control', 'private, max-age=300');
   res.end(Buffer.from(file.data));
 });

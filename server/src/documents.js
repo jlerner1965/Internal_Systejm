@@ -19,6 +19,7 @@ const { get, all, run, tx } = require('./db');
 const { allocateDocNumber } = require('./doc-numbering');
 const { loadActiveBrand } = require('./brand');
 const svc = require('./services');
+const store = require('./vault-store');
 
 class DocError extends Error {
   constructor(status, message) {
@@ -275,7 +276,7 @@ function issueDocument(id, file, userId) {
     }
 
     const docNumber = numberFor(doc);
-    const fileKey = storeFile(doc.id, file);
+    const fileKey = storeFile(doc.id, file, { userId });
     run(
       `UPDATE documents
           SET doc_number = ?, status = 'issued', issued_at = datetime('now'),
@@ -287,20 +288,73 @@ function issueDocument(id, file, userId) {
   });
 }
 
-// R2 would replace this; documents.file_key is the seam. See the note on
-// document_files in schema.js.
-function storeFile(documentId, file, revisionNo = 1) {
-  const key = `documents/${documentId}/v${revisionNo}.${file.format}`;
+/* -------------------------------------------------------------- the vault */
+
+/** The next version number for a document's file. Versions never rewind. */
+function nextVersion(documentId) {
+  return ((get('SELECT MAX(version) AS v FROM document_files WHERE document_id = ?', documentId)?.v) || 0) + 1;
+}
+
+/**
+ * Put a file in the store and index it.
+ *
+ * The bytes go to object storage; D1 keeps only the record of what is there.
+ * Each call is a new version with its own key — a superseded version keeps its
+ * object, so a link to version 2 still returns version 2 after version 3 lands.
+ *
+ * The write order matters: bytes first, then the index. An object with no index
+ * row is unreferenced clutter; an index row with no object is a broken
+ * download, which is worse.
+ */
+function storeFile(documentId, file, opts = {}) {
+  const version = opts.version ?? nextVersion(documentId);
+  const key = store.objectKey(documentId, version, file.format);
+  store.put(key, file.bytes, { contentType: file.mime, filename: file.filename });
   run(
-    `INSERT INTO document_files (file_key, document_id, mime, size, data) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT (file_key) DO UPDATE SET mime = excluded.mime, size = excluded.size, data = excluded.data`,
-    key, documentId, file.mime, file.bytes.length, file.bytes
+    `INSERT INTO document_files
+       (document_id, version, r2_key, filename, content_type, size, note, uploaded_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    documentId, version, key,
+    file.filename || `${documentId}-v${version}.${file.format}`,
+    file.mime, file.bytes.length, opts.note ?? null, opts.userId ?? null
   );
   return key;
 }
 
+/** Every version of a document's file, newest first. */
+function listFiles(documentId) {
+  return all(
+    `SELECT f.id, f.version, f.r2_key, f.filename, f.content_type, f.size, f.note,
+            f.uploaded_at, u.full_name AS uploaded_by_name
+       FROM document_files f
+       LEFT JOIN users u ON u.id = f.uploaded_by
+      WHERE f.document_id = ? ORDER BY f.version DESC`,
+    documentId
+  );
+}
+
+/**
+ * Resolve a key to bytes. Returns null when the index and the store disagree —
+ * the caller reports that rather than serving an empty file.
+ */
 function readFile(fileKey) {
-  return get('SELECT file_key, mime, size, data FROM document_files WHERE file_key = ?', fileKey);
+  const meta = get(
+    'SELECT r2_key, filename, content_type, size, version, document_id FROM document_files WHERE r2_key = ?',
+    fileKey
+  );
+  if (!meta) return null;
+  const obj = store.get(fileKey);
+  if (!obj) return null;
+  return { ...meta, mime: meta.content_type, data: obj.bytes };
+}
+
+/** A specific version of a document's file. */
+function readVersion(documentId, version) {
+  const meta = get(
+    'SELECT r2_key FROM document_files WHERE document_id = ? AND version = ?',
+    documentId, Number(version)
+  );
+  return meta ? readFile(meta.r2_key) : null;
 }
 
 /**
@@ -328,7 +382,7 @@ function uploadDocument(input, file, userId) {
       brand.version, file.format, file.bytes.length, userId
     );
     const id = Number(r.lastInsertRowid);
-    const fileKey = storeFile(id, file);
+    const fileKey = storeFile(id, file, { userId });
     run('UPDATE documents SET file_key = ? WHERE id = ?', fileKey, id);
     return getDocument(id);
   });
@@ -345,7 +399,7 @@ function reviseDocument(id, file, note, userId) {
     if (doc.status !== 'issued') throw new DocError(409, 'Only an issued document can be reissued');
 
     const nextNo = (get('SELECT MAX(revision_no) AS n FROM document_revisions WHERE document_id = ?', id).n || 1) + 1;
-    const fileKey = storeFile(id, file, nextNo);
+    const fileKey = storeFile(id, file, { note, userId });
     run(
       `INSERT INTO document_revisions (document_id, revision_no, file_key, note, created_by)
        VALUES (?, ?, ?, ?, ?)`,
@@ -446,5 +500,6 @@ module.exports = {
   DocError, DOC_TYPES, APPROVAL_GATED,
   requirementFor, approvalState,
   listDocuments, getDocument, createDocument, submitDocument, decideDocument, uploadDocument,
-  issueDocument, reviseDocument, voidDocument, convertQuoteToInvoice, readFile, storeFile,
+  issueDocument, reviseDocument, voidDocument, convertQuoteToInvoice,
+  readFile, readVersion, listFiles, storeFile,
 };

@@ -18,5 +18,12 @@ database_name = "aragocor"
 # Provisioned 2026-08-24 in the AragoCor Cloudflare account (region WNAM).
 database_id = "7184b950-dcb3-44c0-85a7-a594fb997d21"
 
+# Document bytes — generated PDFs, uploaded COAs, contracts, presentations.
+# D1 holds only the index (document_files); nothing binary goes in the database.
+# Provision once with:  npx wrangler r2 bucket create aragocor-documents
+[[r2_buckets]]
+binding = "VAULT"
+bucket_name = "aragocor-documents"
+
 # Secrets (set with `wrangler secret put`):
 #   JWT_SECRET — session signing key (required)

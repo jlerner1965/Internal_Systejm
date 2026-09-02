@@ -11,8 +11,15 @@ and has no server to maintain. Data lives in D1 (SQLite) with Cloudflare's
 
 One Cloudflare API token (from a free account):
 Dashboard → My Profile → API Tokens → Create Token → template
-**"Edit Cloudflare Workers"** → make sure Permissions include a row
-**Account · D1 · Edit** (add it if the template didn't) → Create Token.
+**"Edit Cloudflare Workers"** → make sure Permissions include rows
+**Account · D1 · Edit** and **Account · Workers R2 Storage · Edit** (add them if
+the template didn't) → Create Token.
+
+R2 needs a payment method on the account even though the free tier covers this
+usage comfortably (10 GB storage, and no egress charges at all). Without the
+bucket the Worker still serves every other module; only document downloads fail,
+and they fail with a message naming the missing binding rather than a stack
+trace.
 
 ## Deploy steps (run from `worker/`)
 
@@ -20,6 +27,11 @@ Dashboard → My Profile → API Tokens → Create Token → template
 export CLOUDFLARE_API_TOKEN=...           # the token; never commit it
 
 npx wrangler whoami                       # confirms token + account id
+
+# 0. Document storage (first time only)
+# Document bytes live in R2, not D1: presentations and scanned contracts do not
+# belong in a database row. D1 keeps only the index (document_files).
+npx wrangler r2 bucket create aragocor-documents
 
 # 1. Database (first time only)
 npx wrangler d1 create aragocor           # copy database_id into wrangler.toml
@@ -75,6 +87,13 @@ mechanism for this is `patches/live.sql`: fill it with the migration, run the
 **Deploy to Cloudflare** action (`seed: skip` for a data-preserving update),
 and empty the file in a follow-up commit once applied (runs 9 and 14 set the
 pattern).
+
+**Pending: the documents module.** `patches/live.sql` currently holds the brand
+config seed and the document-number priming. The tables themselves — including
+`document_files`, the vault index — arrive with `schema.sql` in the same run, so
+**one** Deploy to Cloudflare with `seed: skip` completes the whole module.
+Create the R2 bucket first (step 0 above), or uploads will fail after the
+migration lands. Empty `patches/live.sql` in a follow-up commit once applied.
 
 Applied so far: run 9 (data patch), run 12 (go-live wipe + real seed),
 run 14 (April–July historical actuals), **run 19 (2026-08-25: the

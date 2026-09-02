@@ -18,7 +18,7 @@ const masters = require('./routes/masters');
 const app = express();
 app.disable('x-powered-by');
 if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1); // hosted behind a TLS proxy
-app.use(express.json({ limit: '2mb' })); // base64 document uploads
+app.use(express.json({ limit: '40mb' })); // base64 document uploads (25 MB inflates by a third)
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 app.use('/api/auth', require('./routes/auth-routes'));

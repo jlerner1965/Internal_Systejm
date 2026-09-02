@@ -61,7 +61,29 @@ const DB = {
     }
   },
 };
-const env = { DB, JWT_SECRET: 'smoke-test-secret' };
+// ---- minimal R2 shim ---------------------------------------------------------
+// Document bytes live in the bucket now, not in D1. An in-memory stand-in is
+// enough to prove the split: what goes to the bucket must not appear in the
+// database, and what comes back must be byte-identical.
+const objects = new Map();
+const VAULT = {
+  put: async (key, bytes, opts) => {
+    objects.set(key, { bytes: Buffer.from(bytes), contentType: opts?.httpMetadata?.contentType });
+    return { key };
+  },
+  get: async (key) => {
+    const o = objects.get(key);
+    if (!o) return null;
+    return {
+      size: o.bytes.length,
+      httpMetadata: { contentType: o.contentType },
+      body: new Response(o.bytes).body,
+    };
+  },
+  delete: async (key) => { objects.delete(key); },
+};
+
+const env = { DB, VAULT, JWT_SECRET: 'smoke-test-secret' };
 
 const worker = (await import(path.join(workerDir, 'src/index.js'))).default;
 const call = async (method, urlPath, { cookie, body } = {}) => {
@@ -391,6 +413,64 @@ const qRow = regAfter.data.find((d) => d.id === qDoc.data.id);
 const iRow = regAfter.data.find((d) => d.id === converted.data.document.id);
 assert.equal(iRow.source_document_number, qIssued.data.doc_number, 'the invoice points back at the quote');
 assert.equal(qRow.status, 'issued', 'the quote is left as it was sent');
+
+// ---- the vault: bytes in R2, index in D1 -------------------------------------
+// The point of the split. A file this system did not generate goes to the
+// bucket; the database records only what is there.
+const bigBytes = Buffer.alloc(300 * 1024, 0x41);
+bigBytes.write('%PDF-1.4');
+const deck = await call('POST', '/api/documents/upload', { cookie: shane, body: {
+  title: 'Capability deck 2026', filename: 'capability-deck-2026.pdf',
+  file_base64: bigBytes.toString('base64'), file_format: 'pdf',
+} });
+assert.equal(deck.status, 200, JSON.stringify(deck.data));
+assert.equal(deck.data.file_size, bigBytes.length, 'a 300 KB file is unremarkable now the bytes leave D1');
+
+const idx = raw.prepare('SELECT version, r2_key, filename, content_type, size, uploaded_by, uploaded_at FROM document_files WHERE document_id = ?').all(deck.data.id);
+assert.equal(idx.length, 1);
+assert.equal(idx[0].version, 1);
+assert.equal(idx[0].filename, 'capability-deck-2026.pdf', 'the name it arrived with is kept');
+assert.notEqual(idx[0].r2_key, idx[0].filename, 'and is not the object key');
+assert.equal(idx[0].size, bigBytes.length);
+assert.ok(idx[0].uploaded_by, 'the uploader is recorded');
+assert.ok(idx[0].uploaded_at, 'and when');
+
+// Nothing binary in the database.
+const fileCols = raw.prepare('SELECT name FROM pragma_table_info(?)').all('document_files').map((r) => r.name);
+assert.ok(!fileCols.includes('data'), 'the index carries no blob column');
+assert.ok(objects.has(idx[0].r2_key), 'the bytes are in the bucket');
+assert.equal(objects.get(idx[0].r2_key).bytes.length, bigBytes.length);
+
+// Download comes back byte-identical, streamed out of the bucket.
+const deckRes = await worker.fetch(new Request(`https://aragocor.test/api/documents/${deck.data.id}/file?download=1`, { headers: { Cookie: shane } }), env, {});
+assert.equal(deckRes.status, 200);
+assert.match(deckRes.headers.get('content-disposition'), /capability-deck-2026\.pdf/, 'it downloads under its own name');
+const deckBack = Buffer.from(await deckRes.arrayBuffer());
+assert.ok(deckBack.equals(bigBytes), 'the bytes out are the bytes in');
+
+// Versioning: a second upload against the same document is version 2, and
+// version 1 is still there.
+const v2 = Buffer.alloc(1024, 0x42); v2.write('%PDF-1.4');
+const deckRev = await call('POST', `/api/documents/${deck.data.id}/revise`, { cookie: shane, body: {
+  file_base64: v2.toString('base64'), file_format: 'pdf', filename: 'capability-deck-2026-rev-b.pdf',
+  note: 'Revision B',
+} });
+assert.equal(deckRev.status, 200, JSON.stringify(deckRev.data));
+
+const versions = await call('GET', `/api/documents/${deck.data.id}/files`, { cookie: shane });
+assert.equal(versions.status, 200);
+assert.equal(versions.data.length, 2, 'both versions are listed');
+assert.equal(versions.data[0].version, 2, 'newest first');
+assert.equal(versions.data[0].note, 'Revision B');
+assert.ok(versions.data[0].uploaded_by_name, 'the list says who');
+
+const oldRes = await worker.fetch(new Request(`https://aragocor.test/api/documents/${deck.data.id}/file?version=1`, { headers: { Cookie: shane } }), env, {});
+assert.equal(oldRes.status, 200, 'an earlier version is still downloadable');
+const oldBack = Buffer.from(await oldRes.arrayBuffer());
+assert.ok(oldBack.equals(bigBytes), 'and is unchanged — a superseded object is not overwritten');
+
+const missing = await call('GET', `/api/documents/${deck.data.id}/file?version=99`, { cookie: shane });
+assert.equal(missing.status, 404);
 
 // ---- technical data sheets on D1 ---------------------------------------------
 const fmt = await call('GET', '/api/documents/tds-format', { cookie: shane });

@@ -7,6 +7,7 @@
 import { get, all, run, batch } from './db.js';
 import { allocateDocNumber } from './doc-numbering.js';
 import { loadActiveBrand } from './brand.js';
+import * as store from './vault-store.js';
 import { approvalRequirement, ApiError, nextDocNumber, withDocNumberRetry } from './services.js';
 
 export const DOC_TYPES = [
@@ -203,13 +204,52 @@ async function numberFor(doc) {
   return allocateDocNumber(doc.doc_type, { siteCode: doc.site_code });
 }
 
-const fileKeyFor = (documentId, revisionNo, format) => `documents/${documentId}/v${revisionNo}.${format}`;
+/* -------------------------------------------------------------- the vault */
 
-const storeFileStmt = (key, documentId, file) => ({
-  sql: `INSERT INTO document_files (file_key, document_id, mime, size, data) VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT (file_key) DO UPDATE SET mime = excluded.mime, size = excluded.size, data = excluded.data`,
-  params: [key, documentId, file.mime, file.bytes.length, file.bytes],
-});
+/** The next version number for a document's file. Versions never rewind. */
+async function nextVersion(documentId) {
+  const row = await get('SELECT MAX(version) AS v FROM document_files WHERE document_id = ?', documentId);
+  return (row?.v || 0) + 1;
+}
+
+/**
+ * Put the bytes in R2 and index them in D1.
+ *
+ * The order matters: object first, then the index row. An object with no index
+ * row is unreferenced clutter; an index row with no object is a broken
+ * download, which is worse. The index write is returned as a statement so the
+ * caller can batch it with the rest of the flow.
+ */
+async function putObject(documentId, file, { version, note, userId }) {
+  const v = version ?? await nextVersion(documentId);
+  const key = store.objectKey(documentId, v, file.format);
+  await store.put(key, file.bytes, { contentType: file.mime, filename: file.filename });
+  return {
+    key,
+    stmt: {
+      sql: `INSERT INTO document_files
+              (document_id, version, r2_key, filename, content_type, size, note, uploaded_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      params: [
+        documentId, v, key,
+        file.filename || `${documentId}-v${v}.${file.format}`,
+        file.mime, file.bytes.length, note ?? null, userId ?? null,
+      ],
+    },
+  };
+}
+
+/** Every version of a document's file, newest first. */
+export function listFiles(documentId) {
+  return all(
+    `SELECT f.id, f.version, f.r2_key, f.filename, f.content_type, f.size, f.note,
+            f.uploaded_at, u.full_name AS uploaded_by_name
+       FROM document_files f
+       LEFT JOIN users u ON u.id = f.uploaded_by
+      WHERE f.document_id = ? ORDER BY f.version DESC`,
+    documentId
+  );
+}
 
 export async function issueDocument(id, file, userId) {
   const doc = await get('SELECT * FROM documents WHERE id = ?', id);
@@ -232,15 +272,15 @@ export async function issueDocument(id, file, userId) {
   // one batch. The number is resolved first: for an invoice it is simply read
   // from the invoice record, so nothing is burned if the batch fails.
   const docNumber = await numberFor(doc);
-  const fileKey = fileKeyFor(id, 1, file.format);
+  const { key, stmt } = await putObject(id, file, { userId });
   await batch([
-    storeFileStmt(fileKey, id, file),
+    stmt,
     {
       sql: `UPDATE documents
                SET doc_number = ?, status = 'issued', issued_at = datetime('now'),
                    file_key = ?, file_format = ?, file_size = ?
              WHERE id = ?`,
-      params: [docNumber, fileKey, file.format, file.bytes.length, id],
+      params: [docNumber, key, file.format, file.bytes.length, id],
     },
   ]);
   return getDocument(id);
@@ -267,10 +307,10 @@ export async function uploadDocument(input, file, userId) {
     brand.version, file.format, file.bytes.length, userId
   );
   const id = Number(r.lastInsertRowid);
-  const fileKey = fileKeyFor(id, 1, file.format);
+  const { key, stmt } = await putObject(id, file, { userId });
   await batch([
-    storeFileStmt(fileKey, id, file),
-    { sql: 'UPDATE documents SET file_key = ? WHERE id = ?', params: [fileKey, id] },
+    stmt,
+    { sql: 'UPDATE documents SET file_key = ? WHERE id = ?', params: [key, id] },
   ]);
   return getDocument(id);
 }
@@ -281,15 +321,15 @@ export async function reviseDocument(id, file, note, userId) {
   if (doc.status !== 'issued') throw new ApiError(409, 'Only an issued document can be reissued');
 
   const nextNo = ((await get('SELECT MAX(revision_no) AS n FROM document_revisions WHERE document_id = ?', id))?.n || 1) + 1;
-  const fileKey = fileKeyFor(id, nextNo, file.format);
+  const { key, stmt } = await putObject(id, file, { note, userId });
   await batch([
-    storeFileStmt(fileKey, id, file),
+    stmt,
     {
       sql: `INSERT INTO document_revisions (document_id, revision_no, file_key, note, created_by) VALUES (?, ?, ?, ?, ?)`,
-      params: [id, nextNo, fileKey, note ? String(note).trim() : null, userId],
+      params: [id, nextNo, key, note ? String(note).trim() : null, userId],
     },
     // The number a customer already has does not change on a reissue.
-    { sql: 'UPDATE documents SET file_key = ?, file_size = ? WHERE id = ?', params: [fileKey, file.bytes.length, id] },
+    { sql: 'UPDATE documents SET file_key = ?, file_size = ? WHERE id = ?', params: [key, file.bytes.length, id] },
   ]);
   return getDocument(id);
 }
@@ -375,6 +415,26 @@ export async function voidDocument(id, reason, userId) {
   return getDocument(id);
 }
 
-export function readFile(fileKey) {
-  return get('SELECT file_key, mime, size, data FROM document_files WHERE file_key = ?', fileKey);
+/**
+ * Resolve a key to its object. Returns null when the index and the bucket
+ * disagree — the caller reports that rather than serving an empty file.
+ */
+export async function readFile(fileKey) {
+  const meta = await get(
+    'SELECT r2_key, filename, content_type, size, version, document_id FROM document_files WHERE r2_key = ?',
+    fileKey
+  );
+  if (!meta) return null;
+  const obj = await store.get(fileKey);
+  if (!obj) return null;
+  return { ...meta, mime: meta.content_type, body: obj.body };
+}
+
+/** A specific version of a document's file. */
+export async function readVersion(documentId, version) {
+  const meta = await get(
+    'SELECT r2_key FROM document_files WHERE document_id = ? AND version = ?',
+    documentId, Number(version)
+  );
+  return meta ? readFile(meta.r2_key) : null;
 }

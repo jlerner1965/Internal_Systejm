@@ -148,6 +148,18 @@ Nothing has been run against D1. When you are ready:
 2. The **data** — brand config v1 and the sequence priming — is in
    `worker/patches/live.sql`, applied by the same run.
 
+**One run does it all.** The documents module has never shipped to production, so
+a single Deploy to Cloudflare pass creates every table — including
+`document_files`, the vault index — from `schema.sql`, then applies the data
+patch. Verified against a replica of the live database: before the run neither
+the module nor the index exists; after it, all six tables are present, the brand
+row is seeded active, the invoice sequence is primed past `INV-2026-0041`, the
+existing invoices and users are untouched, `integrity_check` returns `ok`, and a
+second run changes nothing.
+
+**Create the R2 bucket first** — `wrangler r2 bucket create aragocor-documents`
+— or the migration lands and uploads fail until it exists.
+
 Run the action with **`seed: skip`** (a data-preserving update). Empty
 `patches/live.sql` in a follow-up commit once applied, per the convention in
 `worker/DEPLOY.md`.
@@ -528,9 +540,9 @@ or the **Deploy to Cloudflare** action with `seed: skip`, which does both.
 
 ---
 
-## 10. Open questions
+## 10. Decisions taken, and what is still open
 
-### The INV number space — needs a decision
+### The INV number space — settled
 
 The Sales module has been minting `INV-YYYY-NNNN` into `invoices.invoice_number`
 since long before this module existed (`nextDocNumber` in `services.js`). The
@@ -576,23 +588,43 @@ The options that were on the table:
 Option 1 is what was chosen: one number per invoice, which is what a customer
 and an auditor both expect.
 
-### Document storage — R2 vs. the existing pattern
+### Document storage — settled: R2
 
-The brief says write PDFs to R2. There is **no R2 bucket** in `wrangler.toml`,
-and the system's existing precedent runs the other way: attachments and sample
-documents are stored as BLOBs in D1, deliberately — the comment in
-`routes/attachments.js` says evidence should sit next to the record it supports
-and inside D1's point-in-time recovery, and caps files at 850 KB.
+**Decided: bytes in R2, index in D1.** Nothing binary goes in the database.
 
-**Built on the existing pattern for now**, because R2 needs a bucket
-provisioned in the Cloudflare account and that is an operator step. Files go in
-`document_files`, keyed by `documents.file_key` — the same indirection an R2
-key would use, so moving over later means resolving that key against a bucket
-instead of a table, with no change above it. A rendered one-page invoice is
-about 4 KB, so the 850 KB cap is not close to binding; a presentation would be
-a different matter, and that is when the R2 question becomes real.
+`document_files` is the index, one row per version: `r2_key`, the original
+`filename` (which is not the key), `content_type`, `size`, `uploaded_by`,
+`uploaded_at`, `version`, and a `note`. `documents.file_key` points at the
+current version; the rest are the history.
 
-Still worth deciding before Task 4 puts presentations in the vault.
+The Express deployment has no R2, so `vault-store.js` exists twice behind one
+interface — R2 on Cloudflare, the persistent data volume (the Render disk, the
+Docker `/data` mount) on Express. Same keys, same calls; only where the bytes
+land differs, which is what keeping the index separate buys.
+
+Keys are never reused. A new version gets its own object, so a link to version 2
+still returns version 2 after version 3 lands, and a superseded file stays
+downloadable rather than being overwritten.
+
+Two consequences worth stating:
+
+- **The 850 KB cap is gone.** It was a D1 row limit. What remains is the
+  transport — base64 in a JSON body, which inflates by a third and is held in
+  memory at both ends — so the limit is now 25 MB, which covers a deck. A
+  presigned upload straight to the bucket is the right answer above that, and
+  `decodeFile` is where it would go.
+- **The bucket must exist before the migration lands.** Without it every other
+  module keeps working and only document storage fails, with a 503 naming the
+  missing binding and the command to create it — checked, not assumed.
+
+The write order is bytes first, then the index row. An object with no index row
+is unreferenced clutter; an index row with no object is a broken download, which
+is worse. A read that finds the index but not the object returns 404 rather than
+an empty file.
+
+Attachments and sample documents are untouched and remain D1 blobs: they are
+small evidence photos and COAs sitting next to the record they support, and
+moving them was not part of this decision.
 
 ### Smaller items
 
@@ -636,9 +668,9 @@ refuses bad input, and only admins may edit.
 
 ```bash
 npm run generate --prefix server   # rebuild the derived artifacts
-npm test --prefix server           # 118 tests: 17 samples + 28 documents + 17 invoice documents
-                                   #            + 15 brand screen + 16 register & vault + 14 quotes
-                                   #            + 11 technical data sheets
+npm test --prefix server           # 131 tests: 17 samples + 28 documents + 17 invoice documents
+                                   #            + 15 brand screen + 16 register + 14 quotes
+                                   #            + 11 technical data sheets + 13 vault
 npm test --prefix client           # 23 template checks — renders real PDFs
 npm test --prefix worker           # worker smoke test, documents + brand flows included
 ```

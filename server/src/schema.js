@@ -495,23 +495,32 @@ CREATE TABLE IF NOT EXISTS document_approvals (
 );
 CREATE INDEX IF NOT EXISTS idx_document_approvals ON document_approvals(document_id);
 
--- The vault. documents.file_key and document_revisions.file_key point here.
+-- The vault index. Bytes live in object storage — R2 on Cloudflare, the data
+-- volume on the Express deployment — and this table is the record of what is
+-- there. Nothing binary is stored in D1: presentations and scanned contracts
+-- would not fit the row limits, and a database is the wrong place for them.
 --
--- The spec calls for R2; there is no R2 bucket on this account, and this system
--- already stores its evidence as D1 blobs on purpose (see routes/attachments.js
--- — files sit next to the record they support and inside D1's point-in-time
--- recovery). Generated invoices are small enough for that to be the right
--- trade. file_key is the indirection: moving to R2 later means resolving the
--- same key against a bucket instead of this table, with no change above.
+-- Every version of a document's file gets a row. documents.file_key points at
+-- the current one; the rest are the history, which is what makes the vault
+-- versioned rather than merely overwritable.
 CREATE TABLE IF NOT EXISTS document_files (
-  file_key TEXT PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
-  mime TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  -- The object key. Unique across the bucket, and never reused: a superseded
+  -- version keeps its own object so an old link stays honest.
+  r2_key TEXT NOT NULL UNIQUE,
+  -- What the file was called when it arrived, which is not what it is called
+  -- in the bucket.
+  filename TEXT NOT NULL,
+  content_type TEXT NOT NULL,
   size INTEGER NOT NULL,
-  data BLOB NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  note TEXT,
+  uploaded_by INTEGER NOT NULL REFERENCES users(id),
+  uploaded_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (document_id, version)
 );
-CREATE INDEX IF NOT EXISTS idx_document_files_doc ON document_files(document_id);
+CREATE INDEX IF NOT EXISTS idx_document_files_doc ON document_files(document_id, version);
 `;
 
 // ---- in-place upgrade of pre-Plan-module databases --------------------------
@@ -707,6 +716,31 @@ function migrate(db) {
   if (tableExists(db, 'documents') && !hasColumn(db, 'documents', 'payload_json')) {
     db.exec('ALTER TABLE documents ADD COLUMN payload_json TEXT');
     db.exec('ALTER TABLE documents ADD COLUMN source_document_id INTEGER REFERENCES documents(id)');
+  }
+
+  // document_files began as a blob table in D1 and is now an index of objects
+  // held outside it. A development database from before the move is rebuilt:
+  // the bytes it holds are drafts, and the production database has never had
+  // the table at all, so there is nothing to migrate out.
+  if (tableExists(db, 'document_files') && hasColumn(db, 'document_files', 'data')) {
+    db.exec('PRAGMA foreign_keys = OFF');
+    db.exec('DROP TABLE document_files');
+    db.exec(`
+      CREATE TABLE document_files (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+        version INTEGER NOT NULL,
+        r2_key TEXT NOT NULL UNIQUE,
+        filename TEXT NOT NULL,
+        content_type TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        note TEXT,
+        uploaded_by INTEGER NOT NULL REFERENCES users(id),
+        uploaded_at TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE (document_id, version)
+      )`);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_document_files_doc ON document_files(document_id, version)');
+    db.exec('PRAGMA foreign_keys = ON');
   }
 }
 

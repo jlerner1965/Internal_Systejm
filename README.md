@@ -97,8 +97,13 @@ one, with the customer and the source record each came from — filter by type,
 status, customer, date range, or search by number, title or customer. Row
 actions are view, download and void; a voided document keeps its number and
 stays in the list, struck through. It is also the **assets vault**: files this
-system did not generate (lab COAs, the OMRI listing, signed contracts, as PDFs
-or scans) are filed in the same register, carrying no document number.
+system did not generate (lab COAs, the OMRI listing, signed contracts,
+presentations, as PDFs or scans) are filed in the same register, carrying no
+document number. Document bytes live in object storage — R2 on Cloudflare, the
+persistent data volume on the Express deployment — and the database keeps only
+the index: object key, original filename, size, content type, uploader, when,
+and version. Every version is kept and stays downloadable; a reissue never
+overwrites the file a customer already has.
 
 **Quotations** are built in the Documents module (customer, validity period,
 priced line items), previewed live, and issued through the same approval matrix.
@@ -245,5 +250,5 @@ worker/            Cloudflare Workers + D1 port (production) — same rules
 `GET|POST /api/samples` (+ `/approve /reject /pull /ship /close /followups /documents` — ≤ 50 lb standard
 grades auto-approve; ship requires a COA + tracking; closing requires an outcome) · `GET /api/samples/metrics`
 `GET|POST /api/documents` (+ `/upload`, `/:id/submit /approve /reject /issue /revise /void`,
-`/:id/convert`, `GET /:id/file`, `GET /invoice-data/:invoiceId`, `GET /tds-format`; list filters `?type= &status= &customer_id= &from= &to= &q=`) · `GET /api/brand` (+ `POST` admin, `/versions/:v`, `/versions/:v/restore`)
+`/:id/convert`, `GET /:id/file[?version=]`, `GET /:id/files`, `GET /invoice-data/:invoiceId`, `GET /tds-format`; list filters `?type= &status= &customer_id= &from= &to= &q=`) · `GET /api/brand` (+ `POST` admin, `/versions/:v`, `/versions/:v/restore`)
 `GET /api/dashboard` · `GET|POST|PUT /api/users` (admin)

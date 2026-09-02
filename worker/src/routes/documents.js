@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { get, all, blobBytes } from '../db.js';
+import { get, all } from '../db.js';
 import { requireRole } from '../auth.js';
 import { badReq, isStr, readBody } from '../validate.js';
 import * as docs from '../documents.js';
@@ -10,7 +10,13 @@ const router = new Hono();
 
 // Generated files come up from the browser as base64 — the client renders them
 // (spec §6: no headless browser on Workers).
-const MAX_BYTES = 850_000;
+//
+// The old 850 KB cap was a D1 row limit, and it is gone now the bytes go to
+// object storage. What remains is the transport: base64 in a JSON body, which
+// inflates by a third and has to be held in memory at both ends. 25 MB covers a
+// deck comfortably. A presigned upload straight to the bucket is the right
+// answer above that, and the place to add it is here.
+const MAX_BYTES = 25 * 1024 * 1024;
 
 // What this system produces.
 const GENERATED = {
@@ -40,9 +46,17 @@ function decodeFile(b, formats = GENERATED) {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   if (bytes.length < 1) throw badReq('The generated file is empty');
   if (bytes.length > MAX_BYTES) {
-    throw badReq(`File is too large (${Math.round(bytes.length / 1024)} KB — the limit is ${Math.round(MAX_BYTES / 1024)} KB)`);
+    throw badReq(`File is too large (${Math.round(bytes.length / 1048576)} MB — the limit is ${Math.round(MAX_BYTES / 1048576)} MB)`);
   }
-  return { bytes, format, mime: formats[format] };
+  return {
+    bytes, format, mime: formats[format],
+    // What it was called when it arrived, which is not what it is called in the
+    // bucket. Only an upload has one; a generated file is named from its
+    // document number on the way out.
+    filename: typeof b.filename === 'string' && b.filename.trim()
+      ? b.filename.trim().split(/[\\/]/).pop().slice(0, 160)
+      : undefined,
+  };
 }
 
 /* ------------------------------------------------------ the register itself */
@@ -132,16 +146,36 @@ router.get('/invoice-data/:invoiceId', async (c) => {
 
 router.get('/:id', async (c) => c.json(await docs.getDocument(Number(c.req.param('id')))));
 
+// Every version held for a document, newest first — the vault's history.
+router.get('/:id/files', async (c) => c.json(await docs.listFiles(Number(c.req.param('id')))));
+
+// The current file, or ?version=N for an earlier one. A superseded version
+// keeps its own object, so an old link still returns what it always did.
 router.get('/:id/file', async (c) => {
-  const doc = await get('SELECT doc_number, file_key, file_format, title FROM documents WHERE id = ?', Number(c.req.param('id')));
-  if (!doc || !doc.file_key) return c.json({ error: 'No file has been stored for this document' }, 404);
-  const file = await docs.readFile(doc.file_key);
-  if (!file) return c.json({ error: 'The stored file is missing' }, 404);
-  const name = `${doc.doc_number || doc.title.replace(/[^\w.-]+/g, '-')}.${doc.file_format || 'pdf'}`;
-  return new Response(blobBytes(file.data), {
+  const id = Number(c.req.param('id'));
+  const doc = await get('SELECT doc_number, file_key, file_format, title FROM documents WHERE id = ?', id);
+  if (!doc) return c.json({ error: 'Document not found' }, 404);
+
+  const version = c.req.query('version');
+  const file = version ? await docs.readVersion(id, version)
+    : (doc.file_key ? await docs.readFile(doc.file_key) : null);
+  if (!file) {
+    return c.json({
+      error: version
+        ? `No version ${version} is held for this document`
+        : 'No file has been stored for this document',
+    }, 404);
+  }
+
+  // Uploaded files keep the name they arrived with; generated ones are named
+  // from the document number, which is what a recipient will look for.
+  const generated = `${doc.doc_number || doc.title.replace(/[^\w.-]+/g, '-')}.${doc.file_format || 'pdf'}`;
+  const name = file.filename && !/^\d+-v\d+\./.test(file.filename) ? file.filename : generated;
+  // R2 hands back a stream; it goes straight out rather than through memory.
+  return new Response(file.body, {
     headers: {
       'Content-Type': file.mime,
-      'Content-Disposition': `${c.req.query('download') ? 'attachment' : 'inline'}; filename="${name}"`,
+      'Content-Disposition': `${c.req.query('download') ? 'attachment' : 'inline'}; filename="${String(name).replace(/"/g, '')}"`,
       'Cache-Control': 'private, max-age=300',
     },
   });
