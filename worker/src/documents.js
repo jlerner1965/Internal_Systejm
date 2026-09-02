@@ -7,7 +7,7 @@
 import { get, all, run, batch } from './db.js';
 import { allocateDocNumber } from './doc-numbering.js';
 import { loadActiveBrand } from './brand.js';
-import { approvalRequirement, ApiError } from './services.js';
+import { approvalRequirement, ApiError, nextDocNumber, withDocNumberRetry } from './services.js';
 
 export const DOC_TYPES = [
   'invoice', 'quote', 'purchase_order', 'sample_dispatch',
@@ -51,12 +51,26 @@ export async function approvalState(doc) {
  * customer by a different road depending on what it is linked to. Resolving
  * that here keeps the browsing UI from fetching six endpoints to label one row.
  */
+/** A payload that will not parse must not take the register down with it. */
+function parsePayload(json) {
+  if (!json) return null;
+  try {
+    return JSON.parse(json);
+  } catch {
+    console.warn('[documents] unreadable payload_json');
+    return null;
+  }
+}
+
 const LIST_SQL = `
   SELECT d.*, u.full_name AS created_by_name, v.full_name AS voided_by_name,
          (SELECT COUNT(*) FROM document_revisions r WHERE r.document_id = d.id) AS revision_count,
          COALESCE(ci.id, co.id, cs.id, cc.id)          AS customer_id,
          COALESCE(ci.name, co.name, cs.name, cc.name)  AS customer,
-         COALESCE(i.invoice_number, o.order_number, sa.sample_no, e.expense_number, ms.code) AS source
+         COALESCE(i.invoice_number, o.order_number, sa.sample_no, e.expense_number, ms.code) AS source,
+         src.doc_number AS source_document_number,
+         (SELECT c.doc_number FROM documents c
+           WHERE c.source_document_id = d.id AND c.status != 'void' LIMIT 1) AS converted_to_number
     FROM documents d
     JOIN users u ON u.id = d.created_by
     LEFT JOIN users v ON v.id = d.voided_by
@@ -68,7 +82,8 @@ const LIST_SQL = `
     LEFT JOIN customers cs ON cs.id = sa.customer_id
     LEFT JOIN customers cc ON d.linked_type = 'customer' AND cc.id = d.linked_id
     LEFT JOIN expenses  e  ON d.linked_type = 'expense'  AND e.id  = d.linked_id
-    LEFT JOIN mine_sites ms ON d.linked_type = 'site'    AND ms.id = d.linked_id`;
+    LEFT JOIN mine_sites ms ON d.linked_type = 'site'    AND ms.id = d.linked_id
+    LEFT JOIN documents src ON src.id = d.source_document_id`;
 
 export async function listDocuments(filters = {}) {
   const clauses = [];
@@ -99,6 +114,7 @@ export async function getDocument(id) {
   if (!doc) throw new ApiError(404, 'Document not found');
   return {
     ...doc,
+    payload: parsePayload(doc.payload_json),
     ...(await approvalState(doc)),
     revisions: await all(
       `SELECT r.revision_no, r.file_key, r.note, r.created_at, u.full_name AS created_by_name
@@ -120,11 +136,13 @@ export async function createDocument(input, userId) {
   const r = await run(
     `INSERT INTO documents
        (doc_type, title, linked_type, linked_id, site_code, amount,
-        brand_version, template_version, status, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)`,
+        payload_json, source_document_id, brand_version, template_version, status, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)`,
     input.doc_type, String(input.title).trim(),
     input.linked_type ?? null, input.linked_id ?? null,
     input.site_code ?? null, input.amount ?? null,
+    input.payload ? JSON.stringify(input.payload) : null,
+    input.source_document_id ?? null,
     brand.version, input.template_version ?? 1, userId
   );
   return getDocument(Number(r.lastInsertRowid));
@@ -274,6 +292,75 @@ export async function reviseDocument(id, file, note, userId) {
     { sql: 'UPDATE documents SET file_key = ?, file_size = ? WHERE id = ?', params: [fileKey, file.bytes.length, id] },
   ]);
   return getDocument(id);
+}
+
+/**
+ * Turn an accepted quote into a real invoice.
+ *
+ * A quote is only a document — it commits to nothing, moves no stock and takes
+ * no payment — so its lines live in the document's own payload. Accepting one
+ * means a real invoices row with its own number from the Sales module, so
+ * payments and receivables work as they do for any other invoice. The quote is
+ * left alone and the two register rows are linked.
+ */
+export async function convertQuoteToInvoice(id, opts, userId) {
+  const quote = await get('SELECT * FROM documents WHERE id = ?', id);
+  if (!quote) throw new ApiError(404, 'Document not found');
+  if (quote.doc_type !== 'quote') throw new ApiError(409, 'Only a quote can be converted to an invoice');
+  if (quote.status !== 'issued') {
+    throw new ApiError(409, 'Only an issued quote can be converted — a customer cannot accept a draft');
+  }
+  const existing = await get(
+    `SELECT id, doc_number FROM documents WHERE source_document_id = ? AND doc_type = 'invoice' AND status != 'void'`,
+    id
+  );
+  if (existing) {
+    throw new ApiError(409, `This quote has already been converted (document ${existing.doc_number || existing.id})`);
+  }
+
+  const payload = parsePayload(quote.payload_json);
+  if (!payload || !Array.isArray(payload.lines) || payload.lines.length === 0) {
+    throw new ApiError(409, 'This quote has no line items to carry across');
+  }
+  const customerId = payload.customerId;
+  if (!customerId || !(await get('SELECT id FROM customers WHERE id = ?', customerId))) {
+    throw new ApiError(409, 'The quote is not linked to a customer that still exists');
+  }
+
+  const issueDate = opts.issue_date || new Date().toISOString().slice(0, 10);
+  const dueDate = opts.due_date || null;
+  const siteCode = quote.site_code || 'CA-STK-01';
+
+  // The invoice takes its number from the Sales module, like every other one.
+  return withDocNumberRetry(async () => {
+    const number = await nextDocNumber('INV', 'invoices', 'invoice_number', issueDate);
+    const inv = await run(
+      `INSERT INTO invoices (invoice_number, customer_id, site_code, issue_date, due_date, notes, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      number, customerId, siteCode, issueDate, dueDate,
+      `Converted from quote ${quote.doc_number || quote.id}`, userId
+    );
+    const invoiceId = Number(inv.lastInsertRowid);
+    try {
+      await batch(payload.lines.map((l) => ({
+        sql: 'INSERT INTO invoice_items (invoice_id, mineral_id, description, quantity, unit_price) VALUES (?, ?, ?, ?, ?)',
+        params: [invoiceId, l.mineralId ?? null, l.description, l.quantity, l.unitPrice],
+      })));
+    } catch (err) {
+      await run('DELETE FROM invoices WHERE id = ?', invoiceId); // items cascade
+      throw err;
+    }
+
+    const doc = await createDocument({
+      doc_type: 'invoice',
+      title: `Invoice ${number} — ${payload.customer?.name ?? 'customer'}`,
+      linked_type: 'invoice', linked_id: invoiceId,
+      site_code: siteCode, amount: payload.total,
+      source_document_id: quote.id,
+    }, userId);
+
+    return { invoice_id: invoiceId, invoice_number: number, document: doc };
+  });
 }
 
 export async function voidDocument(id, reason, userId) {

@@ -6,7 +6,7 @@
 //
 // Documents are voided, never deleted. There is no delete action here because
 // there is no delete route: the register is the audit trail.
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import {
@@ -15,6 +15,9 @@ import {
 } from '../components/ui.jsx';
 import { fmtDate } from '../format.js';
 import { prepareFile, toBase64 } from '../components/Attachments.jsx';
+
+// The builder pulls in @react-pdf/renderer; keep it out of the main bundle.
+const QuoteBuilder = lazy(() => import('../components/QuoteBuilder.jsx'));
 
 const TYPE_LABELS = {
   invoice: 'Invoice',
@@ -152,10 +155,107 @@ function VoidDialog({ doc, onClose, onDone }) {
   );
 }
 
+function ConvertDialog({ doc, onClose, onDone }) {
+  const [issueDate, setIssueDate] = useState(new Date().toISOString().slice(0, 10));
+  const [dueDate, setDueDate] = useState('');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setResult(await api(`/documents/${doc.id}/convert`, {
+        method: 'POST', body: { issue_date: issueDate, due_date: dueDate || null },
+      }));
+      onDone();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={`Convert ${doc.doc_number || 'quotation'} to an invoice`}
+      onClose={onClose}
+      footer={
+        result
+          ? <button className="btn primary" onClick={onClose}>Done</button>
+          : <>
+              <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+              <button className="btn primary" onClick={submit} disabled={busy}>
+                {busy ? 'Converting…' : 'Create invoice'}
+              </button>
+            </>
+      }
+    >
+      {error && <div className="banner error">{error}</div>}
+      {result ? (
+        <>
+          <p>
+            Invoice <strong>{result.invoice_number}</strong> raised, carrying the quoted lines.
+          </p>
+          <p className="muted small">
+            Its document is drafted and goes through the ordinary approval path — it takes the
+            invoice number when issued. The quotation stays in the register, linked to it.
+          </p>
+        </>
+      ) : (
+        <>
+          <p className="muted small">
+            This raises a real invoice with its own number from the Sales module and carries the
+            quoted line items across. The quotation is left as it is — it was sent to a customer,
+            and the register is the audit trail.
+          </p>
+          <div className="form-grid">
+            <Field label="Invoice date">
+              <input className="input" type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} />
+            </Field>
+            <Field label="Due date" hint="Optional">
+              <input className="input" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+            </Field>
+          </div>
+        </>
+      )}
+    </Modal>
+  );
+}
+
 function DocumentDetail({ id, onClose, onChanged }) {
+  const { user, can } = useAuth();
   const { data, error, reload } = useLoad(() => api(`/documents/${id}`), [id]);
+  const [comment, setComment] = useState('');
+  const [busy, setBusy] = useState(null);
+  const [actionError, setActionError] = useState(null);
+
   if (error) return <Modal title="Document" onClose={onClose}><div className="banner error">{error}</div></Modal>;
   if (!data) return <Modal title="Document" onClose={onClose}><p className="muted">Loading…</p></Modal>;
+
+  // An approver has to be able to act from the register — it is where they will
+  // find the document, not in the modal whoever drafted it happened to have open.
+  const awaitingMyVote = data.status === 'pending_approval'
+    && can('manager')
+    && user.id !== data.created_by
+    && !data.approvals.some((a) => a.approver === user.full_name);
+
+  const decide = async (decision) => {
+    setBusy(decision);
+    setActionError(null);
+    try {
+      await api(`/documents/${data.id}/${decision}`, {
+        method: 'POST',
+        body: decision === 'reject' ? { comment } : {},
+      });
+      reload();
+      onChanged?.();
+    } catch (err) {
+      setActionError(err.message);
+    } finally {
+      setBusy(null);
+    }
+  };
 
   return (
     <Modal
@@ -181,15 +281,31 @@ function DocumentDetail({ id, onClose, onChanged }) {
 
       <p className="muted small" style={{ marginTop: 10 }}>{data.title}</p>
 
+      {(data.source_document_number || data.converted_to_number) && (
+        <p className="muted small">
+          {data.source_document_number && <>Converted from quotation <strong>{data.source_document_number}</strong>. </>}
+          {data.converted_to_number && <>Accepted and invoiced as <strong>{data.converted_to_number}</strong>.</>}
+        </p>
+      )}
+
       {data.status === 'void' && (
         <div className="banner error" style={{ marginTop: 10 }}>
           Voided{data.voided_by_name ? ` by ${data.voided_by_name}` : ''} — {data.void_reason}
         </div>
       )}
 
-      {data.approvals?.length > 0 && (
+      {(data.approvals?.length > 0 || data.status === 'pending_approval') && (
         <>
           <div className="section-label">Approvals</div>
+          {actionError && <div className="banner error">{actionError}</div>}
+          <p className="muted small">
+            {data.requirement?.count === 0
+              ? 'No approval needed at this amount (policy §4).'
+              : `Needs ${data.requirement?.count} approval${data.requirement?.count === 1 ? '' : 's'}`
+                + `${data.requirement?.minAdmin ? `, at least ${data.requirement.minAdmin} from an executive` : ''}`
+                + ` (policy §4). ${data.approvedCount} recorded.`}
+          </p>
+          {data.approvals.length > 0 && (
           <table className="table">
             <thead><tr><th>Approver</th><th>Decision</th><th>Comment</th><th>When</th></tr></thead>
             <tbody>
@@ -203,6 +319,23 @@ function DocumentDetail({ id, onClose, onChanged }) {
               ))}
             </tbody>
           </table>
+          )}
+
+          {awaitingMyVote && (
+            <>
+              <Field label="Comment (required to reject)">
+                <input className="input" value={comment} onChange={(e) => setComment(e.target.value)} />
+              </Field>
+              <div className="doc-actions">
+                <button className="btn primary" disabled={busy} onClick={() => decide('approve')}>
+                  {busy === 'approve' ? 'Approving…' : 'Approve'}
+                </button>
+                <button className="btn danger" disabled={busy || !comment.trim()} onClick={() => decide('reject')}>
+                  Reject
+                </button>
+              </div>
+            </>
+          )}
         </>
       )}
 
@@ -247,6 +380,8 @@ export default function Documents() {
   const [openId, setOpenId] = useState(null);
   const [voiding, setVoiding] = useState(null);
   const [uploading, setUploading] = useState(false);
+  const [quoting, setQuoting] = useState(false);   // false | true (new) | id (reopen)
+  const [converting, setConverting] = useState(null);
 
   const query = useMemo(() => {
     const p = new URLSearchParams();
@@ -266,7 +401,12 @@ export default function Documents() {
       <PageHeader
         title="Documents"
         sub="Every generated document and every filed one, with the record it came from"
-        actions={<button className="btn primary" onClick={() => setUploading(true)} disabled={!customers}>Add a file</button>}
+        actions={
+          <>
+            <button className="btn" onClick={() => setUploading(true)} disabled={!customers}>Add a file</button>
+            {can('manager') && <button className="btn primary" onClick={() => setQuoting(true)}>New quotation</button>}
+          </>
+        }
       />
       {error && <div className="banner error">{error}</div>}
 
@@ -301,6 +441,7 @@ export default function Documents() {
                 <td className="strong">
                   {d.doc_number || <span className="muted">—</span>}
                   {d.revision_count > 0 && <> <Badge kind="muted">rev {d.revision_count + 1}</Badge></>}
+                  {d.converted_to_number && <> <Badge kind="ok">invoiced</Badge></>}
                 </td>
                 <td className="dim">{TYPE_LABELS[d.doc_type] || d.doc_type}</td>
                 <td>{d.title}</td>
@@ -314,6 +455,16 @@ export default function Documents() {
                     <a className="btn small" href={`/api/documents/${d.id}/file?download=1`} download title="Download">
                       <Icon name="download" />
                     </a>
+                  )}
+                  {d.doc_type === 'quote' && d.status !== 'issued' && d.status !== 'void' && (
+                    <button className="btn small" onClick={() => setQuoting(d.id)} title="Open the quotation to preview and issue it">
+                      Open
+                    </button>
+                  )}
+                  {can('manager') && d.doc_type === 'quote' && d.status === 'issued' && !d.converted_to_number && (
+                    <button className="btn small" onClick={() => setConverting(d)} title="Raise an invoice from this quotation">
+                      To invoice
+                    </button>
                   )}
                   {can('manager') && d.status === 'issued' && (
                     <button className="btn small danger" onClick={() => setVoiding(d)} title="Void — reason required">Void</button>
@@ -337,6 +488,18 @@ export default function Documents() {
       {uploading && (
         <UploadFile customers={customers} onClose={() => setUploading(false)}
           onSaved={() => { setUploading(false); reload(); }} />
+      )}
+      {converting && (
+        <ConvertDialog doc={converting} onClose={() => { setConverting(null); reload(); }} onDone={reload} />
+      )}
+      {quoting && (
+        <Suspense fallback={null}>
+          <QuoteBuilder
+            documentId={quoting === true ? undefined : quoting}
+            onClose={() => { setQuoting(false); reload(); }}
+            onIssued={reload}
+          />
+        </Suspense>
       )}
     </>
   );

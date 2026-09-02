@@ -175,6 +175,13 @@ router.post('/:id/revise', requireRole('manager'), async (c) => {
   return c.json(await docs.reviseDocument(Number(c.req.param('id')), decodeFile(b), b?.note, c.get('user').id));
 });
 
+// An accepted quote becomes a real invoice with its own Sales number. The
+// quote stays in the register and the two rows are linked.
+router.post('/:id/convert', requireRole('manager'), async (c) => {
+  const b = await readBody(c).catch(() => ({}));
+  return c.json(await docs.convertQuoteToInvoice(Number(c.req.param('id')), b || {}, c.get('user').id));
+});
+
 router.post('/:id/void', requireRole('manager'), async (c) => {
   const b = await readBody(c).catch(() => ({}));
   return c.json(await docs.voidDocument(Number(c.req.param('id')), b?.reason, c.get('user').id));

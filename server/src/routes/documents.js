@@ -181,6 +181,11 @@ router.post('/:id/issue', (req, res) =>
 router.post('/:id/revise', requireRole('manager'), (req, res) =>
   handle(res, () => docs.reviseDocument(Number(req.params.id), decodeFile(req.body || {}), req.body?.note, req.user.id)));
 
+// An accepted quote becomes a real invoice, with its own number from the Sales
+// module. The quote stays in the register and the two rows are linked.
+router.post('/:id/convert', requireRole('manager'), (req, res) =>
+  handle(res, () => docs.convertQuoteToInvoice(Number(req.params.id), req.body || {}, req.user.id)));
+
 router.post('/:id/void', requireRole('manager'), (req, res) =>
   handle(res, () => docs.voidDocument(Number(req.params.id), req.body?.reason, req.user.id)));
 

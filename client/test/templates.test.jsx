@@ -12,6 +12,7 @@ import zlib from 'node:zlib';
 import { renderToBuffer } from '@react-pdf/renderer';
 import React from 'react';
 import Invoice from '../src/documents/templates/Invoice.tsx';
+import Quote from '../src/documents/templates/Quote.tsx';
 import { STATIC_BRAND } from '../src/documents/primitives.tsx';
 
 const DATA = {
@@ -140,6 +141,113 @@ test('freight and tax appear only when present', async () => {
   assert.ok(withExtras.text.includes('Freight'));
   assert.ok(withExtras.text.includes('USD 1,200.00'));
   assert.ok(withExtras.text.includes('Export sale'));
+});
+
+/* ------------------------------------------------------------------ quotes */
+
+const QUOTE = {
+  docNumber: 'QTE-2026-0112',
+  issueDate: '2026-09-02',
+  validUntil: '2026-10-02',
+  terms: 'Net 30 from invoice date',
+  leadTime: '6–8 weeks from acceptance',
+  incoterms: 'FOB Freeport, Bahamas',
+  siteCode: 'CA-STK-01',
+  reference: 'RFQ-VN-0044',
+  customer: { name: 'Mekong Aqua Feed JSC', attention: 'Nguyen Thi Lan', address: ['12 Nguyen Hue', 'Ho Chi Minh City'], country: 'Vietnam' },
+  lines: [{ description: 'Oolitic aragonite — bulk', grade: 'ARG-B', quantity: 500, unit: 'tons', unitPrice: 232, amount: 116000 }],
+  subtotal: 116000, total: 116000, currency: 'USD',
+};
+
+const countPages = (buf) => {
+  const s = buf.toString('latin1');
+  let n = 0;
+  for (const m of s.matchAll(/stream\r?\n/g)) {
+    const start = m.index + m[0].length, end = s.indexOf('endstream', start);
+    try { if (zlib.inflateSync(Buffer.from(s.slice(start, end), 'latin1')).includes(Buffer.from('BT'))) n += 1; } catch { /* not deflate */ }
+  }
+  return n;
+};
+
+// Text can land on either page, so gather them all.
+async function allText(el) {
+  const buf = await renderToBuffer(el);
+  const s = buf.toString('latin1');
+  let out = '';
+  for (const m of s.matchAll(/stream\r?\n/g)) {
+    const start = m.index + m[0].length, end = s.indexOf('endstream', start);
+    let raw;
+    try { raw = zlib.inflateSync(Buffer.from(s.slice(start, end), 'latin1')).toString('latin1'); } catch { continue; }
+    for (const blk of raw.matchAll(/BT([\s\S]*?)ET/g)) {
+      for (const h of blk[1].matchAll(/<([0-9A-Fa-f]+)>/g)) out += Buffer.from(h[1], 'hex').toString('latin1');
+      out += '\n';
+    }
+  }
+  return Buffer.from(out, 'latin1').toString('utf8');
+}
+
+test('a quote carries a validity period, not a due date', async () => {
+  const t = await allText(<Quote data={QUOTE} />);
+  assert.ok(t.includes('QUOTATION'), 'the header eyebrow says what it is');
+  assert.ok(t.includes('VALID UNTIL'));
+  assert.ok(t.includes('2026-10-02'));
+  assert.ok(!t.includes('DUE'), 'a quote does not fall due');
+  assert.ok(t.includes('Quoted total'), 'and nothing is owed, so it is not a total due');
+  assert.ok(!t.includes('Total due'));
+});
+
+test('a quote has no remittance block — nothing is owed yet', async () => {
+  const t = await allText(<Quote data={QUOTE} />);
+  assert.ok(!t.includes('Remittance'));
+});
+
+test('a quote ends with an acceptance block a customer can sign', async () => {
+  const t = await allText(<Quote data={QUOTE} />);
+  assert.ok(t.includes('Acceptance'));
+  assert.ok(t.includes('SIGNED FOR'));
+  assert.ok(t.includes('MEKONG AQUA FEED JSC'), 'made out to the customer by name');
+  assert.ok(t.includes('DATE'));
+  assert.ok(t.includes('NAME AND POSITION'));
+  assert.ok(t.includes('PURCHASE ORDER NO.'));
+});
+
+test('the commercial terms a quote needs all reach the page', async () => {
+  const t = await allText(<Quote data={QUOTE} />);
+  for (const w of ['PAYMENT TERMS', 'Net 30 from invoice date', 'LEAD TIME', 'DELIVERY',
+                   'FOB Freeport, Bahamas', 'YOUR REFERENCE', 'RFQ-VN-0044', 'ORIGIN SITE']) {
+    assert.ok(t.includes(w), `missing: ${w}`);
+  }
+});
+
+test('optional commercial terms are omitted rather than left blank', async () => {
+  const bare = { ...QUOTE, leadTime: undefined, incoterms: undefined, reference: undefined, siteCode: undefined };
+  const t = await allText(<Quote data={bare} />);
+  for (const w of ['LEAD TIME', 'DELIVERY', 'YOUR REFERENCE', 'ORIGIN SITE']) {
+    assert.ok(!t.includes(w), `should be absent: ${w}`);
+  }
+  assert.ok(t.includes('VALID UNTIL'), 'the validity is not optional');
+});
+
+test('the acceptance block stays whole — it never orphans a signature line', async () => {
+  // A short quote fits on one page; a long one moves the whole acceptance
+  // section to the next rather than splitting it or stranding a trailing line.
+  assert.equal(countPages(await renderToBuffer(<Quote data={QUOTE} />)), 1);
+
+  const long = { ...QUOTE, lines: Array.from({ length: 18 }, (_, i) => ({
+    description: `Grade line ${i + 1}`, grade: 'ARG-B', quantity: 10, unit: 'tons', unitPrice: 200, amount: 2000,
+  })), subtotal: 36000, total: 36000 };
+  const buf = await renderToBuffer(<Quote data={long} />);
+  assert.equal(countPages(buf), 2);
+  const t = await allText(<Quote data={long} />);
+  // Whole block present, wherever it landed.
+  for (const w of ['Acceptance', 'SIGNED FOR', 'PURCHASE ORDER NO.']) assert.ok(t.includes(w));
+});
+
+test('a quote follows the brand version it is handed, like the invoice', async () => {
+  const v2 = { ...STATIC_BRAND, colors: { ...STATIC_BRAND.colors, ink: '#0E2A47' } };
+  const r = inspect(await renderToBuffer(<Quote data={QUOTE} brand={v2} />));
+  assert.ok(r.paints('#0E2A47'));
+  assert.ok(!r.paints(STATIC_BRAND.colors.ink));
 });
 
 let failed = 0;

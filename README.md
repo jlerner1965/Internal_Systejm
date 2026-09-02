@@ -100,6 +100,14 @@ stays in the list, struck through. It is also the **assets vault**: files this
 system did not generate (lab COAs, the OMRI listing, signed contracts, as PDFs
 or scans) are filed in the same register, carrying no document number.
 
+**Quotations** are built in the Documents module (customer, validity period,
+priced line items), previewed live, and issued through the same approval matrix.
+A quote has no Sales record behind it — it commits to nothing and bills nobody —
+so its line items live on the document, which is what lets an accepted quote
+**convert to an invoice**: a real invoice with its own Sales number, carrying
+the quoted lines across, with the two register rows linked. The quote itself is
+left as it was sent.
+
 **Settings → Brand** shows the active version — swatches with tokens and roles,
 type roles with their PDF and Office fallbacks, the logo previewed on the dark
 ground it requires with its 1.2 in size cap, the company block, both legal
@@ -202,7 +210,8 @@ server/            Express API (no native dependencies)
   src/brand.js       brand config loader + versioned saves (never in place)
 client/            React SPA (Vite), served by the API server from client/dist
   src/brand/         brand.config.ts — the single source of truth for the brand
-  src/documents/     react-pdf primitives and templates (rendered in the browser)
+  src/documents/     react-pdf primitives and templates — invoice, quotation
+                     (rendered in the browser)
 worker/            Cloudflare Workers + D1 port (production) — same rules
 ```
 
@@ -226,5 +235,5 @@ worker/            Cloudflare Workers + D1 port (production) — same rules
 `GET|POST /api/samples` (+ `/approve /reject /pull /ship /close /followups /documents` — ≤ 50 lb standard
 grades auto-approve; ship requires a COA + tracking; closing requires an outcome) · `GET /api/samples/metrics`
 `GET|POST /api/documents` (+ `/upload`, `/:id/submit /approve /reject /issue /revise /void`,
-`GET /:id/file`, `GET /invoice-data/:invoiceId`; list filters `?type= &status= &customer_id= &from= &to= &q=`) · `GET /api/brand` (+ `POST` admin, `/versions/:v`, `/versions/:v/restore`)
+`/:id/convert`, `GET /:id/file`, `GET /invoice-data/:invoiceId`; list filters `?type= &status= &customer_id= &from= &to= &q=`) · `GET /api/brand` (+ `POST` admin, `/versions/:v`, `/versions/:v/restore`)
 `GET /api/dashboard` · `GET|POST|PUT /api/users` (admin)

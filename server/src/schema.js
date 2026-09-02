@@ -437,6 +437,18 @@ CREATE TABLE IF NOT EXISTS documents (
   -- §4 matrix the expense module uses; NULL for documents that commit to no
   -- money, such as a letter or an uploaded file.
   amount REAL,
+  -- The document's own structured content, where it has no other home.
+  --
+  -- An invoice document needs none of this: its figures live in the invoices table and
+  -- are read back from there. A quote has no such record — it commits to
+  -- nothing, moves no stock and takes no payment — and the spec files quotes
+  -- under Documents rather than Sales, so its lines are kept here. That is what
+  -- makes "convert to invoice" possible: the line items are read from this,
+  -- not scraped back out of a PDF.
+  payload_json TEXT,
+  -- Where this document came from, when it came from another one — a quote
+  -- that was converted into an invoice links the two register rows.
+  source_document_id INTEGER REFERENCES documents(id),
   brand_version INTEGER NOT NULL REFERENCES brand_config(version),
   template_version INTEGER NOT NULL DEFAULT 1,
   status TEXT NOT NULL DEFAULT 'draft'
@@ -688,6 +700,13 @@ function migrate(db) {
   // has the table without the column.
   if (tableExists(db, 'documents') && !hasColumn(db, 'documents', 'amount')) {
     db.exec('ALTER TABLE documents ADD COLUMN amount REAL');
+  }
+
+  // Quotes arrived after the register shipped, and brought their own content
+  // with them.
+  if (tableExists(db, 'documents') && !hasColumn(db, 'documents', 'payload_json')) {
+    db.exec('ALTER TABLE documents ADD COLUMN payload_json TEXT');
+    db.exec('ALTER TABLE documents ADD COLUMN source_document_id INTEGER REFERENCES documents(id)');
   }
 }
 

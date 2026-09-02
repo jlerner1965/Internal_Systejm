@@ -6,9 +6,9 @@ brief). Both of those describe the module as designed. This file records how it
 lands **in this repository**, where that differed from the brief, and what is
 still open.
 
-Status: **Tasks 1, 2, 3 and 4 complete** — migration and brand seed, the
-Settings → Brand screen, invoice generation end to end, and the register with
-its assets vault. Task 5 (quote template) not started.
+Status: **all five tasks complete** — migration and brand seed, the
+Settings → Brand screen, invoice generation end to end, the register with its
+assets vault, and quotes with convert-to-invoice.
 
 ---
 
@@ -328,7 +328,74 @@ that `DELETE /api/documents/:id` does not exist and the row survives.
 
 ---
 
-## 7. Verified on D1
+## 7. Task 5 — quotes
+
+### Where a quote's content lives, and why
+
+A quote has no record behind it in Sales, and adding `quotes` / `quote_items`
+tables would have invented a Sales module the spec never asks for — §5 files
+quotes under Documents. A quote also *is* nothing in ledger terms: it commits to
+no money, moves no stock, takes no payment and has no receivable.
+
+So the quote's content lives on the document itself, in `documents.payload_json`
+— customer, validity, line items, totals. That is what makes "convert to
+invoice" possible at all: the lines are read back from the document rather than
+scraped out of a rendered PDF. `documents.source_document_id` links a converted
+invoice back to the quote it came from, and the register surfaces the link both
+ways.
+
+An invoice document needs none of this; its figures live in `invoices` and are
+read from there. If a real quotes table is ever wanted, the payload is the thing
+to migrate out of, and nothing above it changes.
+
+### The template
+
+`Quote.tsx` shares the shell, palette, type and brand context with the invoice.
+The differences are what a quote *is* rather than styling: a **validity period**
+instead of a due date (a quote expires, it does not fall due), **no remittance
+block** because nothing is owed yet, and an **acceptance block** — two ruled
+rows for signature, date, name and position, and the customer's own PO number.
+
+The acceptance section moves as one block and is the last thing on the page. An
+earlier draft let a trailing contact line orphan onto page 2 behind the
+signature; the contact line now sits above the acceptance, so a short quote fits
+on one page and a long one puts a complete signature page second, which is how
+commercial quotes lay out anyway. Verified at one, four and eighteen line items.
+
+### Conversion
+
+`POST /api/documents/:id/convert` raises a real `invoices` row with its own
+number from the Sales module — so payments and receivables behave exactly as
+they do for any other invoice — carries the lines across (catalogue links
+included), and drafts the invoice document against it, linked back to the quote.
+The quote is left exactly as it was: it was sent to a customer.
+
+Refused: converting a draft (a customer cannot accept one), converting anything
+that is not a quote, converting twice, a quote with no lines, and a quote whose
+customer no longer exists. A conversion that fails part-way leaves no half-made
+invoice — asserted.
+
+Voiding a conversion frees the quote to be converted again, which matters when
+one was raised against the wrong entity.
+
+### Two gaps the browser found
+
+Driving the flow rather than only testing the API surfaced two things the API
+tests could not:
+
+- **An approver could not approve from the register.** The detail view showed
+  the approval history but offered no action, so approvals only worked inside
+  the modal whoever drafted the document happened to still have open. The
+  register detail now carries Approve and Reject, gated the same way the server
+  gates them.
+- **An issued-but-unapproved quote had no way to be issued.** Issuing renders
+  the PDF, which happens in the builder. The builder now reopens a registered
+  quote from its stored payload — and renders against the brand version the
+  document is pinned to.
+
+---
+
+## 8. Verified on D1
 
 The flow was run end to end against a real D1 database in `workerd`
 (`wrangler dev --local`) rather than the hand-written node:sqlite shim the smoke
@@ -388,7 +455,7 @@ or the **Deploy to Cloudflare** action with `seed: skip`, which does both.
 
 ---
 
-## 8. Open questions
+## 9. Open questions
 
 ### The INV number space — needs a decision
 
@@ -470,7 +537,7 @@ Still worth deciding before Task 4 puts presentations in the vault.
 
 ---
 
-## 9. Tests
+## 10. Tests
 
 `server/test/documents.test.js` — 28 tests covering the brand seed, the loader's
 merge and fallback, version pinning, sequence priming, the register's guarantees
@@ -496,9 +563,9 @@ refuses bad input, and only admins may edit.
 
 ```bash
 npm run generate --prefix server   # rebuild the derived artifacts
-npm test --prefix server           # 93 tests: 17 samples + 28 documents + 17 invoice documents
-                                   #           + 15 brand screen + 16 register & vault
-npm test --prefix client           # 8 template checks — renders real PDFs
+npm test --prefix server           # 107 tests: 17 samples + 28 documents + 17 invoice documents
+                                   #            + 15 brand screen + 16 register & vault + 14 quotes
+npm test --prefix client           # 15 template checks — renders real PDFs
 npm test --prefix worker           # worker smoke test, documents + brand flows included
 ```
 

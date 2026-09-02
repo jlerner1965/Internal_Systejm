@@ -91,7 +91,10 @@ const LIST_SQL = `
          (SELECT COUNT(*) FROM document_revisions r WHERE r.document_id = d.id) AS revision_count,
          COALESCE(ci.id, co.id, cs.id, cc.id)          AS customer_id,
          COALESCE(ci.name, co.name, cs.name, cc.name)  AS customer,
-         COALESCE(i.invoice_number, o.order_number, sa.sample_no, e.expense_number, ms.code) AS source
+         COALESCE(i.invoice_number, o.order_number, sa.sample_no, e.expense_number, ms.code) AS source,
+         src.doc_number AS source_document_number,
+         (SELECT c.doc_number FROM documents c
+           WHERE c.source_document_id = d.id AND c.status != 'void' LIMIT 1) AS converted_to_number
     FROM documents d
     JOIN users u ON u.id = d.created_by
     LEFT JOIN users v ON v.id = d.voided_by
@@ -103,7 +106,8 @@ const LIST_SQL = `
     LEFT JOIN customers cs ON cs.id = sa.customer_id
     LEFT JOIN customers cc ON d.linked_type = 'customer' AND cc.id = d.linked_id
     LEFT JOIN expenses  e  ON d.linked_type = 'expense'  AND e.id  = d.linked_id
-    LEFT JOIN mine_sites ms ON d.linked_type = 'site'    AND ms.id = d.linked_id`;
+    LEFT JOIN mine_sites ms ON d.linked_type = 'site'    AND ms.id = d.linked_id
+    LEFT JOIN documents src ON src.id = d.source_document_id`;
 
 function listDocuments(filters = {}) {
   const clauses = [];
@@ -134,6 +138,7 @@ function getDocument(id) {
   if (!doc) throw new DocError(404, 'Document not found');
   return {
     ...doc,
+    payload: parsePayload(doc.payload_json),
     ...approvalState(doc),
     revisions: all(
       `SELECT r.revision_no, r.file_key, r.note, r.created_at, u.full_name AS created_by_name
@@ -142,6 +147,17 @@ function getDocument(id) {
       id
     ),
   };
+}
+
+/** A payload that will not parse must not take the register down with it. */
+function parsePayload(json) {
+  if (!json) return null;
+  try {
+    return JSON.parse(json);
+  } catch {
+    console.warn('[documents] unreadable payload_json');
+    return null;
+  }
 }
 
 /* ------------------------------------------------------------------ writing */
@@ -164,11 +180,13 @@ function createDocument(input, userId) {
   const r = run(
     `INSERT INTO documents
        (doc_type, title, linked_type, linked_id, site_code, amount,
-        brand_version, template_version, status, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)`,
+        payload_json, source_document_id, brand_version, template_version, status, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)`,
     input.doc_type, String(input.title).trim(),
     input.linked_type ?? null, input.linked_id ?? null,
     input.site_code ?? null, input.amount ?? null,
+    input.payload ? JSON.stringify(input.payload) : null,
+    input.source_document_id ?? null,
     brand.version, input.template_version ?? 1, userId
   );
   return getDocument(Number(r.lastInsertRowid));
@@ -338,6 +356,79 @@ function reviseDocument(id, file, note, userId) {
   });
 }
 
+/**
+ * Turn an accepted quote into a real invoice.
+ *
+ * A quote is only a document: it commits to nothing, moves no stock and takes
+ * no payment, so its lines live in the document's own payload. Accepting one is
+ * what makes it real, and that means an actual `invoices` row with its own
+ * number, so payments and the receivables ledger work exactly as they do for
+ * any other invoice. The quote is left alone — it was sent to a customer, and
+ * the register is the audit trail — and the two rows are linked.
+ *
+ * Returns the new invoice and the invoice DOCUMENT drafted against it, ready to
+ * be previewed, approved and issued through the ordinary path.
+ */
+function convertQuoteToInvoice(id, opts, userId) {
+  const quote = get('SELECT * FROM documents WHERE id = ?', id);
+  if (!quote) throw new DocError(404, 'Document not found');
+  if (quote.doc_type !== 'quote') throw new DocError(409, 'Only a quote can be converted to an invoice');
+  if (quote.status !== 'issued') {
+    throw new DocError(409, 'Only an issued quote can be converted — a customer cannot accept a draft');
+  }
+  const existing = get(
+    `SELECT id, doc_number FROM documents WHERE source_document_id = ? AND doc_type = 'invoice' AND status != 'void'`,
+    id
+  );
+  if (existing) {
+    throw new DocError(409, `This quote has already been converted (document ${existing.doc_number || existing.id})`);
+  }
+
+  const payload = parsePayload(quote.payload_json);
+  if (!payload || !Array.isArray(payload.lines) || payload.lines.length === 0) {
+    throw new DocError(409, 'This quote has no line items to carry across');
+  }
+  const customerId = payload.customerId;
+  if (!customerId || !get('SELECT id FROM customers WHERE id = ?', customerId)) {
+    throw new DocError(409, 'The quote is not linked to a customer that still exists');
+  }
+
+  const issueDate = opts.issue_date || new Date().toISOString().slice(0, 10);
+  const dueDate = opts.due_date || null;
+  const siteCode = quote.site_code || 'CA-STK-01';
+
+  return tx(() => {
+    // The invoice takes its number from the Sales module, the same way every
+    // other invoice does — the register does not mint a second one.
+    const number = svc.nextDocNumber('INV', 'invoices', 'invoice_number', issueDate);
+    const inv = run(
+      `INSERT INTO invoices (invoice_number, customer_id, site_code, issue_date, due_date, notes, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      number, customerId, siteCode, issueDate, dueDate,
+      `Converted from quote ${quote.doc_number || quote.id}`, userId
+    );
+    const invoiceId = Number(inv.lastInsertRowid);
+    for (const l of payload.lines) {
+      run(
+        'INSERT INTO invoice_items (invoice_id, mineral_id, description, quantity, unit_price) VALUES (?, ?, ?, ?, ?)',
+        invoiceId, l.mineralId ?? null, l.description, l.quantity, l.unitPrice
+      );
+    }
+
+    const doc = createDocument({
+      doc_type: 'invoice',
+      title: `Invoice ${number} — ${payload.customer?.name ?? 'customer'}`,
+      linked_type: 'invoice',
+      linked_id: invoiceId,
+      site_code: siteCode,
+      amount: payload.total,
+      source_document_id: quote.id,
+    }, userId);
+
+    return { invoice_id: invoiceId, invoice_number: number, document: doc };
+  });
+}
+
 // Documents are voided, never deleted — the register is the audit trail (§7).
 function voidDocument(id, reason, userId) {
   const doc = get('SELECT * FROM documents WHERE id = ?', id);
@@ -355,5 +446,5 @@ module.exports = {
   DocError, DOC_TYPES, APPROVAL_GATED,
   requirementFor, approvalState,
   listDocuments, getDocument, createDocument, submitDocument, decideDocument, uploadDocument,
-  issueDocument, reviseDocument, voidDocument, readFile, storeFile,
+  issueDocument, reviseDocument, voidDocument, convertQuoteToInvoice, readFile, storeFile,
 };

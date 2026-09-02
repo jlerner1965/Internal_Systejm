@@ -343,6 +343,55 @@ assert.ok(upBytes.equals(Buffer.from(FAKE_PDF, 'base64')), 'the vault returns th
 assert.equal((await call('POST', '/api/documents/upload', { cookie: andrew, body: { file_base64: FAKE_PDF, file_format: 'pdf' } })).status, 400,
   'an upload with no title is refused — it would be unfindable');
 
+// ---- quotes and convert-to-invoice on D1 -------------------------------------
+const quotePayload = {
+  customerId: geo.id,
+  customer: { name: 'GEO', address: ['Tampa, FL'] },
+  issueDate: '2026-09-02', validUntil: '2026-10-02', terms: 'Net 30',
+  lines: [
+    { description: 'Oolitic aragonite — bulk', grade: 'ARG-B', mineralId: bulk.id, quantity: 100, unit: 'tons', unitPrice: 240, amount: 24000 },
+    { description: 'Oolitic aragonite — fines', grade: 'ARG-F', mineralId: null, quantity: 10, unit: 'tons', unitPrice: 185, amount: 1850 },
+  ],
+  subtotal: 25850, total: 25850, currency: 'USD',
+};
+const invoicesBeforeQuote = raw.prepare('SELECT COUNT(*) c FROM invoices').get().c;
+
+const qDoc = await call('POST', '/api/documents', { cookie: shane, body: {
+  doc_type: 'quote', title: 'Quotation for GEO', linked_type: 'customer', linked_id: geo.id,
+  amount: quotePayload.total, site_code: 'CA-STK-01', payload: quotePayload,
+} });
+assert.equal(qDoc.status, 200, JSON.stringify(qDoc.data));
+assert.equal(qDoc.data.payload.lines.length, 2, 'the quote keeps its lines on the document');
+assert.equal(raw.prepare('SELECT COUNT(*) c FROM invoices').get().c, invoicesBeforeQuote,
+  'drafting a quote bills nobody');
+
+// $25,850 needs three approvals, two of them executives
+await call('POST', `/api/documents/${qDoc.data.id}/submit`, { cookie: shane });
+for (const who of [donald, nick, await login('amit')]) {
+  await call('POST', `/api/documents/${qDoc.data.id}/approve`, { cookie: who, body: {} });
+}
+const qIssued = await call('POST', `/api/documents/${qDoc.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } });
+assert.equal(qIssued.status, 200, JSON.stringify(qIssued.data));
+assert.match(qIssued.data.doc_number, /^QTE-\d{4}-\d{4}$/, 'a quote takes a QTE number from the register');
+
+const converted = await call('POST', `/api/documents/${qDoc.data.id}/convert`, { cookie: shane, body: { issue_date: '2026-09-10', due_date: '2026-10-10' } });
+assert.equal(converted.status, 200, JSON.stringify(converted.data));
+assert.match(converted.data.invoice_number, /^INV-\d{4}-\d{4}$/, 'the invoice takes its number from Sales');
+const convItems = raw.prepare('SELECT description, quantity, unit_price, mineral_id FROM invoice_items WHERE invoice_id = ? ORDER BY id').all(converted.data.invoice_id);
+assert.equal(convItems.length, 2, 'both lines carried across');
+assert.equal(convItems[0].quantity, 100);
+assert.equal(convItems[0].unit_price, 240);
+assert.equal(convItems[0].mineral_id, bulk.id, 'the catalogue link survives');
+
+const again = await call('POST', `/api/documents/${qDoc.data.id}/convert`, { cookie: shane, body: {} });
+assert.equal(again.status, 409, 'a quote cannot be converted twice');
+
+const regAfter = await call('GET', '/api/documents', { cookie: shane });
+const qRow = regAfter.data.find((d) => d.id === qDoc.data.id);
+const iRow = regAfter.data.find((d) => d.id === converted.data.document.id);
+assert.equal(iRow.source_document_number, qIssued.data.doc_number, 'the invoice points back at the quote');
+assert.equal(qRow.status, 'issued', 'the quote is left as it was sent');
+
 // ---- Brand screen: versioned saves on D1 ------------------------------------
 // The flip has to be atomic and ordered: idx_brand_config_active permits one
 // active row, and D1 has no interactive transaction, so it goes through batch().
