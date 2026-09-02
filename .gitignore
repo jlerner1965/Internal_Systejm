@@ -10,3 +10,6 @@ worker/schema.sql
 worker/seed-*.sql
 worker/passwords.sql
 worker/.seed-scratch-*
+
+# esbuild cache for the client template tests
+client/node_modules/.cache/

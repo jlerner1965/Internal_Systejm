@@ -25,6 +25,10 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
   const { user } = useAuth();
   const [data, setData] = useState(null);      // InvoiceData for the template
   const [doc, setDoc] = useState(null);        // the register row, once created
+  // The brand this document renders under: its pinned version once issued, the
+  // active one while it is still a draft. A reissue must reproduce the
+  // letterhead of its own date, not today's.
+  const [brand, setBrand] = useState(null);
   const [previewUrl, setPreviewUrl] = useState(null);
   const [busy, setBusy] = useState('loading');
   const [error, setError] = useState(null);
@@ -44,7 +48,10 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
         if (cancelled) return;
         setData(mapped);
         const live = existing.find((d) => d.status !== 'void');
-        if (live) setDoc(await api(`/documents/${live.id}`));
+        const full = live ? await api(`/documents/${live.id}`) : null;
+        if (cancelled) return;
+        if (full) setDoc(full);
+        setBrand(await api(`/documents/brand${full ? `?version=${full.brand_version}` : ''}`));
         setBusy(null);
       } catch (err) {
         if (!cancelled) { setError(err.message); setBusy(null); }
@@ -53,7 +60,10 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
     return () => { cancelled = true; };
   }, [invoice.id]);
 
-  const element = useMemo(() => (data ? <Invoice data={data} /> : null), [data]);
+  const element = useMemo(
+    () => (data && brand ? <Invoice data={data} brand={brand} /> : null),
+    [data, brand]
+  );
 
   // Build the preview once the data is in. The object URL is revoked on the way
   // out so a long session doesn't accumulate blobs.
@@ -87,17 +97,22 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
     }
   };
 
-  const createDraft = () => act('draft', () => api('/documents', {
-    method: 'POST',
-    body: {
-      doc_type: 'invoice',
-      title: `Invoice ${data.docNumber} — ${data.customer.name}`,
-      linked_type: 'invoice',
-      linked_id: invoice.id,
-      site_code: data.siteCode || null,
-      amount: data.total,
-    },
-  }));
+  const createDraft = () => act('draft', async () => {
+    const created = await api('/documents', {
+      method: 'POST',
+      body: {
+        doc_type: 'invoice',
+        title: `Invoice ${data.docNumber} — ${data.customer.name}`,
+        linked_type: 'invoice',
+        linked_id: invoice.id,
+        site_code: data.siteCode || null,
+        amount: data.total,
+      },
+    });
+    // The draft pinned a version; render against exactly that one from here on.
+    setBrand(await api(`/documents/brand?version=${created.brand_version}`));
+    return created;
+  });
 
   const submit = () => act('submit', () => api(`/documents/${doc.id}/submit`, { method: 'POST' }));
   const approve = () => act('approve', () => api(`/documents/${doc.id}/approve`, { method: 'POST', body: {} }));
@@ -147,7 +162,10 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
           <span className="muted">Status</span>
           {doc ? <StatusBadge status={doc.status} /> : <Badge kind="muted">Not generated</Badge>}
         </div>
-        {doc && <div><span className="muted">Brand version</span><strong>v{doc.brand_version}</strong></div>}
+        <div>
+          <span className="muted">Brand version</span>
+          <strong>v{doc ? doc.brand_version : (brand?.version ?? '—')}</strong>
+        </div>
       </div>
 
       {/* Preview — what will be stored, rendered in this tab. */}

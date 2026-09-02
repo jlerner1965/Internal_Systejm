@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "esbuild test/templates.test.jsx --bundle --platform=node --format=esm --outfile=node_modules/.cache/templates.test.mjs --loader:.png=dataurl --external:@react-pdf/renderer --external:react --log-level=error && node node_modules/.cache/templates.test.mjs"
   },
   "dependencies": {
     "@react-pdf/renderer": "^4.9.0",

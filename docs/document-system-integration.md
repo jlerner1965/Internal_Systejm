@@ -30,7 +30,13 @@ delivered**, under the part of the tree that owns them:
 They sit in `client/` because rendering is client-side (spec §6) — that is where
 `@react-pdf/renderer` runs and where the templates are consumed.
 
-**Three import specifiers were changed; nothing else.** The delivered files
+**`brand.config.ts` and `numbering.ts` are still byte-for-byte as delivered.**
+`primitives.tsx` and `Invoice.tsx` were restructured to take the brand through
+context — agreed explicitly, because without it a saved brand version never
+reaches a rendered document (see §4). Their layout, styling and output are
+unchanged.
+
+Before that, three import specifiers had to be corrected. The delivered files
 import each other as if all four lived in one directory (`./primitives`,
 `./brand.config`), which contradicts the paths the brief itself gives — a
 `templates/` subdirectory and a separate `brand/`. As written they do not
@@ -188,20 +194,34 @@ has a white outline and a pale sky fill and previewing it on white would be a
 lie; the size cap and the two missing variants; the company block; both footer
 variants, marked as drafts awaiting approval; and the version history.
 
-### Still open after Task 2
+### The templates now follow the version — closed
 
-**The templates read the static brand config, not the active row.** This was
-flagged in Task 3 and is not closed. `primitives.tsx` imports `brand.config.ts`
-directly and computes its `StyleSheet` at module load, so a saved version
-changes the API, the loader and the screen — but not what a rendered PDF looks
-like. Today the two agree whenever version 1 is active, so output is correct;
-after a real edit it would not be.
+Saved versions used to stop at the API: `primitives.tsx` imported
+`brand.config.ts` directly and built its `StyleSheet` at module load, so a
+palette change reached the loader and the screen but not a rendered PDF. That is
+now closed, on the decision to restructure the file.
 
-Closing it means `primitives.tsx` building its styles from a brand passed in
-rather than a static import — a structural change to a delivered file, which is
-why it is still flagged rather than done. Until then the Brand screen is
-accurate for the company block, the palette *as documented*, and the footers,
-but a palette change will not reach the PDF.
+`primitives.tsx` and `Invoice.tsx` take the brand through a React context that
+`BrandedDocument` provides, defaulting to the static config when none is passed
+— which is what a template rendered outside the app still gets. React context
+works inside react-pdf's reconciler (verified both above and inside `<Document>`
+before committing to the design), so no module-level mutable state was needed.
+Styles are memoized per brand object in a `WeakMap`, not rebuilt per component.
+
+The client passes the version the document is pinned to: the active brand while
+it is a draft, and its own `brand_version` once registered. A reissue therefore
+reproduces the letterhead of its own date, which is what `brand_version` was
+recorded for in the first place.
+
+One incidental improvement: the callout ground was a hardcoded `#F4EFE3`
+labelled "sand @ ~25%". It is now computed as `sand` tinted onto white at 27.5%,
+which reproduces that exact hex from the current token and follows the palette
+if `sand` changes.
+
+`client/test/templates.test.jsx` guards it — 8 checks that render real PDFs and
+read the bytes back, including one that fails if the brand stops reaching the
+page (verified by removing the prop). The client had no test surface before;
+`npm test --prefix client` is new.
 
 ---
 
@@ -423,7 +443,8 @@ refuses bad input, and only admins may edit.
 ```bash
 npm run generate --prefix server   # rebuild the derived artifacts
 npm test --prefix server           # 77 tests: 17 samples + 28 documents + 17 invoice documents + 15 brand screen
-npm test --prefix worker           # worker smoke test, documents flow included
+npm test --prefix client           # 8 template checks — renders real PDFs
+npm test --prefix worker           # worker smoke test, documents + brand flows included
 ```
 
 Beyond the suites, the system was booted on a fresh database and exercised over
