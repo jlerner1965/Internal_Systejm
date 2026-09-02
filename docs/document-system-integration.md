@@ -6,9 +6,9 @@ brief). Both of those describe the module as designed. This file records how it
 lands **in this repository**, where that differed from the brief, and what is
 still open.
 
-Status: **Task 1 complete** (migration, brand seed, loader) and **Task 3
-complete** (invoice generation end to end). Task 2 (Settings → Brand screen),
-Task 4 (register UI / vault) and Task 5 (quote template) not started.
+Status: **Tasks 1, 2 and 3 complete** — migration and brand seed, the
+Settings → Brand screen, and invoice generation end to end. Task 4 (register UI
+/ vault) and Task 5 (quote template) not started.
 
 ---
 
@@ -156,7 +156,56 @@ foreign key held, and `PRAGMA integrity_check` returned `ok`.
 
 ---
 
-## 3a. Task 3 — invoice generation end to end
+## 4. Task 2 — Settings → Brand
+
+`GET /api/brand` returns the active config, the editable field list, and the
+version history with a document count per version — a version with documents
+behind it can never be tidied away. Everyone can read it: the brand is what
+everyone's documents will look like, so it sits under a **Settings** section in
+the sidebar rather than under admin-only Administration.
+
+`POST /api/brand` is restricted to the top approval tier (admin — a manager
+approves expenses but does not set the brand, spec §7). It **writes a new row
+and flips `is_active`**, never an UPDATE in place, because documents point at
+the version they were generated under. On D1 the deactivate and the insert go in
+one `batch()`, in that order — `idx_brand_config_active` permits only one active
+row, so the order is not optional.
+
+The patch merges over the current active config, so the screen sends only what
+changed. `POST /api/brand/versions/:v/restore` makes an earlier version active
+again as a *new* version, so the history reads forwards.
+
+Refused rather than stored: a colour that is not 6-digit hex, a token or company
+field that is not part of the brand, an empty legal name or footer, and anything
+outside the editable set — `page` geometry and the logo cap included, since the
+1.2 in cap is a property of the asset (spec §2.3) and margins are a layout
+decision.
+
+The screen shows swatches with token, hex and the role each one plays, with
+`aqua` and `leaf` marked as controlled accents; the type roles with their PDF
+and Office fallbacks; the logo previewed **on an ink ground**, because the mark
+has a white outline and a pale sky fill and previewing it on white would be a
+lie; the size cap and the two missing variants; the company block; both footer
+variants, marked as drafts awaiting approval; and the version history.
+
+### Still open after Task 2
+
+**The templates read the static brand config, not the active row.** This was
+flagged in Task 3 and is not closed. `primitives.tsx` imports `brand.config.ts`
+directly and computes its `StyleSheet` at module load, so a saved version
+changes the API, the loader and the screen — but not what a rendered PDF looks
+like. Today the two agree whenever version 1 is active, so output is correct;
+after a real edit it would not be.
+
+Closing it means `primitives.tsx` building its styles from a brand passed in
+rather than a static import — a structural change to a delivered file, which is
+why it is still flagged rather than done. Until then the Brand screen is
+accurate for the company block, the palette *as documented*, and the footers,
+but a palette change will not reach the PDF.
+
+---
+
+## 5. Task 3 — invoice generation end to end
 
 The flow, and where each part lives:
 
@@ -211,7 +260,7 @@ The logo is served from `client/public/brand/aragocor-logo.png`, the path
 
 ---
 
-## 3b. Verified on D1
+## 6. Verified on D1
 
 The flow was run end to end against a real D1 database in `workerd`
 (`wrangler dev --local`) rather than the hand-written node:sqlite shim the smoke
@@ -271,7 +320,7 @@ or the **Deploy to Cloudflare** action with `seed: skip`, which does both.
 
 ---
 
-## 4. Open questions
+## 7. Open questions
 
 ### The INV number space — needs a decision
 
@@ -353,7 +402,7 @@ Still worth deciding before Task 4 puts presentations in the vault.
 
 ---
 
-## 5. Tests
+## 8. Tests
 
 `server/test/documents.test.js` — 28 tests covering the brand seed, the loader's
 merge and fallback, version pinning, sequence priming, the register's guarantees
@@ -366,9 +415,14 @@ raise an invoice in Sales, map it, register it, walk the approval tier, issue,
 download the stored bytes, reissue, void. The worker smoke test walks the same
 flow against a D1 shim, so both backends are held to the same behaviour.
 
+`server/test/brand-screen.test.js` — 15 tests on the versioning rules: a save
+writes a new version and leaves the old one byte-identical, exactly one version
+is active, a document's pin does not move when the brand changes, validation
+refuses bad input, and only admins may edit.
+
 ```bash
 npm run generate --prefix server   # rebuild the derived artifacts
-npm test --prefix server           # 62 tests: 17 samples + 28 documents + 17 invoice documents
+npm test --prefix server           # 77 tests: 17 samples + 28 documents + 17 invoice documents + 15 brand screen
 npm test --prefix worker           # worker smoke test, documents flow included
 ```
 

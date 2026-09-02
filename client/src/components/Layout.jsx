@@ -39,6 +39,12 @@ const NAV = [
       { to: '/equipment', label: 'Equipment', icon: 'wrench' },
     ],
   },
+  {
+    // Read-only for most people: the brand is what everyone's documents look
+    // like, even though only executives may change it (spec §7).
+    section: 'Settings',
+    items: [{ to: '/brand', label: 'Brand', icon: 'palette' }],
+  },
 ];
 
 import brandLogo from '../assets/aragocor-logo.png';

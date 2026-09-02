@@ -92,7 +92,13 @@ invoice document carries **its invoice's own number** rather than a second
 identifier. Numbers are allocated at issue so abandoned drafts burn none;
 documents are voided, never deleted; every document pins the brand version it
 was generated under, so a reissue reproduces the letterhead of its own date.
-Integration notes and open items:
+**Settings → Brand** shows the active version — swatches with tokens and roles,
+type roles with their PDF and Office fallbacks, the logo previewed on the dark
+ground it requires with its 1.2 in size cap, the company block, both legal
+footer variants, and the version history with a document count per version.
+Only executives may edit it, and a save writes a **new version** rather than
+overwriting: documents already issued keep rendering with the version they were
+generated under. Integration notes and open items:
 [docs/document-system-integration.md](docs/document-system-integration.md).
 
 **Operations** — sites (the transferable site model), production records
@@ -162,6 +168,9 @@ reconciliation against the hand-built 7/15/2026 sheet:
 | Create/edit master data, orders, invoices, payments | | ✓ | ✓ |
 | Approve/reject expenses, mark them paid | | ✓ | ✓ |
 | Edit plan tables, budgets & payment-schedule exports | | ✓ | ✓ |
+| Draft documents; view the brand | ✓ | ✓ | ✓ |
+| Approve & issue documents, void, reissue | | ✓ | ✓ |
+| Edit the brand (new version each save) | | | ✓ |
 | Executive tier, budget overrides & 48h escalated decisions | | | ✓ |
 | New site (full setup) | | | ✓ |
 | Delete records | | ✓ | ✓ |
@@ -182,7 +191,7 @@ server/            Express API (no native dependencies)
                      Phase 2 intake drafts)
   data/              SQLite database + JWT secret (git-ignored)
   src/documents.js   document register: approval, issue, void, reissue
-  src/brand.js       brand config loader (active row over the static defaults)
+  src/brand.js       brand config loader + versioned saves (never in place)
 client/            React SPA (Vite), served by the API server from client/dist
   src/brand/         brand.config.ts — the single source of truth for the brand
   src/documents/     react-pdf primitives and templates (rendered in the browser)
@@ -209,5 +218,5 @@ worker/            Cloudflare Workers + D1 port (production) — same rules
 `GET|POST /api/samples` (+ `/approve /reject /pull /ship /close /followups /documents` — ≤ 50 lb standard
 grades auto-approve; ship requires a COA + tracking; closing requires an outcome) · `GET /api/samples/metrics`
 `GET|POST /api/documents` (+ `/:id/submit /approve /reject /issue /revise /void`, `GET /:id/file`,
-`GET /invoice-data/:invoiceId`, `GET /brand`)
+`GET /invoice-data/:invoiceId`) · `GET /api/brand` (+ `POST` admin, `/versions/:v`, `/versions/:v/restore`)
 `GET /api/dashboard` · `GET|POST|PUT /api/users` (admin)

@@ -39,6 +39,7 @@ app.use('/api/budgets', authRequired, expenseRoutes.budgets);
 app.use('/api/samples', authRequired, require('./routes/samples'));
 app.use('/api/plan', authRequired, require('./routes/plan'));
 app.use('/api/documents', authRequired, require('./routes/documents'));
+app.use('/api/brand', authRequired, require('./routes/brand'));
 app.use('/api/attachments', authRequired, require('./routes/attachments'));
 app.use('/api/backup', authRequired, require('./routes/backup'));
 app.use('/api/dashboard', authRequired, require('./routes/dashboard'));

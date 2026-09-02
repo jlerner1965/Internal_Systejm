@@ -6,7 +6,8 @@
 // The import attribute is required by Node (the smoke test runs this file on
 // Node, not workerd); esbuild honours it when wrangler bundles.
 import DEFAULTS from '../../server/src/brand-defaults.json' with { type: 'json' };
-import { get } from './db.js';
+import { get, all, run, batch } from './db.js';
+import { ApiError } from './services.js';
 
 function mergeSection(base, override) {
   if (!override || typeof override !== 'object') return base;
@@ -91,6 +92,121 @@ export async function loadBrandVersion(version) {
     return staticBrand();
   }
   return row ? fromRow(row) : staticBrand();
+}
+
+/* ------------------------------------------------------------- versioning */
+
+// Page geometry and the logo size cap are deliberately not editable: the 1.2in
+// raster cap is a property of the asset (spec §2.3), and margins are a layout
+// decision. Both keep coming from the static defaults.
+export const EDITABLE = ['colors', 'type', 'company', 'legalFooter', 'legalFooterInternal', 'logo'];
+
+const HEX = /^#[0-9a-fA-F]{6}$/;
+
+function validate(patch) {
+  const errors = [];
+  if (patch.colors) {
+    if (typeof patch.colors !== 'object') errors.push('colors must be an object of token: hex');
+    else for (const [token, value] of Object.entries(patch.colors)) {
+      if (!(token in DEFAULTS.colors)) errors.push(`"${token}" is not a brand color token`);
+      else if (!HEX.test(String(value))) errors.push(`${token} must be a 6-digit hex color (got "${value}")`);
+    }
+  }
+  if (patch.company) {
+    if (typeof patch.company !== 'object') errors.push('company must be an object');
+    else {
+      if ('legalName' in patch.company && !String(patch.company.legalName || '').trim()) {
+        errors.push('The legal entity name cannot be empty — it goes on every document');
+      }
+      for (const k of Object.keys(patch.company)) {
+        if (!(k in DEFAULTS.company)) errors.push(`"${k}" is not part of the company block`);
+      }
+    }
+  }
+  if (patch.type) {
+    if (typeof patch.type !== 'object') errors.push('type must be an object of role: definition');
+    else for (const [role, def] of Object.entries(patch.type)) {
+      if (!(role in DEFAULTS.type)) errors.push(`"${role}" is not a type role`);
+      else if (!def || typeof def !== 'object') errors.push(`type.${role} must be an object`);
+      else if ('fallback' in def && !String(def.fallback || '').trim()) {
+        errors.push(`type.${role}.fallback cannot be empty — it is what renders when the face is missing`);
+      }
+    }
+  }
+  if ('legalFooter' in patch && !String(patch.legalFooter || '').trim()) {
+    errors.push('The legal footer cannot be empty');
+  }
+  for (const k of Object.keys(patch)) {
+    if (!EDITABLE.includes(k)) errors.push(`"${k}" is not editable from the Brand screen`);
+  }
+  return errors;
+}
+
+export function listVersions() {
+  return all(
+    `SELECT b.version, b.effective_from, b.is_active, b.updated_at, u.full_name AS updated_by_name
+       FROM brand_config b LEFT JOIN users u ON u.id = b.updated_by
+      ORDER BY b.version DESC`
+  );
+}
+
+export function versionUsage() {
+  return all('SELECT brand_version AS version, COUNT(*) AS documents FROM documents GROUP BY brand_version');
+}
+
+/**
+ * Save a change as a NEW version. Never an UPDATE in place: documents point at
+ * the version they were generated under.
+ *
+ * D1 has no interactive transactions, so the deactivate and the insert go in
+ * one batch — and in that order, because idx_brand_config_active allows only
+ * one active row.
+ */
+export async function saveBrandVersion(patch, userId, { effectiveFrom } = {}) {
+  const errors = validate(patch || {});
+  if (errors.length) throw new ApiError(400, errors.join('; '));
+
+  const current = await loadActiveBrand();
+  const next = {
+    colors: mergeSection(current.colors, patch.colors),
+    type: mergeSection(current.type, patch.type),
+    company: mergeSection(current.company, patch.company),
+    logo: { ...current.logo, ...(patch.logo || {}) },
+    legalFooter: patch.legalFooter ?? current.legalFooter,
+    legalFooterInternal: patch.legalFooterInternal ?? current.legalFooterInternal,
+  };
+
+  const maxRow = await get('SELECT MAX(version) AS v FROM brand_config');
+  const version = (maxRow?.v || 0) + 1;
+  await batch([
+    { sql: 'UPDATE brand_config SET is_active = 0 WHERE is_active = 1', params: [] },
+    {
+      sql: `INSERT INTO brand_config
+              (version, effective_from, is_active, logo_full_url, logo_knockout_url, logo_mark_url,
+               colors_json, type_json, company_json, legal_footer_text, legal_footer_internal,
+               updated_by, updated_at)
+            VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+      params: [
+        version, effectiveFrom || new Date().toISOString().slice(0, 10),
+        next.logo.full, next.logo.knockout, next.logo.markOnly,
+        JSON.stringify(next.colors), JSON.stringify(next.type), JSON.stringify(next.company),
+        next.legalFooter, next.legalFooterInternal, userId,
+      ],
+    },
+  ]);
+  return loadActiveBrand();
+}
+
+/** Make an earlier version active again — as a new row, so history reads forwards. */
+export async function restoreBrandVersion(version, userId) {
+  const row = await get('SELECT * FROM brand_config WHERE version = ?', version);
+  if (!row) throw new ApiError(404, `Brand version ${version} does not exist`);
+  const source = fromRow(row);
+  return saveBrandVersion({
+    colors: source.colors, type: source.type, company: source.company,
+    logo: { full: source.logo.full, knockout: source.logo.knockout, markOnly: source.logo.markOnly },
+    legalFooter: source.legalFooter, legalFooterInternal: source.legalFooterInternal,
+  }, userId);
 }
 
 export { DEFAULTS };

@@ -307,5 +307,41 @@ assert.equal(voided.data.void_reason, 'Superseded');
 const stillThere = await call('GET', `/api/documents/${dDoc.data.id}`, { cookie: shane });
 assert.equal(stillThere.status, 200, 'the register row survives a void');
 
+// ---- Brand screen: versioned saves on D1 ------------------------------------
+// The flip has to be atomic and ordered: idx_brand_config_active permits one
+// active row, and D1 has no interactive transaction, so it goes through batch().
+const brandRead = await call('GET', '/api/brand', { cookie: shane });
+assert.equal(brandRead.status, 200);
+assert.equal(brandRead.data.active.version, 1);
+assert.equal(brandRead.data.versions.length, 1);
+
+const notAllowed = await call('POST', '/api/brand', { cookie: shane, body: { legalFooter: 'x' } });
+assert.equal(notAllowed.status, 403, 'a manager does not set the brand (spec §7)');
+
+const saved = await call('POST', '/api/brand', { cookie: donald, body: { colors: { aqua: '#1B8A9C' } } });
+assert.equal(saved.status, 200, JSON.stringify(saved.data));
+assert.equal(saved.data.version, 2, 'a save writes a new version');
+assert.equal(saved.data.colors.aqua, '#1B8A9C');
+assert.equal(saved.data.colors.ink, '#0E3540', 'untouched tokens carry forward');
+assert.equal(
+  raw.prepare('SELECT COUNT(*) c FROM brand_config WHERE is_active = 1').get().c, 1,
+  'exactly one active version after the batch'
+);
+assert.equal(raw.prepare('SELECT is_active FROM brand_config WHERE version = 1').get().is_active, 0);
+
+// v1 is untouched, so a document pinned to it still renders its own letterhead
+const pinnedV1 = await call('GET', '/api/documents/brand?version=1', { cookie: shane });
+assert.equal(pinnedV1.data.colors.aqua, '#42A7B9', 'version 1 keeps its own colors');
+
+const badHex = await call('POST', '/api/brand', { cookie: donald, body: { colors: { ink: 'navy' } } });
+assert.equal(badHex.status, 400);
+const notEditable = await call('POST', '/api/brand', { cookie: donald, body: { page: { marginLeftPt: 10 } } });
+assert.equal(notEditable.status, 400, 'page geometry is not a Brand-screen field');
+
+const restored = await call('POST', '/api/brand/versions/1/restore', { cookie: donald });
+assert.equal(restored.status, 200, JSON.stringify(restored.data));
+assert.equal(restored.data.version, 3, 'a restore moves forward rather than rewriting history');
+assert.equal(restored.data.colors.aqua, '#42A7B9');
+
 console.log('WORKER SMOKE TEST PASSED');
 for (const s of ['', '-wal', '-shm']) fs.rmSync(dbPath + s, { force: true });
