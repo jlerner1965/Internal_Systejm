@@ -86,20 +86,17 @@ Rather than retyping the palette into JavaScript (which drifts), a generator
 reads the config and writes a committed artifact:
 
 ```
-client/src/brand/brand.config.ts          <- the only place brand values are authored
-        |  node server/scripts/make-brand-defaults.js
-        v
-server/src/brand-defaults.json            <- generated, committed, read at runtime
-        |                     \
-        v                      v
-server/src/brand.js        worker/src/brand.js
+client/src/brand/brand.config.ts     ->  server/src/brand-defaults.json  ->  {server,worker}/src/brand.js
+client/src/documents/numbering.ts    ->  server/src/doc-numbering.json   ->  {server,worker}/src/doc-numbering.js
+                                     ^                                   ^
+                    the only place these are authored          generated, committed, read at runtime
 ```
 
-`npm test` (in `server/`) runs the generator in `--check` mode, so editing
-`brand.config.ts` without regenerating fails the build instead of quietly
-shipping stale letterhead. Only the generator parses TypeScript, so the server's
-Node ≥ 22.5 floor is unchanged (the check itself needs ≥ 22.18 and skips
-politely below that).
+`npm run generate --prefix server` rebuilds both. `npm test` runs the same
+script in `--check` mode, so editing either source without regenerating fails
+the build instead of quietly shipping stale letterhead or a stale prefix table.
+Only the generator parses TypeScript, so the server's Node ≥ 22.5 floor is
+unchanged (the check itself needs ≥ 22.18 and skips politely below that).
 
 ### The loader (`server/src/brand.js`, `worker/src/brand.js`)
 
@@ -151,9 +148,25 @@ since long before this module existed (`nextDocNumber` in `services.js`). The
 document register's invoice numbering produces **the same format from a separate
 counter**. Left alone, both would eventually hand out `INV-2026-0042`.
 
-Mitigated, not resolved: `doc_sequences` is primed past every number the Sales
-module has already used, on both backends, so the two cannot collide today. The
-design question stands, and Task 3 needs the answer:
+**Made safe, but not resolved.** Two things stand between the two counters:
+
+1. `doc_sequences` is primed past every number Sales has already used — on both
+   backends, and again after any seed. This is a snapshot taken at boot.
+2. Allocation itself skips any number already taken, checked at the moment of
+   issue against both `documents.doc_number` and `invoices.invoice_number`
+   (`allocateDocNumber`, in `doc-numbering.js` on both backends).
+
+The second is the one that actually holds. Priming alone is not enough: Sales
+keeps issuing invoices while the process runs, so the primed sequence drifts
+behind it within minutes of a restart. That was caught by running the system
+rather than by reading it — a fresh boot primed the sequence to 0006, Sales
+issued `INV-2026-0006` through the normal order-to-invoice flow, and the
+register would have handed out the same number. The allocator now skips it.
+
+The base number is what gets compared, so `INV-2026-0006-CA-STK-01` and
+`INV-2026-0006` cannot both exist — they are both the sixth invoice of 2026.
+
+The design question still stands, and Task 3 needs the answer:
 
 1. **An invoice PDF carries its invoice record's existing number.** The register
    links to the `invoices` row and reuses `invoice_number`; `issueDocument()`
@@ -165,7 +178,8 @@ design question stands, and Task 3 needs the answer:
    and it touches issued financial records.
 
 Option 1 looks right and is the smallest change, but it is a business call about
-what "the invoice number" means, so I have not built it either way.
+what "the invoice number" means, so I have not built it either way. The
+allocator is safe under all three.
 
 ### Document storage — R2 vs. the existing pattern
 
@@ -200,12 +214,19 @@ for a presentation is not.
 
 ## 5. Tests
 
-`server/test/documents.test.js` — 18 tests covering the brand seed, the loader's
-merge and fallback, version pinning, sequence priming, and the register's
-guarantees (no duplicate numbers, drafts carry none, statuses constrained,
-revisions keep the original number).
+`server/test/documents.test.js` — 28 tests covering the brand seed, the loader's
+merge and fallback, version pinning, sequence priming, the register's guarantees
+(no duplicate numbers, drafts carry none, statuses constrained, revisions keep
+the original number), and allocation (consecutive per type and year, skipping
+numbers Sales holds, site-scoped numbers not escaping their plain twin).
 
 ```bash
-npm test --prefix server   # 35 tests: 17 samples + 18 documents
-npm test --prefix worker   # worker smoke test
+npm run generate --prefix server   # rebuild the derived artifacts
+npm test --prefix server           # 45 tests: 17 samples + 28 documents
+npm test --prefix worker           # worker smoke test
 ```
+
+Beyond the suites, the system was booted on a fresh database and exercised over
+HTTP: every module endpoint returns 200 with seeded data, and the write path
+(customer → order → confirm → invoice) works end to end. That run is what
+surfaced the sequence-drift gap described above.

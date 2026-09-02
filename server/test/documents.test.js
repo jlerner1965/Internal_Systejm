@@ -214,3 +214,79 @@ test('a revision keeps the original number rather than allocating a new one', ()
     /UNIQUE/
   );
 });
+
+// ---- allocation -------------------------------------------------------------
+// Priming at boot is only a snapshot: Sales keeps minting INV numbers while the
+// process runs. Allocation has to stay collision-proof regardless.
+
+const { allocateDocNumber, formatDocNumber } = require('../src/doc-numbering');
+
+test('formats a plain number and a site-scoped one', () => {
+  assert.equal(formatDocNumber('invoice', 2026, 41), 'INV-2026-0041');
+  assert.equal(formatDocNumber('invoice', 2026, 41, 'CA-STK-01'), 'INV-2026-0041-CA-STK-01');
+  // Only invoices, POs and sample dispatches carry the site (spec §3.1).
+  assert.equal(formatDocNumber('quote', 2026, 112, 'CA-STK-01'), 'QTE-2026-0112');
+});
+
+test('refuses a type it has no prefix for', () => {
+  assert.throws(() => allocateDocNumber('one_pager', { year: 2030 }), /No number format/);
+});
+
+test('allocates consecutively, and only at the point of issue', () => {
+  assert.equal(allocateDocNumber('letter', { year: 2031 }), 'LTR-2031-0001');
+  assert.equal(allocateDocNumber('letter', { year: 2031 }), 'LTR-2031-0002');
+  assert.equal(allocateDocNumber('letter', { year: 2031 }), 'LTR-2031-0003');
+});
+
+test('each type and year counts independently', () => {
+  assert.equal(allocateDocNumber('quote', { year: 2032 }), 'QTE-2032-0001');
+  assert.equal(allocateDocNumber('purchase_order', { year: 2032 }), 'PO-2032-0001');
+  assert.equal(allocateDocNumber('quote', { year: 2033 }), 'QTE-2033-0001');
+});
+
+test('skips a number the Sales module minted after the sequence was primed', () => {
+  const c = get(`SELECT id FROM customers WHERE name = 'Numbering Test Co'`);
+  // Prime, then let Sales issue the very number the register was about to hand out.
+  primeDocSequences(db);
+  run(`INSERT INTO invoices (invoice_number, customer_id, issue_date) VALUES ('INV-2035-0001', ?, '2035-01-01')`, c.id);
+
+  const allocated = allocateDocNumber('invoice', { year: 2035 });
+  assert.equal(allocated, 'INV-2035-0002', 'the taken number is skipped, not reused');
+  assert.equal(get('SELECT COUNT(*) AS n FROM invoices WHERE invoice_number = ?', allocated).n, 0);
+});
+
+test('skips a run of numbers Sales has taken, not just one', () => {
+  const c = get(`SELECT id FROM customers WHERE name = 'Numbering Test Co'`);
+  for (const n of ['INV-2036-0001', 'INV-2036-0002', 'INV-2036-0003']) {
+    run('INSERT INTO invoices (invoice_number, customer_id, issue_date) VALUES (?, ?, ?)', n, c.id, '2036-01-01');
+  }
+  assert.equal(allocateDocNumber('invoice', { year: 2036 }), 'INV-2036-0004');
+});
+
+test('a site-scoped invoice still respects the plain numbers Sales holds', () => {
+  const c = get(`SELECT id FROM customers WHERE name = 'Numbering Test Co'`);
+  run(`INSERT INTO invoices (invoice_number, customer_id, issue_date) VALUES ('INV-2037-0001', ?, '2037-01-01')`, c.id);
+  // INV-2037-0001-CA-STK-01 and INV-2037-0001 are both "the first invoice of
+  // 2037" — the suffix must not be treated as a different number.
+  assert.equal(allocateDocNumber('invoice', { year: 2037, siteCode: 'CA-STK-01' }), 'INV-2037-0002-CA-STK-01');
+});
+
+test('a number already in the register is never handed out twice', () => {
+  run(`INSERT INTO documents (doc_type, title, brand_version, created_by, doc_number, status)
+       VALUES ('quote', 'Held', 1, ?, 'QTE-2038-0001', 'issued')`, USER_ID);
+  assert.equal(allocateDocNumber('quote', { year: 2038 }), 'QTE-2038-0002');
+});
+
+test('a site-scoped number in the register blocks its plain twin', () => {
+  run(`INSERT INTO documents (doc_type, title, brand_version, created_by, doc_number, status)
+       VALUES ('purchase_order', 'Held', 1, ?, 'PO-2039-0001-CA-STK-01', 'issued')`, USER_ID);
+  assert.equal(allocateDocNumber('purchase_order', { year: 2039 }), 'PO-2039-0002');
+});
+
+test('allocated numbers survive being written to the register', () => {
+  const n = allocateDocNumber('tds', { year: 2040 });
+  run(`INSERT INTO documents (doc_type, title, brand_version, created_by, doc_number, status)
+       VALUES ('tds', 'Oolitic aragonite TDS', 1, ?, ?, 'issued')`, USER_ID, n);
+  assert.equal(get('SELECT doc_number FROM documents WHERE doc_number = ?', n).doc_number, n);
+  assert.notEqual(allocateDocNumber('tds', { year: 2040 }), n);
+});

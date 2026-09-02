@@ -648,7 +648,7 @@ function migrate(db) {
 // 1. There must always be an active brand_config row, so a document generated
 //    before anyone opens Settings -> Brand still pins a real version. Version 1
 //    is seeded from brand-defaults.json, which is generated from
-//    client/src/brand/brand.config.ts (scripts/make-brand-defaults.js).
+//    client/src/brand/brand.config.ts (scripts/make-defaults.js).
 //    Later versions come from the Brand screen and are never touched here.
 //
 // 2. The register allocates invoice numbers as INV-YYYY-NNNN — the same shape

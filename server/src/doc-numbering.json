@@ -1,0 +1,18 @@
+{
+  "_generated": "server/scripts/make-defaults.js — do not edit by hand",
+  "_source": "client/src/documents/numbering.ts",
+  "PREFIX": {
+    "invoice": "INV",
+    "quote": "QTE",
+    "purchase_order": "PO",
+    "sample_dispatch": "SMP",
+    "tds": "TDS-OA",
+    "presentation": "PRS",
+    "letter": "LTR"
+  },
+  "SITE_SCOPED": [
+    "invoice",
+    "purchase_order",
+    "sample_dispatch"
+  ]
+}

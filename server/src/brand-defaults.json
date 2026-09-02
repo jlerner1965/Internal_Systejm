@@ -1,5 +1,5 @@
 {
-  "_generated": "server/scripts/make-brand-defaults.js — do not edit by hand",
+  "_generated": "server/scripts/make-defaults.js — do not edit by hand",
   "_source": "client/src/brand/brand.config.ts",
   "version": 1,
   "effectiveFrom": "2026-09-02",
