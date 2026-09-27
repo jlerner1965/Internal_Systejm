@@ -138,7 +138,7 @@ export default function Users() {
                 <td>{u.full_name}</td>
                 <td><Badge kind={ROLE_KIND[u.role]}>{u.role}</Badge></td>
                 <td>{u.active ? <Badge kind="ok">active</Badge> : <Badge kind="muted">deactivated</Badge>}</td>
-                <td className="dim">{fmtDate(u.created_at)}</td>
+                <td className="dim nowrap">{fmtDate(u.created_at)}</td>
                 <td className="row-actions">
                   <button className="btn small ghost" onClick={() => setEditing(u)}>Edit</button>
                   <button className="btn small ghost" onClick={() => setResetting(u)}>Reset password</button>

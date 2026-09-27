@@ -318,7 +318,7 @@ function DocumentDetail({ id, onClose, onChanged }) {
                   <td>{a.approver} <span className="muted small">({a.approver_role})</span></td>
                   <td><StatusBadge status={a.decision} /></td>
                   <td>{a.comment || <span className="muted">—</span>}</td>
-                  <td className="dim">{fmtDate(a.created_at)}</td>
+                  <td className="dim nowrap">{fmtDate(a.created_at)}</td>
                 </tr>
               ))}
             </tbody>
@@ -364,7 +364,7 @@ function DocumentDetail({ id, onClose, onChanged }) {
                   <td className="num dim">{fmtKB(f.size)}</td>
                   <td>{f.note || <span className="muted">—</span>}</td>
                   <td>{f.uploaded_by_name || <span className="muted">—</span>}</td>
-                  <td className="dim">{fmtDate(f.uploaded_at)}</td>
+                  <td className="dim nowrap">{fmtDate(f.uploaded_at)}</td>
                   <td className="row-actions">
                     <a className="btn small" href={`/api/documents/${data.id}/file?version=${f.version}&download=1`} download
                       title={`Download version ${f.version}`}>
@@ -475,7 +475,7 @@ export default function Documents() {
           <tbody>
             {(data || []).map((d) => (
               <tr key={d.id} className={`clickable${d.status === 'void' ? ' voided' : ''}`} onClick={() => setOpenId(d.id)}>
-                <td className="strong">
+                <td className="strong nowrap">
                   {d.doc_number || <span className="muted">—</span>}
                   {d.revision_count > 0 && <> <Badge kind="muted">rev {d.revision_count + 1}</Badge></>}
                   {d.converted_to_number && <> <Badge kind="ok">invoiced</Badge></>}
@@ -484,7 +484,7 @@ export default function Documents() {
                 <td>{d.title}</td>
                 <td>{d.customer || <span className="muted">—</span>}</td>
                 <td className="dim">{d.source || <span className="muted">—</span>}</td>
-                <td className="dim">{d.issued_at ? fmtDate(d.issued_at) : <span className="muted">—</span>}</td>
+                <td className="dim nowrap">{d.issued_at ? fmtDate(d.issued_at) : <span className="muted">—</span>}</td>
                 <td className="num dim">{fmtKB(d.file_size)}</td>
                 <td><StatusBadge status={d.status} /></td>
                 <td className="row-actions" onClick={(e) => e.stopPropagation()}>

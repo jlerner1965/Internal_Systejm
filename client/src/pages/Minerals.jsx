@@ -91,7 +91,7 @@ export default function Minerals() {
           <tbody>
             {(data || []).map((m) => (
               <tr key={m.id}>
-                <td className="strong">{m.code}</td>
+                <td className="strong nowrap">{m.code}</td>
                 <td className="strong">{m.name}</td>
                 <td className="dim">{m.grade || '—'}</td>
                 <td>{m.unit}</td>

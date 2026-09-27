@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import {
   useLoad, PageHeader, Modal, Field, SelectInput, StatusBadge, Badge, SourceBadge,
-  SOURCE_LABELS, SOURCE_OPTIONS, EmptyState, num,
+  SOURCE_LABELS, SOURCE_OPTIONS, EmptyState, Menu, MenuLink, num,
 } from '../components/ui.jsx';
 import { fmtMoney, fmtDate, todayISO } from '../format.js';
 import Attachments, { uploadDocument } from '../components/Attachments.jsx';
@@ -497,20 +497,16 @@ export default function Expenses() {
               <input className="input" type="month" value={month} onChange={(e) => setMonth(e.target.value)} style={{ width: 'auto' }} />
             )}
             {!queueView && can('manager') && (
-              <>
-                <a className="btn" href={`/api/plan/${site}/payment-schedule.xlsx?month=${month}`} title="The monthly payment schedule: approved expenses by vendor, receipts, shortfall/surplus — as a spreadsheet">
-                  Payment schedule XLSX
-                </a>
-                <a className="btn" href={`/api/plan/${site}/payment-schedule.csv?month=${month}`} title="The same payment schedule as CSV">
-                  CSV
-                </a>
-                <a className="btn" href={`/api/backup/quickbooks/expenses.csv?month=${month}`} title="Approved expenses for this month, ready for QuickBooks">
-                  QB expenses CSV
-                </a>
-                <a className="btn" href={`/api/backup/quickbooks/bank.csv?month=${month}`} title="Money in and out for this month as a bank-style feed (QuickBooks Online imports this under Transactions)">
-                  QB bank feed
-                </a>
-              </>
+              <Menu label="Export">
+                <MenuLink href={`/api/plan/${site}/payment-schedule.xlsx?month=${month}`} title="Payment schedule XLSX"
+                  note="Approved expenses by vendor, receipts and the month’s shortfall or surplus, as a spreadsheet" />
+                <MenuLink href={`/api/plan/${site}/payment-schedule.csv?month=${month}`} title="Payment schedule CSV"
+                  note="The same schedule as a CSV file" />
+                <MenuLink href={`/api/backup/quickbooks/expenses.csv?month=${month}`} title="QB expenses CSV"
+                  note="This month’s approved expenses, ready for QuickBooks" />
+                <MenuLink href={`/api/backup/quickbooks/bank.csv?month=${month}`} title="QB bank feed"
+                  note="Money in and out as a bank feed — QuickBooks Online imports it under Transactions" />
+              </Menu>
             )}
             {!queueView && can('manager') && <button className="btn" onClick={() => setEditingBudgets(true)} disabled={!budgets}>Set budgets</button>}
             <button className="btn primary" onClick={() => setSubmitting(true)}>Submit expense</button>
@@ -573,12 +569,12 @@ export default function Expenses() {
           <tbody>
             {(rows || []).map((e) => (
               <tr key={e.id} className="clickable" onClick={() => setOpenExpense(e)}>
-                <td className="strong">{e.expense_number}</td>
-                <td className="dim">{fmtDate(e.date)}</td>
+                <td className="strong nowrap">{e.expense_number}</td>
+                <td className="dim nowrap">{fmtDate(e.date)}</td>
                 <td>{e.vendor || <span className="dim">vendor TBC</span>}</td>
                 <td className="dim">{e.category}{!!e.is_capital && ' · capital'}</td>
                 <td className="num strong">{e.amount === null ? <SourceBadge status="needs_number" /> : fmtMoney(e.amount)}</td>
-                <td className="dim">{e.site_code}</td>
+                <td className="dim nowrap">{e.site_code}</td>
                 <td className="dim">{e.submitted_by_name}</td>
                 <td className="dim">{e.status === 'pending' ? requirementLabel(e) : e.approvals.length ? `${e.approvals.length} reviewed` : e.status === 'draft' ? '—' : 'auto'}</td>
                 <td>

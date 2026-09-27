@@ -127,12 +127,12 @@ export default function Shipments() {
           <tbody>
             {(data || []).map((s) => (
               <tr key={s.id}>
-                <td className="strong">{s.shipment_number}</td>
-                <td className="dim">{s.order_number || '—'}</td>
+                <td className="strong nowrap">{s.shipment_number}</td>
+                <td className="dim nowrap">{s.order_number || '—'}</td>
                 <td>{s.customer || '—'}</td>
                 <td style={{ maxWidth: 220 }}>{s.destination}</td>
                 <td className="dim">{s.carrier || '—'}</td>
-                <td className="dim">{fmtDate(s.scheduled_date)}</td>
+                <td className="dim nowrap">{fmtDate(s.scheduled_date)}</td>
                 <td className="num">{s.tonnage ? fmtNum(s.tonnage) : '—'}</td>
                 <td><StatusBadge status={s.status} /></td>
                 <td className="row-actions">

@@ -7,8 +7,8 @@ pulls the CSVs below and brings them into QuickBooks. All exports are US-date
 
 ## Where the buttons are
 
-- **Expenses & Budgets page** (with the month picker set to the month you're
-  closing):
+- **Expenses & Budgets page**, under **Export** (with the month picker set to
+  the month you're closing):
   - **QB expenses CSV** — every *approved* expense for that month:
     `Date, RefNumber, Vendor, Category, Amount, Memo, Class, ReceiptRef`.
     Pending and rejected items are excluded — they are not ledger events.
@@ -30,14 +30,14 @@ pulls the CSVs below and brings them into QuickBooks. All exports are US-date
     payments positive. QuickBooks Online imports this directly under
     **Transactions → Bank transactions → Upload from file**, then you
     categorize with QuickBooks' own rules.
-- **Invoices page**:
+- **Invoices page**, under **Export**:
   - **QB invoices CSV** — every non-void invoice with line items
     (`InvoiceNo, Customer, InvoiceDate, DueDate, ItemName, ItemDescription,
     ItemQuantity, ItemRate, ItemAmount, Memo`) — the column shape QuickBooks
     Online's invoice import expects (Settings → Import data → Invoices).
   - **QB payments CSV** — received payments with invoice numbers.
-  - Both accept `?month=YYYY-MM` on the URL to limit the range; the buttons
-    export everything by default (a handful of GEO invoices today).
+  - Both accept `?month=YYYY-MM` on the URL to limit the range; the
+    menu items export everything by default (a handful of GEO invoices today).
 
 ## One-time setup in QuickBooks
 

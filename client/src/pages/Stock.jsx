@@ -168,7 +168,7 @@ function MovementsTab({ minerals, warehouses, refreshKey, onChanged }) {
           <tbody>
             {(data || []).map((m) => (
               <tr key={m.id}>
-                <td className="dim">{fmtDate(m.date)}</td>
+                <td className="dim nowrap">{fmtDate(m.date)}</td>
                 <td><Badge kind={MOVE_KIND[m.type]}>{MOVE_LABEL[m.type]}</Badge></td>
                 <td className="strong">{m.mineral}</td>
                 <td>{m.warehouse}</td>

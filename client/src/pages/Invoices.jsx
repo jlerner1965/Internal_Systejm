@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState } from 'react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { useLoad, PageHeader, Modal, Field, SelectInput, StatusBadge, Badge, EmptyState, num } from '../components/ui.jsx';
+import { useLoad, PageHeader, Modal, Field, SelectInput, StatusBadge, Badge, EmptyState, Menu, MenuLink, num } from '../components/ui.jsx';
 import { fmtMoney, fmtNum, fmtDate, todayISO } from '../format.js';
 import Attachments from '../components/Attachments.jsx';
 // @react-pdf/renderer is ~1.2 MB and only matters once someone actually
@@ -163,7 +163,7 @@ function InvoiceDetail({ invoiceId, onClose, onChanged }) {
             <tbody>
               {inv.payments.map((p) => (
                 <tr key={p.id}>
-                  <td className="dim">{fmtDate(p.date)}</td>
+                  <td className="dim nowrap">{fmtDate(p.date)}</td>
                   <td className="num strong">{fmtMoney(p.amount)}</td>
                   <td className="dim">{(p.method || '—').replace('_', ' ')}</td>
                   <td className="dim">{p.reference || '—'}</td>
@@ -236,8 +236,12 @@ export default function Invoices() {
         sub="Billing and payment tracking; create invoices from orders or standalone"
         actions={can('manager') && (
           <>
-            <a className="btn" href="/api/backup/quickbooks/invoices.csv" title="All invoices with line items, ready for QuickBooks import">QB invoices CSV</a>
-            <a className="btn" href="/api/backup/quickbooks/payments.csv" title="All received payments, ready for QuickBooks">QB payments CSV</a>
+            <Menu label="Export">
+              <MenuLink href="/api/backup/quickbooks/invoices.csv" title="QB invoices CSV"
+                note="Every invoice with its line items, ready for QuickBooks" />
+              <MenuLink href="/api/backup/quickbooks/payments.csv" title="QB payments CSV"
+                note="Every payment received, ready for QuickBooks" />
+            </Menu>
             <button className="btn primary" onClick={() => setCreating(true)} disabled={!customers}>New invoice</button>
           </>
         )}
@@ -255,11 +259,11 @@ export default function Invoices() {
           <tbody>
             {(data || []).map((i) => (
               <tr key={i.id} className="clickable" onClick={() => setOpenId(i.id)}>
-                <td className="strong">{i.invoice_number}</td>
-                <td className="dim">{i.order_number || '—'}</td>
+                <td className="strong nowrap">{i.invoice_number}</td>
+                <td className="dim nowrap">{i.order_number || '—'}</td>
                 <td>{i.customer}</td>
-                <td className="dim">{fmtDate(i.issue_date)}</td>
-                <td className={i.overdue ? 'strong' : 'dim'} style={i.overdue ? { color: 'var(--danger-ink)' } : {}}>
+                <td className="dim nowrap">{fmtDate(i.issue_date)}</td>
+                <td className={`nowrap ${i.overdue ? 'strong' : 'dim'}`} style={i.overdue ? { color: 'var(--danger-ink)' } : {}}>
                   {fmtDate(i.due_date)}
                 </td>
                 <td className="num">{fmtMoney(i.total)}</td>

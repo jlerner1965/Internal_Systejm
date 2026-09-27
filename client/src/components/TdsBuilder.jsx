@@ -330,7 +330,7 @@ export default function TdsBuilder({ documentId, onClose, onIssued }) {
                     <td>{a.approver} <span className="muted small">({a.approver_role})</span></td>
                     <td><StatusBadge status={a.decision} /></td>
                     <td>{a.comment || <span className="muted">—</span>}</td>
-                    <td className="dim">{fmtDate(a.created_at)}</td>
+                    <td className="dim nowrap">{fmtDate(a.created_at)}</td>
                   </tr>
                 ))}
               </tbody>

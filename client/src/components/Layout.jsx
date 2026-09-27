@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
 import { api } from '../api.js';
@@ -111,6 +111,22 @@ export default function Layout() {
   const { user, logout, can } = useAuth();
   const [open, setOpen] = useState(false);
   const [changingPw, setChangingPw] = useState(false);
+  const menuBtn = useRef(null);
+  const closeBtn = useRef(null);
+
+  // On a phone the sidebar is a drawer. Opening it moves focus into it;
+  // Escape or a tap outside closes it and hands focus back to the menu button.
+  const closeMenu = () => {
+    setOpen(false);
+    menuBtn.current?.focus();
+  };
+  useEffect(() => {
+    if (!open) return undefined;
+    closeBtn.current?.focus();
+    const onKey = (e) => e.key === 'Escape' && closeMenu();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
 
   const initials = (user?.full_name || '?')
     .split(/\s+/)
@@ -121,10 +137,21 @@ export default function Layout() {
 
   return (
     <div className="shell">
+      <a className="skip-link" href="#main">Skip to content</a>
+      {/* Phones only: the bar that holds the menu, so nothing floats over the page. */}
+      <header className="topbar">
+        <button ref={menuBtn} className="topbar-menu" onClick={() => setOpen(true)} aria-label="Open the menu" aria-expanded={open}>
+          <Icon name="menu" size={22} />
+        </button>
+        <img className="topbar-logo" src={brandLogo} alt="AragoCor Minerals" />
+      </header>
       <aside className={`sidebar ${open ? 'open' : ''}`}>
         <div className="brand">
           <img className="brand-logo" src={brandLogo} alt="AragoCor Minerals" />
           <div className="brand-sub">Internal System</div>
+          <button ref={closeBtn} className="icon-btn sidebar-close" onClick={closeMenu} aria-label="Close the menu">
+            <Icon name="x" size={18} />
+          </button>
         </div>
         <nav className="nav" onClick={() => setOpen(false)}>
           {NAV.map((group, gi) => (
@@ -162,12 +189,12 @@ export default function Layout() {
           </button>
         </div>
       </aside>
-      <main className="main">
-        <Outlet />
+      {open && <div className="scrim" onClick={closeMenu} aria-hidden="true" />}
+      <main className="main" id="main" tabIndex={-1}>
+        <div className="main-inner">
+          <Outlet />
+        </div>
       </main>
-      <button className="menu-toggle" onClick={() => setOpen((o) => !o)} aria-label="Toggle menu">
-        <Icon name="menu" size={20} />
-      </button>
       {changingPw && <ChangePasswordModal onClose={() => setChangingPw(false)} />}
     </div>
   );

@@ -108,7 +108,7 @@ function MaintenanceModal({ equipment, onClose, onChanged }) {
           <tbody>
             {(data || []).map((log) => (
               <tr key={log.id}>
-                <td className="dim">{fmtDate(log.date)}</td>
+                <td className="dim nowrap">{fmtDate(log.date)}</td>
                 <td>{log.description}</td>
                 <td className="num">{fmtMoney(log.cost)}</td>
                 <td className="dim">{log.performed_by || '—'}</td>

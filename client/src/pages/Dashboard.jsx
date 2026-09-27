@@ -248,7 +248,7 @@ export default function Dashboard() {
 
       <NeedsYou />
 
-      <div className="stat-grid">
+      <div className="stat-grid kpis">
         <div className="stat">
           <div className="label">Stock on hand</div>
           <div className="value">{fmtNum(kpis.stockTonnage)} t</div>
