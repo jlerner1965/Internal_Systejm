@@ -616,14 +616,14 @@ export default function Samples() {
           <tbody>
             {(samples || []).map((s) => (
               <tr key={s.id} className={`clickable ${s.overdue || s.stale ? 'row-overdue' : ''}`} onClick={() => setOpenId(s.id)}>
-                <td className="strong">{s.sample_no}</td>
-                <td className="dim">{fmtDate(s.created_at)}</td>
+                <td className="strong nowrap">{s.sample_no}</td>
+                <td className="dim nowrap">{fmtDate(s.created_at)}</td>
                 <td>{s.customer_name}</td>
                 <td className="dim">{s.mineral_name}</td>
                 <td className="dim">{SEGMENT_LABELS[s.segment] || s.segment}</td>
                 <td className="num strong">{s.quantity_lb}</td>
                 <td className="dim">{s.created_by_name || '—'}</td>
-                <td className="dim">{s.status === 'shipped' && s.next_followup_at ? fmtDate(s.next_followup_at) : '—'}</td>
+                <td className="dim nowrap">{s.status === 'shipped' && s.next_followup_at ? fmtDate(s.next_followup_at) : '—'}</td>
                 <td>
                   <StatusBadge status={s.status} /> <OverdueBadges sample={s} />
                 </td>

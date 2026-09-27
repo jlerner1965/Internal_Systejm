@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import {
-  useLoad, PageHeader, Modal, Field, SelectInput, Badge, SourceBadge, SOURCE_OPTIONS, EmptyState, num,
+  useLoad, PageHeader, Modal, Field, SelectInput, Badge, SourceBadge, SOURCE_OPTIONS, EmptyState, Menu, MenuLink, num,
 } from '../components/ui.jsx';
 import { fmtMoney, todayISO } from '../format.js';
 
@@ -398,8 +398,12 @@ export default function Plan() {
               <SelectInput value={site} onChange={setSite} options={(sites || []).map((s) => ({ value: s.code, label: `${s.code} — ${s.name}` }))} />
             )}
             <input className="input" type="month" value={month} onChange={(e) => setMonth(e.target.value)} style={{ width: 'auto' }} />
-            <a className="btn" href={`/api/plan/${site}/payment-schedule.xlsx?month=${month}`}>Payment schedule XLSX</a>
-            <a className="btn" href={`/api/plan/${site}/payment-schedule.csv?month=${month}`}>CSV</a>
+            <Menu label="Export">
+              <MenuLink href={`/api/plan/${site}/payment-schedule.xlsx?month=${month}`} title="Payment schedule XLSX"
+                note="Approved expenses by vendor, receipts and the month’s shortfall or surplus, as a spreadsheet" />
+              <MenuLink href={`/api/plan/${site}/payment-schedule.csv?month=${month}`} title="Payment schedule CSV"
+                note="The same schedule as a CSV file" />
+            </Menu>
           </>
         }
       />

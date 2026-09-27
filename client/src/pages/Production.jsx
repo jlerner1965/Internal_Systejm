@@ -114,7 +114,7 @@ export default function Production() {
           <tbody>
             {(data || []).map((r) => (
               <tr key={r.id}>
-                <td className="dim">{fmtDate(r.date)}</td>
+                <td className="dim nowrap">{fmtDate(r.date)}</td>
                 <td>{r.site}</td>
                 <td className="strong">{r.mineral}</td>
                 <td className="num">{fmtNum(r.quantity)}</td>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { guideFor } from '../help.js';
 
@@ -34,6 +34,7 @@ const ICON_PATHS = {
   globe: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z',
   megaphone: 'M3 11l18-5v12L3 14v-3zM11.6 16.8a3 3 0 1 1-5.8-1.6',
   arrowRight: 'M5 12h14M13 6l6 6-6 6',
+  chevronDown: 'M6 9l6 6 6-6',
   check: 'M20 6 9 17l-5-5',
 };
 
@@ -199,6 +200,43 @@ export function Modal({ title, onClose, children, footer, size }) {
         {footer && <div className="modal-foot">{footer}</div>}
       </div>
     </div>
+  );
+}
+
+// ---- menu -------------------------------------------------------------------
+// One button that opens a short list: the exports and downloads a page offers
+// sit behind it, so the page's main action is the one that stands out. It
+// closes on a choice, a click anywhere else, or Escape.
+export function Menu({ label, children }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const close = (e) => {
+      const menu = ref.current;
+      if (!menu?.open) return;
+      if (e.type === 'keydown' ? e.key === 'Escape' : !menu.contains(e.target)) menu.open = false;
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, []);
+  return (
+    <details className="menu" ref={ref}>
+      <summary className="btn">{label} <Icon name="chevronDown" size={14} /></summary>
+      <div className="menu-panel" onClick={() => { ref.current.open = false; }}>{children}</div>
+    </details>
+  );
+}
+
+// A download in a Menu: its name, and a line on what is in it.
+export function MenuLink({ href, title, note }) {
+  return (
+    <a className="menu-item" href={href}>
+      <span className="t">{title}</span>
+      {note && <span className="s">{note}</span>}
+    </a>
   );
 }
 

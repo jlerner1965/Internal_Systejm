@@ -187,7 +187,7 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
                 <td>{a.approver} <span className="muted small">({a.approver_role})</span></td>
                 <td><StatusBadge status={a.decision} /></td>
                 <td>{a.comment || <span className="muted">—</span>}</td>
-                <td>{fmtDate(a.created_at)}</td>
+                <td className="nowrap">{fmtDate(a.created_at)}</td>
               </tr>
             ))}
           </tbody>

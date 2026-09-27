@@ -225,8 +225,8 @@ export default function Orders() {
           <tbody>
             {(data || []).map((o) => (
               <tr key={o.id} className="clickable" onClick={() => setOpenId(o.id)}>
-                <td className="strong">{o.order_number}</td>
-                <td className="dim">{fmtDate(o.order_date)}</td>
+                <td className="strong nowrap">{o.order_number}</td>
+                <td className="dim nowrap">{fmtDate(o.order_date)}</td>
                 <td>{o.customer}</td>
                 <td className="dim">{o.warehouse}</td>
                 <td className="num">{o.item_count}</td>

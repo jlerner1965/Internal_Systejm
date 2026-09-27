@@ -164,20 +164,22 @@ export default function Brand() {
 
       <div className="card pad">
         <div className="section-label">Type</div>
-        <table className="table">
-          <thead><tr><th>Role</th><th>Face</th><th>PDF fallback</th><th>Office fallback</th><th className="num">Size</th></tr></thead>
-          <tbody>
-            {Object.entries(b.type).map(([role, t]) => (
-              <tr key={role}>
-                <td className="strong">{role}</td>
-                <td>{t.family}</td>
-                <td className="dim">{t.fallback}</td>
-                <td className="dim">{t.officeFallback}</td>
-                <td className="num">{t.size ? `${t.size} pt` : '—'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>Role</th><th>Face</th><th>PDF fallback</th><th>Office fallback</th><th className="num">Size</th></tr></thead>
+            <tbody>
+              {Object.entries(b.type).map(([role, t]) => (
+                <tr key={role}>
+                  <td className="strong">{role}</td>
+                  <td>{t.family}</td>
+                  <td className="dim">{t.fallback}</td>
+                  <td className="dim">{t.officeFallback}</td>
+                  <td className="num">{t.size ? `${t.size} pt` : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         <p className="muted small">
           The PDF fallback is what actually renders: react-pdf ships only Helvetica, Times-Roman and
           Courier, and no font files are served yet. The Office fallback is what a recipient's
@@ -246,7 +248,7 @@ export default function Brand() {
             {data.versions.map((v) => (
               <tr key={v.version}>
                 <td className="strong">v{v.version} {v.is_active ? <Badge kind="ok">active</Badge> : null}</td>
-                <td className="dim">{fmtDate(v.effective_from)}</td>
+                <td className="dim nowrap">{fmtDate(v.effective_from)}</td>
                 <td>{v.updated_by_name || <span className="muted">seed</span>}</td>
                 <td className="dim">{v.updated_at ? fmtDate(v.updated_at) : '—'}</td>
                 {/* A version with documents behind it can never be tidied away. */}

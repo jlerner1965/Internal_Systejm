@@ -182,7 +182,7 @@ export const GUIDES = [
       'Most invoices come from an order (**Create invoice** there). Managers: **New invoice** makes one that stands alone.',
       'Managers: **Record payment** when money arrives. The status follows by itself — unpaid, partial, paid — and late ones are flagged overdue.',
       '**Generate** makes the branded PDF. It is approved on the same tiers as an expense of that amount, then issued, and filed in Documents.',
-      'Managers: **QB invoices CSV** and **QB payments CSV** export them for the bookkeeper.',
+      'Managers: **Export → QB invoices CSV** and **QB payments CSV** are the files for the bookkeeper.',
     ],
     rules: [
       'A manager can delete an invoice until it has a payment; after that it is voided instead.',
@@ -245,7 +245,7 @@ export const GUIDES = [
       'Figures not in yet? **Save as draft** keeps it as a placeholder; finish it later and **Submit for approval**.',
       'Approvers: open an expense and **Approve**, or **Reject…** with a reason — the reason goes back to whoever submitted it.',
       'Managers: mark approved expenses paid when the money goes out, and set the monthly caps with **Set budgets**.',
-      'Managers: the monthly files for the bookkeeper are here — **QB expenses CSV**, **QB bank feed** and the **Payment schedule XLSX**.',
+      'Managers: the monthly files for the bookkeeper are under **Export** — **QB expenses CSV**, **QB bank feed** and the **Payment schedule XLSX**.',
     ],
     rules: [
       'Under $500 approves itself if the budget has room. $500–$2,500 needs one approver; $2,501–$10,000 needs two.',
