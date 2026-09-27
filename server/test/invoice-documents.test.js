@@ -17,7 +17,7 @@ const { app } = require('../src/app');
 
 let base, server;
 let manager, admin, staff;
-let invoiceId, invoiceNumber, invoiceTotal;
+let invoiceId, invoiceNumber, invoiceTotal, invoiceDates;
 
 test.before(async () => {
   await new Promise((resolve) => { server = app.listen(0, resolve); });
@@ -80,16 +80,18 @@ test('raise an invoice in Sales — it gets its number there', async () => {
   });
   assert.equal(order.status, 201);
   await manager('POST', `/orders/${order.body.id}/confirm`);
-  const made = await manager('POST', `/orders/${order.body.id}/invoice`, {
-    issue_date: '2026-09-02', due_date: '2026-10-02',
-  });
+  // An invoice raised from an order is issued today; how long it runs is the
+  // only thing the route takes.
+  const made = await manager('POST', `/orders/${order.body.id}/invoice`, { due_days: 30 });
   assert.equal(made.status, 201, JSON.stringify(made.body));
 
   invoiceId = made.body.invoice_id;
   const inv = await manager('GET', `/invoices/${invoiceId}`);
   invoiceNumber = inv.body.invoice_number;
   invoiceTotal = inv.body.total;
-  assert.match(invoiceNumber, /^INV-2026-\d{4}$/);
+  invoiceDates = { issue: inv.body.issue_date, due: inv.body.due_date };
+  assert.match(invoiceNumber, /^INV-\d{4}-\d{4}$/);
+  assert.equal(invoiceNumber.slice(4, 8), invoiceDates.issue.slice(0, 4), 'numbered in the year it was issued');
   assert.equal(invoiceTotal, 3300); // 12 x 250 + 40 x 7.50
 });
 
@@ -99,8 +101,8 @@ test('the Sales record maps into the shape Invoice.tsx expects', async () => {
   const d = r.body;
 
   assert.equal(d.docNumber, invoiceNumber, 'the document carries the invoice its own number');
-  assert.equal(d.issueDate, '2026-09-02');
-  assert.equal(d.dueDate, '2026-10-02');
+  assert.equal(d.issueDate, invoiceDates.issue, 'the dates are the invoice’s own');
+  assert.equal(d.dueDate, invoiceDates.due);
   assert.equal(d.terms, 'Net 30', 'terms derive from the dates rather than being invented');
   assert.equal(d.currency, 'USD');
   assert.ok(d.customer.name);
