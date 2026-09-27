@@ -7,6 +7,11 @@ inventory & warehouses, sales & customers, operations & logistics, and an
 **expense authorization module implementing the Expense Authorization &
 Approval Policy v1.0**.
 
+**Live:** https://aragocor.jameslerner7.workers.dev — on Cloudflare (Workers,
+with data in D1 and document files in R2), deployed from `main` by the
+**Deploy to Cloudflare** GitHub Action. See [docs/HOSTING.md](docs/HOSTING.md)
+and [worker/DEPLOY.md](worker/DEPLOY.md).
+
 Built with **React (Vite) + Express + SQLite** — the database is Node's
 built-in SQLite, so the only requirement is **Node.js ≥ 22.5**. No external
 database, no native modules.
