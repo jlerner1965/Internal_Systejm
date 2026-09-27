@@ -55,9 +55,21 @@ npm run dev:client    # UI on :5173 (proxies /api to :4000)
 
 ## Modules
 
-**Dashboard** — stock on hand & value, production this month, open orders,
-outstanding receivables, logistics, and the expense-approval queue; production
-chart (last 6 months), low-stock alerts, recent movements, active shipments.
+**Dashboard** — opens on **Needs you**: what is waiting on whoever is signed
+in — expenses and documents awaiting their vote, sample requests to approve,
+samples to pull or ship, their own drafts and sample follow-ups — each line
+linking to exactly those items, with one-click starts for the everyday jobs
+(submit an expense, request a sample, file a document). Below it: stock on
+hand & value, production this month, open orders, outstanding receivables,
+logistics, and the expense-approval queue; production chart (last 6 months),
+low-stock alerts, recent movements, active shipments.
+
+**Help & guides** — the guide lives in the app, not only in this repo: a
+start for each role, how every page works (using the real button names), how
+to undo a mistake, and a glossary of the terms the system uses. Every page
+header has **How this page works**, which opens that page's entry. The content
+is one file, `client/src/help.js` — when a button or a rule changes, change it
+there too.
 
 **Asset Locker** — what the company holds outside this system, in one place.
 *Domains*: every domain AragoCor owns, with its registrar, DNS host, expiry

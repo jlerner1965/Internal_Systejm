@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { guideFor } from '../help.js';
 
 // ---- tiny icon set (16px stroke icons) --------------------------------------
 const ICON_PATHS = {
@@ -28,6 +30,9 @@ const ICON_PATHS = {
   download: 'M12 3v12M7.5 10.5 12 15l4.5-4.5M4 19h16',
   lock: 'M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM8 11V7a4 4 0 0 1 8 0v4',
   external: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3',
+  help: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01',
+  arrowRight: 'M5 12h14M13 6l6 6-6 6',
+  check: 'M20 6 9 17l-5-5',
 };
 
 export function Icon({ name, size = 16 }) {
@@ -192,14 +197,68 @@ export function SearchBox({ value, onChange, placeholder = 'Search…' }) {
   );
 }
 
+// Guide text (help.js) marks button names and key terms with **double
+// asterisks** — the only markup it uses.
+export function Rich({ text }) {
+  return String(text).split('**').map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : part));
+}
+
+// One page's guide: what it is for, how to use it, and what to know.
+export function GuideBody({ guide }) {
+  const Steps = guide.ordered ? 'ol' : 'ul';
+  return (
+    <>
+      <p className="guide-summary">{guide.summary}</p>
+      <Steps className="guide-steps">
+        {guide.steps.map((s, i) => <li key={i}><Rich text={s} /></li>)}
+      </Steps>
+      {guide.rules.length > 0 && (
+        <>
+          <div className="section-label">Good to know</div>
+          <ul className="guide-rules">
+            {guide.rules.map((r, i) => <li key={i}><Rich text={r} /></li>)}
+          </ul>
+        </>
+      )}
+    </>
+  );
+}
+
+// Every page header offers its own guide, so nobody has to go looking for the
+// Help page to find out what a page is for.
 export function PageHeader({ title, sub, actions }) {
+  const guide = guideFor(useLocation().pathname);
+  const [helping, setHelping] = useState(false);
   return (
     <div className="page-header">
       <div>
         <h1>{title}</h1>
         {sub && <div className="sub">{sub}</div>}
       </div>
-      {actions && <div className="page-actions">{actions}</div>}
+      {(actions || guide) && (
+        <div className="page-actions">
+          {guide && (
+            <button className="btn ghost help-btn" onClick={() => setHelping(true)} title="What this page is for, and how to use it">
+              <Icon name="help" /> How this page works
+            </button>
+          )}
+          {actions}
+        </div>
+      )}
+      {helping && (
+        <Modal
+          title={`${guide.title} — how it works`}
+          onClose={() => setHelping(false)}
+          footer={
+            <>
+              <Link className="btn" to={`/help#${guide.id}`}>Open the full guide</Link>
+              <button className="btn primary" onClick={() => setHelping(false)}>Got it</button>
+            </>
+          }
+        >
+          <GuideBody guide={guide} />
+        </Modal>
+      )}
     </div>
   );
 }

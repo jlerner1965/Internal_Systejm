@@ -9,9 +9,11 @@ const NAV = [
     section: null,
     items: [
       { to: '/', label: 'Dashboard', icon: 'dashboard', end: true },
-      // Where everything outside this system lives — next to the dashboard
-      // because it is where people come looking for things.
+      // Where everything outside this system lives, and how everything in it
+      // works — next to the dashboard, because that is where people come
+      // looking for things.
       { to: '/locker', label: 'Asset Locker', icon: 'lock' },
+      { to: '/help', label: 'Help & guides', icon: 'help' },
     ],
   },
   {

@@ -537,16 +537,26 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
 
 // ---- page -------------------------------------------------------------------
 export default function Samples() {
-  // Dashboard cards deep-link here (?status=shipped, ?overdue=1).
-  const [searchParams] = useSearchParams();
+  // Dashboard cards deep-link here (?status=shipped, ?overdue=1), and its
+  // "Request a sample" opens the form straight away (?new=1).
+  const [searchParams, setSearchParams] = useSearchParams();
   const [status, setStatus] = useState(searchParams.get('status') || '');
   const [mineralId, setMineralId] = useState('');
   const [segment, setSegment] = useState(searchParams.get('segment') || '');
   const [owner, setOwner] = useState('');
   const [q, setQ] = useState('');
   const [overdueOnly, setOverdueOnly] = useState(searchParams.get('overdue') === '1');
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(searchParams.get('new') === '1');
   const [openId, setOpenId] = useState(null);
+
+  const closeCreate = () => {
+    setCreating(false);
+    if (searchParams.has('new')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('new');
+      setSearchParams(next, { replace: true });
+    }
+  };
   const [notice, setNotice] = useState(null);
 
   const query = new URLSearchParams();
@@ -629,9 +639,9 @@ export default function Samples() {
       {creating && customers && minerals && (
         <SampleForm
           customers={customers} minerals={minerals} meta={meta}
-          onClose={() => setCreating(false)}
+          onClose={closeCreate}
           onSaved={(saved) => {
-            setCreating(false);
+            closeCreate();
             setNotice(saved.status === 'approved'
               ? `${saved.sample_no} auto-approved (≤ ${meta?.auto_approve_max_lb ?? 50} lb, standard grade) — ready to pull.`
               : `${saved.sample_no} submitted — waiting for a manager's approval.`);

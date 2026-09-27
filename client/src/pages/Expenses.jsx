@@ -406,16 +406,19 @@ function ExpenseDetail({ expense, sites, onClose, onChanged, onEditDraft }) {
 }
 
 export default function Expenses() {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  // Queue view (?view=pending): every pending approval across all months and
-  // sites — so the dashboard counter always leads somewhere findable, even
-  // when an item is dated outside the month on the picker.
-  const queueView = searchParams.get('view') === 'pending';
+  // Queue views, across all months and sites — so a dashboard line always
+  // leads somewhere findable, even when an item is dated outside the month on
+  // the picker: ?view=pending is every expense awaiting approval, ?view=drafts
+  // your own drafts still to finish and submit.
+  const view = searchParams.get('view');
+  const queueView = view === 'pending' || view === 'drafts';
   const [month, setMonth] = useState(todayISO().slice(0, 7));
   const [site, setSite] = useState('CA-STK-01');
   const [status, setStatus] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  // ?new=1 — the dashboard's "Submit an expense" — opens the form straight away.
+  const [submitting, setSubmitting] = useState(searchParams.get('new') === '1');
   const [editingDraft, setEditingDraft] = useState(null);
   const [editingBudgets, setEditingBudgets] = useState(false);
   const [openExpense, setOpenExpense] = useState(null);
@@ -426,12 +429,26 @@ export default function Expenses() {
   if (status) query.set('status', status);
   const { data: expenses, error, reload } = useLoad(() => api(`/expenses?${query.toString()}`), [month, status, site]);
   const { data: allPending, reload: reloadPending } = useLoad(() => api('/expenses?status=pending'), []);
+  const { data: allDrafts, reload: reloadDrafts } = useLoad(
+    () => (view === 'drafts' ? api('/expenses?status=draft') : Promise.resolve(null)), [view]
+  );
   const { data: budgets, reload: reloadBudgets } = useLoad(() => api(`/budgets?month=${month}&site=${site}`), [month, site]);
 
   const refresh = () => {
     reload();
     reloadBudgets();
     reloadPending();
+    reloadDrafts();
+  };
+
+  const closeForm = () => {
+    setSubmitting(false);
+    setEditingDraft(null);
+    if (searchParams.has('new')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('new');
+      setSearchParams(next, { replace: true });
+    }
   };
 
   const siteList = sites || [{ code: 'CA-STK-01', name: 'Stockton Processing Facility' }];
@@ -439,15 +456,18 @@ export default function Expenses() {
   const hiddenPending = (allPending || []).filter(
     (e) => e.date.slice(0, 7) !== month || e.site_code !== site
   );
-  const rows = queueView ? allPending : expenses;
+  const myDrafts = allDrafts && allDrafts.filter((e) => e.submitted_by === user.id);
+  const rows = view === 'pending' ? allPending : view === 'drafts' ? myDrafts : expenses;
 
   return (
     <>
       <PageHeader
-        title={queueView ? 'Pending approvals' : 'Expenses & Budgets'}
-        sub={queueView
-          ? 'Every expense awaiting approval, across all months and sites'
-          : 'Expense Authorization & Approval Policy v1.1 — coded categories, tiered approvals, monthly budget controls'}
+        title={view === 'drafts' ? 'Your draft expenses' : queueView ? 'Pending approvals' : 'Expenses & Budgets'}
+        sub={view === 'drafts'
+          ? 'Every draft you have started, across all months and sites — open one to finish it and submit it for approval'
+          : queueView
+            ? 'Every expense awaiting approval, across all months and sites'
+            : 'Expense Authorization & Approval Policy v1.1 — coded categories, tiered approvals, monthly budget controls'}
         actions={
           <>
             {queueView && <button className="btn" onClick={() => setSearchParams({})}>Back to monthly view</button>}
@@ -552,7 +572,9 @@ export default function Expenses() {
               </tr>
             ))}
             {rows && rows.length === 0 && (
-              <tr><td colSpan={9}><EmptyState>{queueView ? 'Nothing is waiting for approval.' : 'No expenses in this month.'}</EmptyState></td></tr>
+              <tr><td colSpan={9}><EmptyState>
+                {view === 'drafts' ? 'You have no drafts.' : queueView ? 'Nothing is waiting for approval.' : 'No expenses in this month.'}
+              </EmptyState></td></tr>
             )}
           </tbody>
         </table>
@@ -563,10 +585,9 @@ export default function Expenses() {
           sites={siteList}
           defaultSite={site}
           initial={editingDraft}
-          onClose={() => { setSubmitting(false); setEditingDraft(null); }}
+          onClose={closeForm}
           onSaved={(saved, warning) => {
-            setSubmitting(false);
-            setEditingDraft(null);
+            closeForm();
             const base = saved.status === 'approved'
               ? `${saved.expense_number} auto-approved (under $500, within budget).`
               : saved.status === 'draft'

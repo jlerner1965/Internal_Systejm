@@ -7,6 +7,7 @@
 // Documents are voided, never deleted. There is no delete action here because
 // there is no delete route: the register is the audit trail.
 import { lazy, Suspense, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import {
@@ -391,11 +392,25 @@ function DocumentDetail({ id, onClose, onChanged }) {
 
 export default function Documents() {
   const { can } = useAuth();
-  const [filters, setFilters] = useState({ type: '', status: '', customer_id: '', from: '', to: '' });
+  // The dashboard links here filtered (?status=pending_approval), and its
+  // "File a document" opens the upload straight away (?new=file).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [filters, setFilters] = useState({
+    type: '', status: searchParams.get('status') || '', customer_id: '', from: '', to: '',
+  });
   const [q, setQ] = useState('');
   const [openId, setOpenId] = useState(null);
   const [voiding, setVoiding] = useState(null);
-  const [uploading, setUploading] = useState(false);
+  const [uploading, setUploading] = useState(searchParams.get('new') === 'file');
+
+  const closeUpload = () => {
+    setUploading(false);
+    if (searchParams.has('new')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('new');
+      setSearchParams(next, { replace: true });
+    }
+  };
   const [quoting, setQuoting] = useState(false);   // false | true (new) | id (reopen)
   const [converting, setConverting] = useState(null);
   const [sheeting, setSheeting] = useState(false); // false | true (new) | id (reopen)
@@ -439,7 +454,11 @@ export default function Documents() {
         <input className="input" type="date" value={filters.from} onChange={(e) => set('from', e.target.value)} title="Issued from" />
         <input className="input" type="date" value={filters.to} onChange={(e) => set('to', e.target.value)} title="Issued to" />
         {anyFilter && (
-          <button className="btn" onClick={() => { setFilters({ type: '', status: '', customer_id: '', from: '', to: '' }); setQ(''); }}>
+          <button className="btn" onClick={() => {
+            setFilters({ type: '', status: '', customer_id: '', from: '', to: '' });
+            setQ('');
+            setSearchParams({}, { replace: true });
+          }}>
             Clear
           </button>
         )}
@@ -509,8 +528,8 @@ export default function Documents() {
       {openId && <DocumentDetail id={openId} onClose={() => setOpenId(null)} onChanged={reload} />}
       {voiding && <VoidDialog doc={voiding} onClose={() => setVoiding(null)} onDone={() => { setVoiding(null); reload(); }} />}
       {uploading && (
-        <UploadFile customers={customers} onClose={() => setUploading(false)}
-          onSaved={() => { setUploading(false); reload(); }} />
+        <UploadFile customers={customers} onClose={closeUpload}
+          onSaved={() => { closeUpload(); reload(); }} />
       )}
       {converting && (
         <ConvertDialog doc={converting} onClose={() => { setConverting(null); reload(); }} onDone={reload} />
