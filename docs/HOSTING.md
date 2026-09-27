@@ -1,5 +1,13 @@
 # Hosting the AragoCor Internal System
 
+> **How it is hosted now:** on Cloudflare (Option 0 below), at
+> **https://aragocor.jameslerner7.workers.dev**. The Worker in `worker/`
+> serves it, data lives in D1 and document files in R2, and the **Deploy to
+> Cloudflare** GitHub Action ships `main` (`seed: skip` for everyday updates).
+> Everything else on this page is an alternative for running the Express
+> server yourself. Do not run one alongside the live system: each copy has
+> its own database, and the two would never see each other's records.
+
 The system is a Node.js server with its database in a single SQLite file, so it
 needs a host with a **persistent disk**. Serverless platforms (Vercel, Netlify,
 AWS Lambda) wipe local files on every restart and would lose your data — do not
