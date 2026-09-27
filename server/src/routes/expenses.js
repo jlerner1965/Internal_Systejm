@@ -116,8 +116,10 @@ expenses.put('/:id', (req, res) => {
   const existing = get('SELECT * FROM expenses WHERE id = ?', id);
   if (!existing) return res.status(404).json({ error: 'Expense not found' });
   if (existing.status !== 'draft') return res.status(409).json({ error: 'Only draft expenses can be edited' });
-  if (existing.submitted_by !== req.user.id && req.user.role === 'staff') {
-    return res.status(403).json({ error: 'Only the draft owner (or a manager) can edit it' });
+  // Only whoever drafted it: a manager who rewrote someone else's draft could
+  // otherwise submit it and approve it, since approval only excludes the owner.
+  if (existing.submitted_by !== req.user.id) {
+    return res.status(403).json({ error: 'Only the person who drafted it can edit it' });
   }
   const b = req.body || {};
   if (!isDate(b.date)) return bad(res, 'Date is required (YYYY-MM-DD)');
@@ -142,8 +144,8 @@ expenses.post('/:id/submit', (req, res) => {
   const id = Number(req.params.id);
   const existing = get('SELECT * FROM expenses WHERE id = ?', id);
   if (!existing) return res.status(404).json({ error: 'Expense not found' });
-  if (existing.submitted_by !== req.user.id && req.user.role === 'staff') {
-    return res.status(403).json({ error: 'Only the draft owner (or a manager) can submit it' });
+  if (existing.submitted_by !== req.user.id) {
+    return res.status(403).json({ error: 'Only the person who drafted it can submit it' });
   }
   if (
     svc.isCapitalTier(existing.amount, existing.category, existing.is_capital) &&

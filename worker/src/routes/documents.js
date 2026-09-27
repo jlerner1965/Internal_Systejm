@@ -208,7 +208,12 @@ router.post('/:id/reject', requireRole('manager'), async (c) => {
   return c.json(await docs.decideDocument(Number(c.req.param('id')), c.get('user'), 'rejected', b.comment));
 });
 
-router.post('/:id/issue', async (c) =>
+// Issuing is a manager's step, as the roles table has it: the approvals are
+// on the content, and whoever issues supplies the file that goes out. The
+// number is reserved first so the rendered file can carry it.
+router.post('/:id/number', requireRole('manager'), async (c) => c.json(await docs.reserveNumber(Number(c.req.param('id')))));
+
+router.post('/:id/issue', requireRole('manager'), async (c) =>
   c.json(await docs.issueDocument(Number(c.req.param('id')), decodeFile(await readBody(c)), c.get('user').id)));
 
 router.post('/:id/revise', requireRole('manager'), async (c) => {

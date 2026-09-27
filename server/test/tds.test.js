@@ -90,6 +90,20 @@ test('sheet numbering does not restart with the year', () => {
   assert.equal(rows[0].next_seq, 3);
 });
 
+test('a reviewed sheet takes its number before its file is drawn, and keeps it', async () => {
+  const created = await manager('POST', '/documents', {
+    doc_type: 'tds', title: 'Aragonite — Numbered first — technical data sheet', payload: sheet(),
+  });
+  await manager('POST', `/documents/${created.body.id}/submit`);
+  await admin('POST', `/documents/${created.body.id}/approve`, {});
+  const numbered = await manager('POST', `/documents/${created.body.id}/number`);
+  assert.equal(numbered.status, 200, JSON.stringify(numbered.body));
+  assert.match(numbered.body.doc_number, /^TDS-OA-\d{3}$/, 'the sheet format, not the yearly one');
+  const issued = await manager('POST', `/documents/${created.body.id}/issue`, { file_base64: PDF, file_format: 'pdf' });
+  assert.equal(issued.status, 200, JSON.stringify(issued.body));
+  assert.equal(issued.body.doc_number, numbered.body.doc_number);
+});
+
 // ---- technical review -------------------------------------------------------
 
 test('a sheet cannot be issued without a technical review', async () => {

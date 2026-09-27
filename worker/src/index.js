@@ -24,6 +24,48 @@ import dashboardRoutes from './routes/dashboard.js';
 
 const app = new Hono();
 
+// Security headers on every API response. Pages and files of the app itself
+// are static assets that never reach this code; they get the same set from
+// client/public/_headers. SAMEORIGIN rather than DENY because the Documents
+// page shows a stored file in an iframe of its own.
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'SAMEORIGIN',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Cache-Control': 'no-store',
+};
+app.use('/api/*', async (c, next) => {
+  await next();
+  const res = new Response(c.res.body, c.res); // a fetched response's headers are read-only
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+    if (!res.headers.has(name)) res.headers.set(name, value);
+  }
+  c.res = res;
+});
+
+// Writes come only from this app's own pages. The session cookie is
+// SameSite=Lax, which keeps it off cross-site POSTs, but not off requests from
+// other sites under the same workers.dev account, and a sign-in needs no
+// cookie at all. So: browsers label where a request came from, and anything
+// but this origin is refused; and a body labelled as anything but JSON is
+// refused, which is every body a plain HTML form can send. A write with no
+// type is a button press with no body (sign out, confirm an order): browsers
+// send those as Content-Length: 0, which the runtime may hand over as an
+// empty body stream rather than none, so the label is what is checked.
+app.use('/api/*', async (c, next) => {
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
+    const site = c.req.header('Sec-Fetch-Site');
+    if (site && site !== 'same-origin' && site !== 'none') {
+      return c.json({ error: 'Requests from other sites are refused' }, 403);
+    }
+    const type = String(c.req.header('Content-Type') || '').toLowerCase();
+    if (type && !type.startsWith('application/json')) {
+      return c.json({ error: 'Send the request body as JSON' }, 415);
+    }
+  }
+  await next();
+});
+
 app.get('/api/health', (c) => c.json({ ok: true }));
 app.route('/api/auth', authRoutes);
 

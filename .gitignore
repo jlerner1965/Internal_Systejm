@@ -13,3 +13,6 @@ worker/.seed-scratch-*
 
 # esbuild cache for the client template tests
 client/node_modules/.cache/
+
+# The Express server writes its session key into its data directory; never commit one.
+.jwt-secret

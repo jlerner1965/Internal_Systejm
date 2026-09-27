@@ -19,10 +19,22 @@ export const fmtCountShort = (n) => (n == null || Math.abs(n) < 10000 ? fmtCount
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-// Dates are stored as YYYY-MM-DD strings; format from parts to avoid timezone shifts.
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+// The reader's date for a stored value. Dates (YYYY-MM-DD) pass through as
+// they are. Timestamps are stored in UTC, so "2026-09-28 00:30:00" — the
+// evening of 27 Sep in California — becomes "2026-09-27".
+export function localDate(value) {
+  const s = String(value ?? '');
+  if (!/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(s)) return s.slice(0, 10);
+  const t = new Date(s.replace(' ', 'T') + (/(Z|[+-]\d{2}:?\d{2})$/i.test(s) ? '' : 'Z'));
+  return Number.isNaN(t.getTime()) ? s.slice(0, 10) : ymd(t);
+}
+
+// Format from parts, not through Date, so a date never shifts a day.
 export function fmtDate(iso) {
   if (!iso) return '—';
-  const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number);
+  const [y, m, d] = localDate(iso).split('-').map(Number);
   if (!y || !m || !d) return String(iso);
   return `${d} ${MONTHS[m - 1]} ${y}`;
 }
@@ -45,6 +57,5 @@ export function prevMonth(ym) {
 }
 
 export function todayISO() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return ymd(new Date());
 }

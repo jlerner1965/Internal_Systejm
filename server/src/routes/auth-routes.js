@@ -36,7 +36,9 @@ const publicUser = (u) => ({ id: u.id, username: u.username, full_name: u.full_n
 router.post('/login', (req, res) => {
   const { username, password } = req.body || {};
   if (!isStr(username) || !isStr(password)) return bad(res, 'Username and password are required');
-  const key = `${req.ip}|${username.toLowerCase()}`;
+  // The name as the account lookup reads it, so " andrew" or "ANDREW\t" count
+  // against the same account instead of each starting afresh.
+  const key = `${req.ip}|${username.trim().toLowerCase()}`;
   if (tooManyAttempts(key)) {
     return res.status(429).json({ error: 'Too many failed attempts. Try again in 15 minutes.' });
   }

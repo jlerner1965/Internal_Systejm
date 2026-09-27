@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { get, all, run, batch, N } from '../db.js';
 import { requireRole } from '../auth.js';
-import { badReq, isStr, isPos, isNonNeg, isDate, isId, today, readBody } from '../validate.js';
+import { badReq, isStr, isPos, isNonNeg, isDate, isId, today, addDays, readBody } from '../validate.js';
 import * as svc from '../services.js';
 
 const router = new Hono();
@@ -116,11 +116,10 @@ router.post('/:id/invoice', requireRole('manager'), async (c) => {
   const id = Number(c.req.param('id'));
   const b = await readBody(c);
   const dueDays = Number.isInteger(b?.due_days) && b.due_days > 0 ? b.due_days : 30;
-  const due = new Date();
-  due.setDate(due.getDate() + dueDays);
+  const issue = today();
   const invoiceId = await svc.createInvoiceFromOrder(
     id,
-    { issue_date: today(), due_date: due.toISOString().slice(0, 10) },
+    { issue_date: issue, due_date: addDays(issue, dueDays) },
     c.get('user').id
   );
   return c.json({ invoice_id: invoiceId }, 201);

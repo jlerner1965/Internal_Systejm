@@ -258,8 +258,13 @@ export default function Brand() {
                     <button
                       className="btn small"
                       onClick={async () => {
-                        await api(`/brand/versions/${v.version}/restore`, { method: 'POST' });
-                        reload();
+                        if (!window.confirm(`Make version ${v.version}'s values active again? They are saved as a new version; documents already issued keep theirs.`)) return;
+                        try {
+                          await api(`/brand/versions/${v.version}/restore`, { method: 'POST' });
+                          reload();
+                        } catch (err) {
+                          window.alert(`Could not restore it: ${err.message}`);
+                        }
                       }}
                       title="Make these values active again as a new version"
                     >

@@ -1,5 +1,6 @@
 const crypto = require('node:crypto');
 const { get, all, run, tx, N } = require('./db');
+const { today, businessDate, startOfBusinessDay } = require('./validate');
 
 class ApiError extends Error {
   constructor(status, message) {
@@ -400,7 +401,7 @@ function businessDaysBetween(fromISO, toISO) {
 }
 
 function isLateSubmission(expenseDate, submittedISO) {
-  return businessDaysBetween(expenseDate, submittedISO) > LATE_AFTER_BUSINESS_DAYS ? 1 : 0;
+  return businessDaysBetween(expenseDate, businessDate(submittedISO)) > LATE_AFTER_BUSINESS_DAYS ? 1 : 0;
 }
 
 function createExpense(e, userId, { draft = false } = {}) {
@@ -839,8 +840,10 @@ function nextSampleNumber(siteCode) {
 }
 
 function sampleFlags(sample, nowMs = Date.now()) {
-  const daysSince = (iso) => {
-    const t = Date.parse(String(iso).slice(0, 10) + 'T00:00:00Z');
+  // Days since California's day began on that date (a date, or the day a UTC
+  // timestamp fell on there).
+  const daysSince = (value) => {
+    const t = startOfBusinessDay(businessDate(value));
     return Number.isFinite(t) ? (nowMs - t) / 86400000 : 0;
   };
   const dayWord = (n) => `${n} day${n === 1 ? '' : 's'}`;
@@ -894,7 +897,7 @@ function createSample(s, userId) {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       number, customerId, contactId, s.mineral_id, s.site_code, s.segment || 'other', s.quantity_lb, N(s.purpose),
       N(s.ship_to), autoApproved ? 'approved' : 'requested', autoApproved ? 1 : 0,
-      autoApproved ? new Date().toISOString().slice(0, 10) : null,
+      autoApproved ? today() : null,
       N(s.notes), userId
     );
     bumpPipelineStage(customerId, 'sampling');
@@ -919,8 +922,8 @@ function decideSample(id, approver, decision, reason) {
     );
   } else {
     run(
-      `UPDATE samples SET status = 'approved', approved_by = ?, approved_at = date('now') WHERE id = ?`,
-      approver.id, id
+      `UPDATE samples SET status = 'approved', approved_by = ?, approved_at = ? WHERE id = ?`,
+      approver.id, today(), id
     );
   }
 }

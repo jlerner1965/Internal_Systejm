@@ -171,8 +171,11 @@ export default function QuoteBuilder({ documentId, onClose, onIssued }) {
   const submit = () => act('submit', () => api(`/documents/${doc.id}/submit`, { method: 'POST' }));
   const approve = () => act('approve', () => api(`/documents/${doc.id}/approve`, { method: 'POST', body: {} }));
   const reject = () => act('reject', () => api(`/documents/${doc.id}/reject`, { method: 'POST', body: { comment: reason } }));
+  // The number first, then the file: the quotation that goes out has to carry
+  // its real number, not the draft placeholder.
   const issue = () => act('issue', async () => {
-    const { base64 } = await renderToBase64(<Quote data={{ ...payload, docNumber: doc.doc_number || payload.docNumber }} brand={brand} />);
+    const numbered = await api(`/documents/${doc.id}/number`, { method: 'POST' });
+    const { base64 } = await renderToBase64(<Quote data={{ ...payload, docNumber: numbered.doc_number }} brand={brand} />);
     return api(`/documents/${doc.id}/issue`, { method: 'POST', body: { file_base64: base64, file_format: 'pdf' } });
   });
 
@@ -193,9 +196,11 @@ export default function QuoteBuilder({ documentId, onClose, onIssued }) {
       </button>
     ) : (doc.status === 'draft' && doc.requirement?.count === 0)
       || (doc.status === 'pending_approval' && doc.satisfied) ? (
-      <button className="btn primary" disabled={busy} onClick={issue}>
-        {busy === 'issue' ? 'Issuing…' : 'Issue quotation'}
-      </button>
+      canApprove ? (
+        <button className="btn primary" disabled={busy} onClick={issue}>
+          {busy === 'issue' ? 'Issuing…' : 'Issue quotation'}
+        </button>
+      ) : <span className="muted small">Ready to issue — a manager issues it.</span>
     ) : null;
 
   return (

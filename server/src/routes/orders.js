@@ -1,7 +1,7 @@
 const express = require('express');
 const { get, all, run, tx, N } = require('../db');
 const { requireRole } = require('../auth');
-const { bad, isStr, isPos, isNonNeg, isDate, isId, today } = require('../validate');
+const { bad, isStr, isPos, isNonNeg, isDate, isId, today, addDays } = require('../validate');
 const svc = require('../services');
 
 const router = express.Router();
@@ -117,9 +117,7 @@ router.post('/:id/invoice', requireRole('manager'), (req, res) => {
   const id = Number(req.params.id);
   const dueDays = Number.isInteger(req.body?.due_days) && req.body.due_days > 0 ? req.body.due_days : 30;
   const issue = today();
-  const due = new Date();
-  due.setDate(due.getDate() + dueDays);
-  const invoiceId = svc.createInvoiceFromOrder(id, { issue_date: issue, due_date: due.toISOString().slice(0, 10) }, req.user.id);
+  const invoiceId = svc.createInvoiceFromOrder(id, { issue_date: issue, due_date: addDays(issue, dueDays) }, req.user.id);
   res.status(201).json({ invoice_id: invoiceId });
 });
 

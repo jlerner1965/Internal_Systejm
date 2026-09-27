@@ -8,6 +8,7 @@
 import DEFAULTS from '../../server/src/brand-defaults.json' with { type: 'json' };
 import { get, all, run, batch } from './db.js';
 import { ApiError } from './services.js';
+import { today } from './validate.js';
 
 function mergeSection(base, override) {
   if (!override || typeof override !== 'object') return base;
@@ -187,7 +188,7 @@ export async function saveBrandVersion(patch, userId, { effectiveFrom } = {}) {
                updated_by, updated_at)
             VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
       params: [
-        version, effectiveFrom || new Date().toISOString().slice(0, 10),
+        version, effectiveFrom || today(),
         next.logo.full, next.logo.knockout, next.logo.markOnly,
         JSON.stringify(next.colors), JSON.stringify(next.type), JSON.stringify(next.company),
         next.legalFooter, next.legalFooterInternal, userId,

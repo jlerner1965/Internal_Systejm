@@ -382,6 +382,7 @@ function PlanVsActualCard({ site }) {
 }
 
 export default function Plan() {
+  const { can } = useAuth();
   const [site, setSite] = useState('CA-STK-01');
   const { data: sites } = useLoad(() => api('/plan/sites'), []);
   const { data: plan, error, reload } = useLoad(() => api(`/plan/${site}`), [site]);
@@ -398,12 +399,14 @@ export default function Plan() {
               <SelectInput value={site} onChange={setSite} options={(sites || []).map((s) => ({ value: s.code, label: `${s.code} — ${s.name}` }))} />
             )}
             <input className="input" type="month" value={month} onChange={(e) => setMonth(e.target.value)} style={{ width: 'auto' }} />
-            <Menu label="Export">
-              <MenuLink href={`/api/plan/${site}/payment-schedule.xlsx?month=${month}`} title="Payment schedule XLSX"
-                note="Approved expenses by vendor, receipts and the month’s shortfall or surplus, as a spreadsheet" />
-              <MenuLink href={`/api/plan/${site}/payment-schedule.csv?month=${month}`} title="Payment schedule CSV"
-                note="The same schedule as a CSV file" />
-            </Menu>
+            {can('manager') && (
+              <Menu label="Export">
+                <MenuLink href={`/api/plan/${site}/payment-schedule.xlsx?month=${month}`} title="Payment schedule XLSX"
+                  note="Approved expenses by vendor, receipts and the month’s shortfall or surplus, as a spreadsheet" />
+                <MenuLink href={`/api/plan/${site}/payment-schedule.csv?month=${month}`} title="Payment schedule CSV"
+                  note="The same schedule as a CSV file" />
+              </Menu>
+            )}
           </>
         }
       />

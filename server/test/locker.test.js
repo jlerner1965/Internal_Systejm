@@ -15,6 +15,7 @@ process.env.DATA_DIR = DATA_DIR;
 process.env.DB_PATH = path.join(DATA_DIR, 'aragocor.db');
 
 const { app } = require('../src/app');
+const { today, addDays } = require('../src/validate');
 
 let base, server, shane, nick, andrew;
 
@@ -34,12 +35,8 @@ async function login(username) {
   };
 }
 
-// Dates relative to today in UTC — the clock SQLite's date('now') reads.
-const inDays = (n) => {
-  const d = new Date();
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-};
+// Dates relative to today in California, the date the renewal status counts from.
+const inDays = (n) => addDays(today(), n);
 
 test.before(async () => {
   await new Promise((resolve) => { server = app.listen(0, resolve); });

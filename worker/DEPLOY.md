@@ -15,6 +15,15 @@ Dashboard → My Profile → API Tokens → Create Token → template
 **Account · D1 · Edit** and **Account · Workers R2 Storage · Edit** (add them if
 the template didn't) → Create Token.
 
+The **Deploy to Cloudflare** action reads the token from repository secrets
+only: GitHub → Settings → Secrets and variables → Actions →
+`CLOUDFLARE_API_TOKEN` (and `CLOUDFLARE_D1_TOKEN`, if the database permission
+sits on a second token). Until 2026-09-27 the action also took a token typed
+into the run form; GitHub does not mask those, so the token printed in plain
+text in that run's log. The inputs are gone. A token that was ever passed that
+way should be rolled (Cloudflare → My Profile → API Tokens → Roll) and the
+secret updated.
+
 R2 needs a payment method on the account even though the free tier covers this
 usage comfortably (10 GB storage, and no egress charges at all). Without the
 bucket the Worker still serves every other module; only document downloads fail,
@@ -58,13 +67,18 @@ curl https://aragocor.<subdomain>.workers.dev/api/health
 ## Go-live (replacing practice data with real data)
 
 Automated: run the **Deploy to Cloudflare** GitHub Action with
-`seed: real` (done 2026-08-24, run 12). It wipes every table (`wipe.sql`,
+`seed: real` and `confirm_wipe: WIPE` (done 2026-08-24, run 12, before the
+confirmation existed). Without the typed WIPE the run stops at its first step,
+before anything touches the database: the live system holds real records now,
+and one pick in a dropdown should not be able to erase them. It wipes every table (`wipe.sql`,
 child-first; the old state stays restorable for ~30 days via D1 Time
 Travel), loads `seed-real.sql` — the six real accounts and the documented
 master data only, zero stock and zero transactions — randomizes all six
 passwords (printed once in the run log between `CREDENTIALS_BEGIN/END` and
 in the run summary), and rotates `JWT_SECRET` so every pre-go-live session
-is signed out.
+is signed out. Anyone who can read the repository can read that log, so once
+the passwords are handed over and changed, delete the run (Actions → the run
+→ ⋯ → Delete workflow run). Run 12's log still holds the go-live passwords.
 
 Manual clean-start alternative (admin account only, no master data):
 
@@ -150,6 +164,18 @@ version 534d7e92-d2d3-45bc-9c31-c00e6025b2a0. Run 30 shipped Needs you and
 Help & guides, again with 0 rows written. Worker version
 462fa86d-04cf-454a-bc14-c0835f14535b.
 
+**Runs 31–33 (2026-09-27)** — run 31 shipped Marketing: the schema step
+created `web_reports`, `ad_campaigns` and `ad_results` (56 queries, 9 rows
+written, 38 tables after), with no patch and the seed skipped on 6 user rows.
+Worker version ab0794c6-dfa8-4f60-b291-cb1ae68976ba. Run 32 shipped the design
+pass (phone top bar, Export menus, readable tables) and run 33 the dashboard
+redesign; neither changed the schema. Worker versions
+f02f77c6-58b3-4a5d-9b57-f455d31be5bb and fd71f59c-6a14-4bfc-9df8-66b4ed939a9a.
+
+**The launch-readiness release** adds one table, `login_attempts` (the
+sign-in back-off, below), which the schema step creates like any other: 39
+tables after. No patch, and no data changes.
+
 ## Local development
 
 ```bash
@@ -174,5 +200,24 @@ npx wrangler dev --port 8788
   outside any database backup; the export carries their index
   (`document_files`). The smoke test fails if a table is in neither list:
   until 2026-09-27 the export had silently missed the whole documents module.
-- The login rate-limiter is per-isolate (best effort); sessions and the
-  role model are unchanged.
+- Sign-in back-off: 8 failed attempts per IP address and username in 15
+  minutes, then a 15-minute wait. The count lives in D1 (`login_attempts`),
+  because each Worker instance has its own memory and a count kept there
+  reset whenever a request reached a fresh instance. The username in the key
+  is trimmed and lower-cased, as the account lookup reads it.
+- D1 allows **50 queries per Worker invocation on the Free plan** (1,000 on
+  Paid), and every statement in a `batch()` counts. Lists are therefore built
+  set-wise — one query per kind of fact over `json_each(?)`, never one per
+  row — and the smoke test's *Query budget* section fills a month with 30
+  expenses and fails if any page's request needs more than 45. A request
+  over the cap fails outright, so a new list endpoint belongs in that
+  section.
+- Security headers on every API response (`nosniff`, `SAMEORIGIN` framing —
+  the Documents page previews files in a frame — a strict referrer policy and
+  `no-store`), and `client/public/_headers` gives the static files the same.
+  Writes must come from the app's own pages (`Sec-Fetch-Site`) as JSON, which
+  shuts out cross-site form posts.
+- Business dates are California dates. The Worker's clock is UTC, which is
+  already tomorrow after 4 or 5pm Pacific; `today()` and the helpers beside it
+  in `src/validate.js` give the date there, so an evening invoice, a due date
+  or a domain's "expires today" never lands a day ahead. Timestamps stay UTC.

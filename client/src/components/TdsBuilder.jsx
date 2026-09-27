@@ -165,9 +165,12 @@ export default function TdsBuilder({ documentId, onClose, onIssued }) {
   const submit = () => act('submit', () => api(`/documents/${doc.id}/submit`, { method: 'POST' }));
   const approve = () => act('approve', () => api(`/documents/${doc.id}/approve`, { method: 'POST', body: {} }));
   const reject = () => act('reject', () => api(`/documents/${doc.id}/reject`, { method: 'POST', body: { comment: reason } }));
+  // The number first, then the file: the sheet that goes out has to carry its
+  // real number, not the draft placeholder.
   const issue = () => act('issue', async () => {
+    const numbered = await api(`/documents/${doc.id}/number`, { method: 'POST' });
     const { base64 } = await renderToBase64(
-      <TDS data={{ ...payload, docNumber: doc.doc_number || payload.docNumber }} brand={brand} />
+      <TDS data={{ ...payload, docNumber: numbered.doc_number }} brand={brand} />
     );
     return api(`/documents/${doc.id}/issue`, { method: 'POST', body: { file_base64: base64, file_format: 'pdf' } });
   });
@@ -187,9 +190,11 @@ export default function TdsBuilder({ documentId, onClose, onIssued }) {
       </button>
     ) : (doc.status === 'draft' && doc.requirement?.count === 0)
       || (doc.status === 'pending_approval' && doc.satisfied) ? (
-      <button className="btn primary" disabled={busy} onClick={issue}>
-        {busy === 'issue' ? 'Issuing…' : 'Issue data sheet'}
-      </button>
+      canReview ? (
+        <button className="btn primary" disabled={busy} onClick={issue}>
+          {busy === 'issue' ? 'Issuing…' : 'Issue data sheet'}
+        </button>
+      ) : <span className="muted small">Reviewed — a manager issues it.</span>
     ) : null;
 
   const composing = !doc && !documentId;

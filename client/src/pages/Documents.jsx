@@ -14,7 +14,7 @@ import {
   useLoad, PageHeader, Modal, Field, SelectInput, SearchBox,
   StatusBadge, Badge, EmptyState, Icon,
 } from '../components/ui.jsx';
-import { fmtDate } from '../format.js';
+import { fmtDate, todayISO } from '../format.js';
 import { prepareFile, toBase64 } from '../components/Attachments.jsx';
 
 // The builder pulls in @react-pdf/renderer; keep it out of the main bundle.
@@ -158,7 +158,7 @@ function VoidDialog({ doc, onClose, onDone }) {
 }
 
 function ConvertDialog({ doc, onClose, onDone }) {
-  const [issueDate, setIssueDate] = useState(new Date().toISOString().slice(0, 10));
+  const [issueDate, setIssueDate] = useState(todayISO());
   const [dueDate, setDueDate] = useState('');
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);

@@ -630,6 +630,15 @@ CREATE TABLE IF NOT EXISTS ad_results (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (campaign_id, month)
 );
+
+-- Failed sign-ins, for the login back-off (routes/auth-routes.js). Kept in the
+-- database because on Cloudflare every Worker instance has its own memory, so
+-- a count kept there did not hold. key = client IP | username as looked up.
+CREATE TABLE IF NOT EXISTS login_attempts (
+  key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL,
+  first_at INTEGER NOT NULL
+);
 `;
 
 // ---- in-place upgrade of pre-Plan-module databases --------------------------

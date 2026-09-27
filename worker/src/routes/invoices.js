@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { get, all, run, N } from '../db.js';
+import { get, all, run, batch, N } from '../db.js';
 import { requireRole } from '../auth.js';
 import { badReq, isStr, isPos, isNonNeg, isDate, isId, today, readBody } from '../validate.js';
 import * as svc from '../services.js';
@@ -91,8 +91,7 @@ router.delete('/:id/payments/:paymentId', requireRole('manager'), async (c) => {
   const id = Number(c.req.param('id'));
   const payment = await get('SELECT * FROM payments WHERE id = ? AND invoice_id = ?', Number(c.req.param('paymentId')), id);
   if (!payment) return c.json({ error: 'Payment not found' }, 404);
-  await run('DELETE FROM payments WHERE id = ?', payment.id);
-  await svc.recomputeInvoiceStatus(id);
+  await batch([{ sql: 'DELETE FROM payments WHERE id = ?', params: [payment.id] }, svc.invoiceStatusStatement(id)]);
   return c.json({ ok: true });
 });
 
