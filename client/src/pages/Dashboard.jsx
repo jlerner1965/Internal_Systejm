@@ -2,9 +2,9 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { useLoad, PageHeader, Badge, StatusBadge, RENEWAL_ALERTS, renewalText } from '../components/ui.jsx';
+import { useLoad, PageHeader, Badge, StatusBadge, Icon, RENEWAL_ALERTS, renewalText } from '../components/ui.jsx';
 import NeedsYou from '../components/NeedsYou.jsx';
-import { fmtNum, fmtQty, fmtMoneyCompact, fmtMoney, fmtDate, monthLabel } from '../format.js';
+import { fmtNum, fmtQty, fmtMoneyCompact, fmtDate, monthLabel, todayISO } from '../format.js';
 
 // Brand teal stepped into the chart-legal lightness/chroma band (validated).
 const BAR = '#0e87a8';
@@ -54,8 +54,19 @@ function ProductionChart({ data }) {
     return `M ${x0} ${base} L ${x0} ${yTop + r} Q ${x0} ${yTop} ${x0 + r} ${yTop} L ${x0 + barW - r} ${yTop} Q ${x0 + barW} ${yTop} ${x0 + barW} ${yTop + r} L ${x0 + barW} ${base} Z`;
   };
 
+  const current = data[data.length - 1];
+  const previous = data[data.length - 2];
+  const running = current.month === todayISO().slice(0, 7);
+
   return (
     <div className="chart-wrap" ref={wrapRef}>
+      <div className="chart-headline">
+        <span className="big">{fmtQty(current.quantity)}</span>
+        <span className="note">
+          {running ? 'so far in' : 'in'} {monthLabel(current.month)}
+          {previous && ` · ${fmtQty(previous.quantity)} in ${monthLabel(previous.month)}`}
+        </span>
+      </div>
       <svg width={width} height={height} role="img" aria-label="Production by month, tonnes">
         {ticks.map((t) => (
           <g key={t}>
@@ -150,9 +161,15 @@ function FunnelChart({ data }) {
   };
 
   const pct = (d) => (d.requested > 0 ? Math.round((d.converted / d.requested) * 100) : null);
+  const requested = data.reduce((n, d) => n + d.requested, 0);
+  const converted = data.reduce((n, d) => n + d.converted, 0);
 
   return (
     <div className="chart-wrap" ref={wrapRef}>
+      <div className="chart-headline">
+        <span className="big">{converted} of {requested}</span>
+        <span className="note">samples requested in the last six months turned into a trial order</span>
+      </div>
       <div style={{ display: 'flex', gap: 14, fontSize: 11.5, color: 'var(--ink-2)', marginBottom: 2 }}>
         {FUNNEL_STAGES.map((s) => (
           <span key={s.key} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -216,6 +233,43 @@ function FunnelChart({ data }) {
 const MOVE_LABEL = { in: 'IN', out: 'OUT', adjust: 'ADJ' };
 const MOVE_KIND = { in: 'ok', out: 'accent', adjust: 'muted' };
 
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function greeting() {
+  const hour = new Date().getHours();
+  return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+}
+
+// A headline figure. The whole tile opens the page behind it.
+function Tile({ to, icon, label, value, sub, alert }) {
+  return (
+    <Link to={to} className={`stat stat-link ${alert ? 'alert' : ''}`}>
+      <div className="stat-top">
+        <span className="label">{label}</span>
+        <span className="stat-icon"><Icon name={icon} size={15} /></span>
+      </div>
+      <div className="value">{value}</div>
+      {sub && <div className="sub">{sub}</div>}
+    </Link>
+  );
+}
+
+// A dashboard card. `order` places it on a phone, where the two columns
+// become one: the short lists that need action come before the charts.
+function Panel({ icon, title, hint, link, order, children }) {
+  return (
+    <section className="card" style={{ order }}>
+      <div className="card-title">
+        <span className="card-title-main"><Icon name={icon} size={15} />{title}</span>
+        {link ? <Link className="card-link" to={link.to}>{link.label}</Link> : hint && <span className="hint">{hint}</span>}
+      </div>
+      <div className="card-body">{children}</div>
+    </section>
+  );
+}
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
 export default function Dashboard() {
   const { user } = useAuth();
   const { data, error, loading } = useLoad(() => api('/dashboard'));
@@ -236,7 +290,10 @@ export default function Dashboard() {
 
   return (
     <>
-      <PageHeader title={`Welcome back, ${firstName}`} sub="Company overview — inventory, sales and operations at a glance" />
+      <PageHeader
+        title={`${greeting()}, ${firstName}`}
+        sub={`${WEEKDAYS[new Date().getDay()]} ${fmtDate(todayISO())} — the company at a glance`}
+      />
 
       {renewals.length > 0 && (
         <div className={`banner ${renewals.some((d) => d.renewal === 'expired') ? 'error' : 'warn'}`}>
@@ -249,187 +306,42 @@ export default function Dashboard() {
       <NeedsYou />
 
       <div className="stat-grid kpis">
-        <div className="stat">
-          <div className="label">Stock on hand</div>
-          <div className="value">{fmtNum(kpis.stockTonnage)} t</div>
-          <div className="sub">{kpis.bagUnits > 0 ? `+ ${fmtNum(kpis.bagUnits)} bags · all warehouses` : 'across all warehouses'}</div>
-        </div>
-        <div className="stat">
-          <div className="label">Stock value</div>
-          <div className="value">{fmtMoneyCompact(kpis.stockValue)}</div>
-          <div className="sub">at current price list</div>
-        </div>
-        <div className="stat">
-          <div className="label">Production this month</div>
-          <div className="value">{fmtNum(kpis.monthProduction)} t</div>
-          <div className="sub">all sites</div>
-        </div>
-        <div className="stat">
-          <div className="label">Open orders</div>
-          <div className="value">{kpis.openOrders}</div>
-          <div className="sub">draft + confirmed</div>
-        </div>
-        <div className={`stat ${kpis.unpaidAmount > 0 ? 'alert' : ''}`}>
-          <div className="label">Outstanding receivables</div>
-          <div className="value">{fmtMoneyCompact(kpis.unpaidAmount)}</div>
-          <div className="sub">{kpis.unpaidCount} open invoice{kpis.unpaidCount === 1 ? '' : 's'}</div>
-        </div>
-        <div className="stat">
-          <div className="label">Logistics</div>
-          <div className="value">{kpis.inTransit}</div>
-          <div className="sub">in transit · {kpis.scheduledShipments} scheduled · {kpis.equipmentDown} equipment down</div>
-        </div>
+        <Tile to="/stock" icon="layers" label="Stock on hand" value={`${fmtNum(kpis.stockTonnage)} t`}
+          sub={kpis.bagUnits > 0 ? `+ ${fmtNum(kpis.bagUnits)} bags · all warehouses` : 'across all warehouses'} />
+        <Tile to="/stock" icon="dollar" label="Stock value" value={fmtMoneyCompact(kpis.stockValue)} sub="at current price list" />
+        <Tile to="/production" icon="activity" label="Production this month" value={`${fmtNum(kpis.monthProduction)} t`} sub="all sites" />
+        <Tile to="/orders" icon="cart" label="Open orders" value={kpis.openOrders} sub="draft + confirmed" />
+        <Tile to="/invoices" icon="invoice" label="Outstanding receivables" value={fmtMoneyCompact(kpis.unpaidAmount)}
+          sub={plural(kpis.unpaidCount, 'open invoice')} alert={kpis.unpaidAmount > 0} />
+        <Tile to="/shipments" icon="truck" label="In transit" value={kpis.inTransit}
+          sub={`${kpis.scheduledShipments} scheduled · ${kpis.equipmentDown} equipment down`} />
         {samples && (
-          <div className={`stat ${samples.overdue.length > 0 ? 'alert' : ''}`}>
-            <div className="label">Samples in pipeline</div>
-            <div className="value">{samplePipeline}</div>
-            <div className="sub">
-              {samples.pipeline.requested} awaiting approval · {samples.overdue.length} overdue · {samples.followupsDue.length} follow-up{samples.followupsDue.length === 1 ? '' : 's'} due
-              {' · '}<Link to="/samples">view samples</Link>
-            </div>
-          </div>
+          <Tile to="/samples" icon="beaker" label="Samples in pipeline" value={samplePipeline} alert={samples.overdue.length > 0}
+            sub={`${samples.pipeline.requested} to approve · ${samples.overdue.length} overdue · ${plural(samples.followupsDue.length, 'follow-up')} due`} />
         )}
-        <div className={`stat ${kpis.pendingExpenseCount > 0 ? 'alert' : ''}`}>
-          <div className="label">Expenses awaiting approval</div>
-          <div className="value">{kpis.pendingExpenseCount}</div>
-          <div className="sub">
-            {fmtMoneyCompact(kpis.pendingExpenseAmount)} pending
-            {kpis.escalatedExpenseCount > 0 ? ` · ${kpis.escalatedExpenseCount} escalated (48h — executive can decide alone)` : ''}
-            {kpis.lateExpenseCount > 0 ? ` · ${kpis.lateExpenseCount} late-submitted` : ''}
-            {kpis.draftExpenseCount > 0 ? ` · ${kpis.draftExpenseCount} draft` : ''}
-            {' · '}<Link to="/expenses?view=pending">review all pending</Link>
-          </div>
-        </div>
+        <Tile to="/expenses?view=pending" icon="check" label="Expenses awaiting approval" value={kpis.pendingExpenseCount}
+          alert={kpis.pendingExpenseCount > 0}
+          sub={[
+            `${fmtMoneyCompact(kpis.pendingExpenseAmount)} pending`,
+            kpis.escalatedExpenseCount > 0 && `${kpis.escalatedExpenseCount} escalated`,
+            kpis.lateExpenseCount > 0 && `${kpis.lateExpenseCount} late`,
+            kpis.draftExpenseCount > 0 && plural(kpis.draftExpenseCount, 'draft'),
+          ].filter(Boolean).join(' · ')} />
       </div>
 
-      <div className="dash-grid">
-        <div className="card">
-          <div className="card-title">
-            Production by month <span className="hint">tonnes, last 6 months</span>
-          </div>
-          <div className="card-body">
+      <div className="dash-columns">
+        <div className="dash-col">
+          <Panel order={3} icon="activity" title="Production by month" hint="tonnes, last 6 months">
             <ProductionChart data={productionByMonth} />
-          </div>
-        </div>
-        <div className="card">
-          <div className="card-title">
-            Low stock alerts <Link to="/stock" style={{ fontSize: 12, fontWeight: 500 }}>View stock</Link>
-          </div>
-          <div className="card-body">
-            {lowStock.length === 0 ? (
-              <div className="empty">All minerals above minimum levels.</div>
-            ) : (
-              <ul className="mini-list">
-                {lowStock.map((m) => (
-                  <li key={m.id}>
-                    <div className="who">
-                      <div className="t">{m.name}</div>
-                      <div className="s">min {fmtQty(m.min_stock, m.unit)}</div>
-                    </div>
-                    <div style={{ textAlign: 'right' }}>
-                      <div className="num">{fmtQty(m.total, m.unit)}</div>
-                      <Badge kind="danger">LOW</Badge>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {samples && (
-        <>
-          <div className="dash-grid">
-            <div className="card">
-              <div className="card-title">
-                Sample conversion funnel <span className="hint">by month requested — requested → shipped → converted</span>
-              </div>
-              <div className="card-body">
-                <FunnelChart data={samples.funnel} />
-              </div>
-            </div>
-            <div className="card">
-              <div className="card-title">
-                Follow-ups due this week <Link to="/samples?status=shipped" style={{ fontSize: 12, fontWeight: 500 }}>All shipped</Link>
-              </div>
-              <div className="card-body">
-                {samples.followupsDue.length === 0 ? (
-                  <div className="empty">No sample follow-ups due this week.</div>
-                ) : (
-                  <ul className="mini-list">
-                    {samples.followupsDue.map((s) => (
-                      <li key={s.id}>
-                        <div className="who">
-                          <div className="t">{s.sample_no} · {s.customer_name}</div>
-                          <div className="s">{s.mineral_name}</div>
-                        </div>
-                        <Badge kind={s.overdue ? 'danger' : 'info'}>{fmtDate(s.next_followup_at)}</Badge>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="dash-grid-2" style={{ marginBottom: 12 }}>
-            <div className="card">
-              <div className="card-title">
-                Overdue sample steps <Link to="/samples?overdue=1" style={{ fontSize: 12, fontWeight: 500 }}>View overdue</Link>
-              </div>
-              <div className="card-body">
-                {samples.overdue.length === 0 ? (
-                  <div className="empty">Nothing overdue — every sample is inside its stage window.</div>
-                ) : (
-                  <ul className="mini-list">
-                    {samples.overdue.map((s) => (
-                      <li key={s.id}>
-                        <div className="who">
-                          <div className="t">{s.sample_no} · {s.customer_name}</div>
-                          <div className="s">{s.mineral_name} · {s.quantity_lb} lb</div>
-                        </div>
-                        <Badge kind="danger">{s.overdueReason}</Badge>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </div>
-            <div className="card">
-              <div className="card-title">
-                Shipped, no outcome <span className="hint">30+ days — close these with a result</span>
-              </div>
-              <div className="card-body">
-                {samples.staleShipped.length === 0 ? (
-                  <div className="empty">No shipped samples waiting on an outcome past 30 days.</div>
-                ) : (
-                  <ul className="mini-list">
-                    {samples.staleShipped.map((s) => (
-                      <li key={s.id}>
-                        <div className="who">
-                          <div className="t">{s.sample_no} · {s.customer_name}</div>
-                          <div className="s">{s.mineral_name} · shipped {fmtDate(s.shipped_at)}</div>
-                        </div>
-                        <Badge kind="danger">{s.days_shipped} days</Badge>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </div>
-          </div>
-        </>
-      )}
-
-      <div className="dash-grid-2">
-        <div className="card">
-          <div className="card-title">
-            Recent stock movements <Link to="/stock" style={{ fontSize: 12, fontWeight: 500 }}>All movements</Link>
-          </div>
-          <div className="card-body">
+          </Panel>
+          {samples && (
+            <Panel order={7} icon="beaker" title="Sample conversion" hint="by month requested">
+              <FunnelChart data={samples.funnel} />
+            </Panel>
+          )}
+          <Panel order={8} icon="layers" title="Recent stock movements" link={{ to: '/stock', label: 'All movements' }}>
             <ul className="mini-list">
-              {recentMovements.map((m) => (
+              {recentMovements.slice(0, 6).map((m) => (
                 <li key={m.id}>
                   <div className="who">
                     <div className="t">
@@ -441,15 +353,33 @@ export default function Dashboard() {
                 </li>
               ))}
             </ul>
-          </div>
+          </Panel>
         </div>
-        <div className="card">
-          <div className="card-title">
-            Active shipments <Link to="/shipments" style={{ fontSize: 12, fontWeight: 500 }}>All shipments</Link>
-          </div>
-          <div className="card-body">
+
+        <div className="dash-col">
+          <Panel order={1} icon="box" title="Low stock" link={{ to: '/stock', label: 'View stock' }}>
+            {lowStock.length === 0 ? (
+              <p className="all-clear"><Icon name="check" size={15} /> Every product is above its minimum.</p>
+            ) : (
+              <ul className="mini-list">
+                {lowStock.map((m) => (
+                  <li key={m.id}>
+                    <div className="who">
+                      <div className="t">{m.name}</div>
+                      <div className="s">minimum {fmtQty(m.min_stock, m.unit)}</div>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      <div className="num">{fmtQty(m.total, m.unit)}</div>
+                      <Badge kind="danger">low</Badge>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+          <Panel order={2} icon="truck" title="Active shipments" link={{ to: '/shipments', label: 'All shipments' }}>
             {upcomingShipments.length === 0 ? (
-              <div className="empty">No scheduled or in-transit shipments.</div>
+              <p className="all-clear"><Icon name="check" size={15} /> Nothing scheduled or on the road.</p>
             ) : (
               <ul className="mini-list">
                 {upcomingShipments.map((s) => (
@@ -463,7 +393,62 @@ export default function Dashboard() {
                 ))}
               </ul>
             )}
-          </div>
+          </Panel>
+          {samples && (
+            <>
+              <Panel order={4} icon="alert" title="Overdue sample steps" link={{ to: '/samples?overdue=1', label: 'View overdue' }}>
+                {samples.overdue.length === 0 ? (
+                  <p className="all-clear"><Icon name="check" size={15} /> Every sample is inside its stage window.</p>
+                ) : (
+                  <ul className="mini-list">
+                    {samples.overdue.map((s) => (
+                      <li key={s.id}>
+                        <div className="who">
+                          <div className="t">{s.customer_name}</div>
+                          <div className="s">{s.sample_no} · {s.quantity_lb} lb</div>
+                          <div className="s late-reason">{s.overdueReason}</div>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Panel>
+              <Panel order={5} icon="users" title="Follow-ups this week" link={{ to: '/samples?status=shipped', label: 'All shipped' }}>
+                {samples.followupsDue.length === 0 ? (
+                  <p className="all-clear"><Icon name="check" size={15} /> No follow-ups due this week.</p>
+                ) : (
+                  <ul className="mini-list">
+                    {samples.followupsDue.map((s) => (
+                      <li key={s.id}>
+                        <div className="who">
+                          <div className="t">{s.customer_name}</div>
+                          <div className="s">{s.sample_no} · {s.mineral_name}</div>
+                        </div>
+                        <Badge kind={s.overdue ? 'danger' : 'info'}>{fmtDate(s.next_followup_at)}</Badge>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Panel>
+              <Panel order={6} icon="clock" title="Shipped, no outcome" hint="30+ days">
+                {samples.staleShipped.length === 0 ? (
+                  <p className="all-clear"><Icon name="check" size={15} /> No sample waiting on an outcome past 30 days.</p>
+                ) : (
+                  <ul className="mini-list">
+                    {samples.staleShipped.map((s) => (
+                      <li key={s.id}>
+                        <div className="who">
+                          <div className="t">{s.customer_name}</div>
+                          <div className="s">{s.sample_no} · shipped {fmtDate(s.shipped_at)} — close it with a result</div>
+                        </div>
+                        <Badge kind="danger">{s.days_shipped} days</Badge>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Panel>
+            </>
+          )}
         </div>
       </div>
     </>

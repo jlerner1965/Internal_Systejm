@@ -59,10 +59,14 @@ npm run dev:client    # UI on :5173 (proxies /api to :4000)
 in — expenses and documents awaiting their vote, sample requests to approve,
 samples to pull or ship, their own drafts and sample follow-ups — each line
 linking to exactly those items, with one-click starts for the everyday jobs
-(submit an expense, request a sample, file a document). Below it: stock on
-hand & value, production this month, open orders, outstanding receivables,
-logistics, and the expense-approval queue; production chart (last 6 months),
-low-stock alerts, recent movements, active shipments.
+(submit an expense, request a sample, file a document). Below it, headline
+tiles that each open their page — stock on hand & value, production this
+month, open orders, outstanding receivables, shipments in transit, samples in
+the pipeline and the expense-approval queue — then two columns: the production
+and sample-conversion charts (last 6 months, each led by its headline figure)
+and recent stock movements; beside them the short lists — low stock, active
+shipments, overdue sample steps, follow-ups due and shipped samples with no
+outcome. On a phone the columns become one, short lists first.
 
 **Help & guides** — the guide lives in the app, not only in this repo: a
 start for each role, how every page works (using the real button names), how
