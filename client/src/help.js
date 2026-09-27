@@ -68,7 +68,8 @@ export const GUIDES = [
     steps: [
       '**Needs you** lists what is waiting on you — approvals, samples to move, documents to sign off, drafts to finish, the month’s marketing figures. Click a line to go straight to those items.',
       'The buttons under it start the everyday jobs: submit an expense, request a sample, file a document.',
-      'The tiles cover the whole company: stock, production, orders, money customers owe, shipments and the expense queue. A red figure needs attention; the small print says why.',
+      'The tiles cover the whole company: stock, production, orders, money customers owe, shipments, samples and the expense queue. Click a tile to open its page. A red figure needs attention; the small print says why.',
+      'Below them, each chart leads with its headline figure — production so far this month, and how many samples turned into a trial order — and the short lists show low stock, shipments on the way, and samples that are overdue or due a follow-up.',
     ],
     rules: [
       'A banner at the very top means one of our domains is expiring or has expired — open the Asset Locker.',
