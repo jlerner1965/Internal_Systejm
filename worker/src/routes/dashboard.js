@@ -49,10 +49,9 @@ router.get('/', async (c) => {
 
   // Production by month, last 6 calendar months including the current one.
   const months = [];
-  const now = new Date();
+  const [thisYear, thisMonth] = today().split('-').map(Number);
   for (let i = 5; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+    months.push(new Date(Date.UTC(thisYear, thisMonth - 1 - i, 1)).toISOString().slice(0, 7));
   }
   const grouped = await all(
     `SELECT substr(date, 1, 7) AS ym, SUM(quantity) AS q FROM production_records WHERE date >= ? GROUP BY ym`,

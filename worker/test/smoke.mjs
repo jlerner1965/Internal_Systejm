@@ -36,12 +36,16 @@ const asD1Row = (row) => {
   return row;
 };
 
+// D1 caps a Worker invocation at 50 queries on the Free plan, counting each
+// statement of a batch; the shim counts the same way (see "Query budget").
+let queries = 0;
 const bound = (sql, params) => ({
   _sql: sql,
   _params: params,
-  first: async () => asD1Row(raw.prepare(sql).get(...params)) ?? null,
-  all: async () => ({ results: raw.prepare(sql).all(...params).map(asD1Row) }),
+  first: async () => { queries += 1; return asD1Row(raw.prepare(sql).get(...params)) ?? null; },
+  all: async () => { queries += 1; return { results: raw.prepare(sql).all(...params).map(asD1Row) }; },
   run: async () => {
+    queries += 1;
     const r = raw.prepare(sql).run(...params);
     return { meta: { changes: r.changes, last_row_id: Number(r.lastInsertRowid) } };
   },
@@ -66,8 +70,10 @@ const DB = {
 // enough to prove the split: what goes to the bucket must not appear in the
 // database, and what comes back must be byte-identical.
 const objects = new Map();
+let vaultDown = false; // simulates an R2 outage (see "Write paths")
 const VAULT = {
   put: async (key, bytes, opts) => {
+    if (vaultDown) throw new Error('R2 is unavailable');
     objects.set(key, { bytes: Buffer.from(bytes), contentType: opts?.httpMetadata?.contentType });
     return { key };
   },
@@ -95,9 +101,11 @@ const call = async (method, urlPath, { cookie, body } = {}) => {
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
+  queries = 0;
   const res = await worker.fetch(req, env, {});
+  const used = queries;
   const data = await res.json().catch(() => ({}));
-  return { status: res.status, data, setCookie: res.headers.get('set-cookie') };
+  return { status: res.status, data, setCookie: res.headers.get('set-cookie'), queries: used };
 };
 const login = async (username) => {
   const r = await call('POST', '/api/auth/login', { body: { username, password: `${username}123` } });
@@ -273,9 +281,10 @@ assert.deepEqual(mapped.data.remittance, [], 'no payment copy is invented (spec 
 // draft burns no number; the tier comes from the §4 matrix on the total
 const dDoc = await call('POST', '/api/documents', { cookie: shane, body: {
   doc_type: 'invoice', title: `Invoice ${invRow0.invoice_number}`,
-  linked_type: 'invoice', linked_id: invId, amount: 3000,
+  linked_type: 'invoice', linked_id: invId, amount: 1,
 } });
 assert.equal(dDoc.status, 200, JSON.stringify(dDoc.data));
+assert.equal(dDoc.data.amount, 3000, 'the amount is read from the invoice, not taken from the request');
 assert.equal(dDoc.data.doc_number, null, 'no number at draft');
 assert.equal(dDoc.data.brand_version, 1, 'brand pinned at generation');
 assert.equal(dDoc.data.requirement.count, 2, '$3,000 needs two approvers');
@@ -293,6 +302,11 @@ await call('POST', `/api/documents/${dDoc.data.id}/approve`, { cookie: donald })
 const second = await call('POST', `/api/documents/${dDoc.data.id}/approve`, { cookie: nick });
 assert.equal(second.data.satisfied, true);
 
+assert.equal((await call('POST', `/api/documents/${dDoc.data.id}/issue`, { cookie: andrew, body: { file_base64: FAKE_PDF, file_format: 'pdf' } })).status,
+  403, 'staff cannot issue');
+const reserved = await call('POST', `/api/documents/${dDoc.data.id}/number`, { cookie: shane });
+assert.equal(reserved.status, 200, JSON.stringify(reserved.data));
+assert.equal(reserved.data.doc_number, invRow0.invoice_number, 'an invoice document reserves its invoice number');
 const issued = await call('POST', `/api/documents/${dDoc.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } });
 assert.equal(issued.status, 200, JSON.stringify(issued.data));
 assert.equal(issued.data.status, 'issued');
@@ -317,10 +331,25 @@ assert.equal(revised.data.doc_number, invRow0.invoice_number);
 assert.equal(revised.data.revisions.length, 1);
 
 // a quote allocates from the register instead
-const quote = await call('POST', '/api/documents', { cookie: shane, body: { doc_type: 'quote', title: 'Quotation', amount: 200 } });
+assert.equal((await call('POST', '/api/documents', { cookie: shane, body: { doc_type: 'quote', title: 'Quotation', amount: 200 } })).status,
+  400, 'a quotation needs priced lines');
+const bigClaim = await call('POST', '/api/documents', { cookie: andrew, body: {
+  doc_type: 'quote', title: 'Claims nothing', amount: 0,
+  payload: { lines: [{ description: 'Bulk', quantity: 1000, unitPrice: 250 }], total: 0 },
+} });
+assert.equal(bigClaim.data.amount, 250000, 'a quote is priced from its lines');
+assert.equal(bigClaim.data.requirement.count, 3, 'so a $250,000 quote cannot claim the no-approval tier');
+const quote = await call('POST', '/api/documents', { cookie: shane, body: {
+  doc_type: 'quote', title: 'Quotation', payload: { lines: [{ description: 'Pallet', quantity: 1, unitPrice: 200 }] },
+} });
+assert.equal(quote.data.amount, 200);
+const quoteNumber = await call('POST', `/api/documents/${quote.data.id}/number`, { cookie: shane });
+assert.match(quoteNumber.data.doc_number, /^QTE-\d{4}-\d{4}$/, 'the number comes before the file');
+assert.equal((await call('POST', `/api/documents/${quote.data.id}/number`, { cookie: shane })).data.doc_number,
+  quoteNumber.data.doc_number, 'asking again burns nothing');
 const quoteIssued = await call('POST', `/api/documents/${quote.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } });
 assert.equal(quoteIssued.status, 200, JSON.stringify(quoteIssued.data));
-assert.match(quoteIssued.data.doc_number, /^QTE-\d{4}-\d{4}$/);
+assert.equal(quoteIssued.data.doc_number, quoteNumber.data.doc_number, 'issued under the number it was rendered with');
 
 // voided, never deleted
 const voided = await call('POST', `/api/documents/${dDoc.data.id}/void`, { cookie: shane, body: { reason: 'Superseded' } });
@@ -538,13 +567,10 @@ assert.equal(restored.data.colors.aqua, '#42A7B9');
 // ---- Asset locker -----------------------------------------------------------
 // The rules are the Express side's (server/test/locker.test.js walks every
 // edge). What the port has to prove is that the renewal status comes out of
-// D1's date functions, the change is stamped from the Hono context, and the
+// D1's date arithmetic, counted from California's today, the change is stamped from the Hono context, and the
 // JSON backup — the restore path on D1 — carries both tables.
-const inDays = (n) => {
-  const d = new Date();
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-};
+const { today, addDays } = await import(path.join(workerDir, 'src/validate.js'));
+const inDays = (n) => addDays(today(), n); // from today in California, as the status counts
 assert.equal((await call('POST', '/api/locker/domains', { cookie: andrew, body: { domain: 'staff.example' } })).status, 403);
 const domain = await call('POST', '/api/locker/domains', { cookie: shane, body: {
   domain: 'https://www.AragoCorMinerals.com/about', registrar: 'GoDaddy', expires_on: inDays(10), auto_renew: false,
@@ -623,6 +649,221 @@ const adsExpense = await call('POST', '/api/expenses', { cookie: andrew, body: {
 assert.equal(adsExpense.status, 201, JSON.stringify(adsExpense.data));
 const adSpend = (await call('GET', '/api/marketing/approved-ad-spend', { cookie: andrew })).data.find((r) => r.month === '2031-10');
 assert.equal(adSpend.approved + adSpend.pending, 300, 'the Google Ads expense counts against October');
+
+// ---- Drafts: only whoever drafted one edits or submits it -------------------
+// A manager who could rewrite someone else's draft could then approve it,
+// since approval only excludes the owner.
+const draftBody = { date: '2031-09-01', vendor: 'Consultant', category: 'Other Operating', amount: 2500, purpose: 'Planning placeholder', site_code: 'CA-STK-01', draft: true };
+const andrewsDraft = await call('POST', '/api/expenses', { cookie: andrew, body: draftBody });
+assert.equal(andrewsDraft.status, 201, JSON.stringify(andrewsDraft.data));
+assert.equal(andrewsDraft.data.status, 'draft');
+assert.equal((await call('PUT', `/api/expenses/${andrewsDraft.data.id}`, { cookie: nick, body: { ...draftBody, vendor: 'Nick Consulting LLC' } })).status,
+  403, "a manager cannot rewrite someone else's draft");
+assert.equal((await call('POST', `/api/expenses/${andrewsDraft.data.id}/submit`, { cookie: nick, body: {} })).status,
+  403, "…or submit it");
+assert.equal((await call('PUT', `/api/expenses/${andrewsDraft.data.id}`, { cookie: andrew, body: { ...draftBody, amount: 2400 } })).status, 200, 'its owner can');
+assert.equal((await call('POST', `/api/expenses/${andrewsDraft.data.id}/submit`, { cookie: andrew, body: {} })).status, 200);
+
+// ---- Write paths D1 cannot wrap in a transaction ---------------------------
+// Two lines of one product draw on the same stock: together they must not pass
+// against a balance that covers each alone.
+const stockView = (await call('GET', '/api/inventory/stock', { cookie: shane })).data;
+let pick = null;
+for (const m of stockView.stock) {
+  for (const w of stockView.warehouses) if (!pick && m.byWarehouse[w.id] >= 2) pick = { m, w, qty: m.byWarehouse[w.id] };
+}
+assert.ok(pick, 'the demo data has stock to draw on');
+const sixtyPercent = Math.round(pick.qty * 0.6 * 10) / 10;
+const customersList = (await call('GET', '/api/customers', { cookie: shane })).data;
+const overOrder = await call('POST', '/api/orders', { cookie: shane, body: {
+  customer_id: customersList[0].id, warehouse_id: pick.w.id, order_date: '2031-08-01',
+  items: [{ mineral_id: pick.m.id, quantity: sixtyPercent, unit_price: 1 }, { mineral_id: pick.m.id, quantity: sixtyPercent, unit_price: 1 }],
+} });
+assert.equal(overOrder.status, 201, JSON.stringify(overOrder.data));
+await call('POST', `/api/orders/${overOrder.data.id}/confirm`, { cookie: shane });
+const overFulfil = await call('POST', `/api/orders/${overOrder.data.id}/fulfill`, { cookie: shane });
+assert.equal(overFulfil.status, 409, 'two lines of one product cannot take more than is in stock');
+const pickAfter = (await call('GET', '/api/inventory/stock', { cookie: shane })).data.stock.find((m) => m.id === pick.m.id);
+assert.equal(pickAfter.byWarehouse[pick.w.id], pick.qty, 'and nothing left the warehouse');
+
+// A payment and the invoice status it causes are written together.
+const payInv = await call('POST', '/api/invoices', { cookie: shane, body: {
+  customer_id: customersList[0].id, issue_date: '2031-08-01', items: [{ description: 'Pallet', quantity: 2, unit_price: 100 }],
+} });
+assert.equal(payInv.status, 201, JSON.stringify(payInv.data));
+const payment = await call('POST', `/api/invoices/${payInv.data.id}/payments`, { cookie: shane, body: { date: '2031-08-02', amount: 50 } });
+assert.equal(payment.status, 201, JSON.stringify(payment.data));
+assert.equal(payment.data.status, 'partial');
+const paidOff = await call('POST', `/api/invoices/${payInv.data.id}/payments`, { cookie: shane, body: { date: '2031-08-03', amount: 150 } });
+assert.equal(paidOff.data.status, 'paid');
+const payments = raw.prepare('SELECT id FROM payments WHERE invoice_id = ? ORDER BY id').all(payInv.data.id);
+assert.equal((await call('DELETE', `/api/invoices/${payInv.data.id}/payments/${payments[1].id}`, { cookie: shane })).status, 200);
+assert.equal(raw.prepare('SELECT status FROM invoices WHERE id = ?').get(payInv.data.id).status, 'partial', 'deleting a payment re-rates the invoice');
+
+// A vault upload that fails leaves no issued document without a file.
+const docsBefore = raw.prepare('SELECT COUNT(*) c FROM documents').get().c;
+vaultDown = true;
+const lostUpload = await call('POST', '/api/documents/upload', { cookie: shane, body: { title: 'Lab COA', file_base64: FAKE_PDF, file_format: 'pdf' } });
+vaultDown = false;
+assert.equal(lostUpload.status, 500);
+assert.equal(raw.prepare('SELECT COUNT(*) c FROM documents').get().c, docsBefore, 'the failed upload left no register row behind');
+
+// ---- Query budget: D1 allows 50 queries per request on the Free plan --------
+// A month's expense list once cost five or six queries per row and failed on
+// D1 past about ten expenses. Fill one month well past that — pending ones,
+// approved ones, related series from repeat vendors — and hold every read the
+// app makes under the cap.
+const busyMonth = '2031-07';
+const categories = ['Other Operating', 'Processing Supplies', 'Marketing', 'Travel & Entertainment'];
+for (let i = 0; i < 30; i++) {
+  const r = await call('POST', '/api/expenses', { cookie: i % 2 ? andrew : shane, body: {
+    date: `${busyMonth}-${String(1 + (i % 27)).padStart(2, '0')}`, vendor: `Vendor ${i % 6}`,
+    category: categories[i % categories.length], amount: 120 + i * 180, purpose: 'Volume check', site_code: 'CA-STK-01',
+  } });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  if (r.data.status === 'pending' && i % 3 === 0) {
+    await call('POST', `/api/expenses/${r.data.id}/approve`, { cookie: i % 2 ? nick : adminC, body: {} });
+  }
+}
+const QUERY_BUDGET = 45; // a margin under the cap
+const reads = [
+  '/api/auth/me', '/api/dashboard', `/api/expenses?month=${busyMonth}&site=CA-STK-01`, `/api/expenses?month=${busyMonth}`,
+  '/api/expenses?status=pending', '/api/expenses?status=draft', `/api/budgets?month=${busyMonth}&site=CA-STK-01`,
+  '/api/plan/sites', '/api/plan/CA-STK-01', '/api/plan/CA-STK-01/actual', '/api/plan/CA-STK-01/actual?months=24',
+  `/api/plan/CA-STK-01/payment-schedule.csv?month=${busyMonth}`, `/api/plan/CA-STK-01/payment-schedule.xlsx?month=${busyMonth}`,
+  `/api/backup/quickbooks/expenses.csv?month=${busyMonth}`, `/api/backup/quickbooks/bank.csv?month=${busyMonth}`,
+  '/api/backup/quickbooks/invoices.csv', '/api/backup/quickbooks/payments.csv', '/api/backup',
+  '/api/samples', '/api/samples/metrics', '/api/documents', '/api/documents?status=pending_approval', '/api/documents/brand',
+  '/api/inventory/stock', '/api/inventory/movements', '/api/production', '/api/orders', '/api/invoices', '/api/shipments',
+  '/api/customers', '/api/minerals', '/api/warehouses', '/api/sites', '/api/equipment', '/api/users', '/api/brand',
+  '/api/locker/domains', '/api/locker/links', '/api/marketing/web-reports', '/api/marketing/campaigns',
+  '/api/marketing/ad-results', '/api/marketing/approved-ad-spend',
+];
+for (const url of reads) {
+  const r = await call('GET', url, { cookie: adminC });
+  assert.equal(r.status, 200, `${url} → ${r.status} ${JSON.stringify(r.data).slice(0, 200)}`);
+  assert.ok(r.queries <= QUERY_BUDGET, `${url} made ${r.queries} D1 queries; the Free plan allows 50`);
+}
+
+// The list reads its rows' rules in a batch; each row must still say exactly
+// what the one-expense rules say about it.
+const { runWithEnv } = await import(path.join(workerDir, 'src/db.js'));
+const svcModule = await import(path.join(workerDir, 'src/services.js'));
+const listed = (await call('GET', `/api/expenses?month=${busyMonth}`, { cookie: adminC })).data;
+assert.ok(listed.length >= 30);
+assert.ok(listed.some((e) => e.requirement?.series), 'the month includes a related series');
+for (const row of listed) {
+  const one = await runWithEnv(env, async () => ({
+    requirement: row.status === 'draft' ? null : await svcModule.effectiveRequirement(row),
+    escalation: await svcModule.escalationState(row),
+  }));
+  // (compared as JSON: node:sqlite rows carry a null prototype, D1's do not)
+  assert.deepEqual(row.requirement, JSON.parse(JSON.stringify(one.requirement)), `${row.expense_number}: the list's tier matches the one-row rule`);
+  assert.equal(row.escalated, one.escalation.escalated, `${row.expense_number}: escalation matches`);
+}
+
+// ---- Hardening ----------------------------------------------------------------
+const rawFetch = (method, urlPath, headers = {}, body) => worker.fetch(
+  new Request(`https://aragocor.test${urlPath}`, { method, headers, body }), env, {}
+);
+// The sign-in back-off counts in D1 (instances do not share memory) and on the
+// name the lookup uses, so padding or capitals do not buy fresh attempts.
+const guesser = { 'Content-Type': 'application/json', 'cf-connecting-ip': '203.0.113.9' };
+for (let i = 0; i < 8; i++) {
+  const r = await rawFetch('POST', '/api/auth/login', guesser, JSON.stringify({ username: 'andrew', password: `guess-${i}` }));
+  assert.equal(r.status, 401);
+}
+for (const variant of [' andrew', 'ANDREW\t', 'Andrew ']) {
+  const r = await rawFetch('POST', '/api/auth/login', guesser, JSON.stringify({ username: variant, password: 'andrew123' }));
+  assert.equal(r.status, 429, `"${variant}" is the same account`);
+}
+assert.equal(raw.prepare(`SELECT count FROM login_attempts WHERE key = '203.0.113.9|andrew'`).get().count, 8, 'counted in the database');
+const elsewhere = await rawFetch('POST', '/api/auth/login', { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.7' },
+  JSON.stringify({ username: 'andrew', password: 'andrew123' }));
+assert.equal(elsewhere.status, 200, 'a guesser elsewhere does not lock the owner out');
+
+// Writes come from this app's own pages only, as JSON.
+const expenseJson = JSON.stringify({ date: '2031-08-05', vendor: 'Crossing', category: 'Other Operating', amount: 10, purpose: 'x', site_code: 'CA-STK-01' });
+const asForm = await rawFetch('POST', '/api/expenses', { Cookie: andrew, 'Content-Type': 'text/plain' }, expenseJson);
+assert.equal(asForm.status, 415, 'a form-style body is refused');
+// Most buttons post with no body at all (sign out, confirm an order, submit a
+// draft). A browser sends those with Content-Length: 0 and no type, which the
+// Workers runtime may hand over as an empty body stream rather than none;
+// either way it is not a form, and must get through.
+const draftOrder = await call('POST', '/api/orders', { cookie: shane, body: {
+  customer_id: geo.id, warehouse_id: plant.id, order_date: '2031-08-05', items: [{ mineral_id: bulk.id, quantity: 1, unit_price: 1 }],
+} });
+const bodyless = await rawFetch('POST', `/api/orders/${draftOrder.data.id}/confirm`,
+  { Cookie: shane, 'Content-Length': '0', 'Sec-Fetch-Site': 'same-origin' }, new Uint8Array(0));
+assert.equal(bodyless.status, 200, `a bodyless button press gets through (${bodyless.status})`);
+const crossSite = await rawFetch('POST', '/api/expenses', { Cookie: andrew, 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-site' }, expenseJson);
+assert.equal(crossSite.status, 403, 'another site under the same account is refused');
+const ownPage = await rawFetch('POST', '/api/expenses', { Cookie: andrew, 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' }, expenseJson);
+assert.equal(ownPage.status, 201, 'the app itself is not');
+assert.equal(ownPage.headers.get('X-Content-Type-Options'), 'nosniff');
+assert.equal(ownPage.headers.get('X-Frame-Options'), 'SAMEORIGIN');
+assert.equal(ownPage.headers.get('Cache-Control'), 'no-store');
+const storedFile = await rawFetch('GET', `/api/documents/${quoteIssued.data.id}/file`, { Cookie: shane });
+assert.equal(storedFile.status, 200);
+assert.equal(storedFile.headers.get('X-Content-Type-Options'), 'nosniff', 'stored files are not sniffed into another type');
+await storedFile.arrayBuffer();
+
+// An export opened in Excel runs no formula typed into an expense.
+const formula = await call('POST', '/api/expenses', { cookie: andrew, body: {
+  date: '2031-08-06', vendor: '=HYPERLINK("https://evil.example","Refund")', category: 'Other Operating', amount: 12, purpose: '+cmd', site_code: 'CA-STK-01',
+} });
+assert.equal(formula.data.status, 'approved', JSON.stringify(formula.data));
+const qbRes = await rawFetch('GET', '/api/backup/quickbooks/expenses.csv?month=2031-08', { Cookie: shane });
+const qbCsv = await qbRes.text();
+assert.ok(qbCsv.includes(`"'=HYPERLINK(""https://evil.example"",""Refund"")"`), 'the formula is neutralised');
+assert.ok(qbCsv.includes(",'+cmd,"), 'so is a leading +');
+const bankCsv = await (await rawFetch('GET', '/api/backup/quickbooks/bank.csv?month=2031-08', { Cookie: shane })).text();
+assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
+
+// ---- California dates ---------------------------------------------------------
+// The Worker's clock is UTC, which after 4 or 5pm Pacific is already tomorrow.
+// Set it to 6:30pm on 28 Feb 2031 in California (1 March in UTC) and the
+// business dates must still say the 28th. The Express side pins the helpers
+// themselves in server/test/dates.test.js.
+{
+  const realNow = Date.now;
+  let clock = Date.parse('2031-03-01T02:30:00Z');
+  Date.now = () => clock;
+  try {
+    assert.equal(today(), '2031-02-28');
+    const lead = await login('shane'); // a session issued on this clock
+    const order = await call('POST', '/api/orders', { cookie: lead, body: {
+      customer_id: geo.id, warehouse_id: plant.id, order_date: '2031-02-28',
+      items: [{ mineral_id: bulk.id, quantity: 1, unit_price: 100 }],
+    } });
+    assert.equal(order.status, 201, JSON.stringify(order.data));
+    await call('POST', `/api/orders/${order.data.id}/confirm`, { cookie: lead });
+    const made = await call('POST', `/api/orders/${order.data.id}/invoice`, { cookie: lead, body: { due_days: 30 } });
+    assert.equal(made.status, 201, JSON.stringify(made.data));
+    const inv = (await call('GET', `/api/invoices/${made.data.invoice_id}`, { cookie: lead })).data;
+    assert.equal(inv.issue_date, '2031-02-28', 'an evening invoice is dated today');
+    assert.equal(inv.due_date, '2031-03-30', 'and runs from today');
+
+    await call('POST', '/api/locker/domains', { cookie: lead, body: { domain: 'evening-renewal.example', expires_on: '2031-02-28', auto_renew: false } });
+    const evening = (await call('GET', '/api/locker/domains', { cookie: lead })).data.find((d) => d.domain === 'evening-renewal.example');
+    assert.equal(evening.renewal, 'due', 'expiring today is due, not expired');
+    assert.equal(evening.days_left, 0);
+
+    const dash = (await call('GET', '/api/dashboard', { cookie: lead })).data;
+    assert.equal(dash.productionByMonth.at(-1).month, '2031-02', 'the dashboard months end at the California month');
+
+    const { sampleFlags } = await import(path.join(workerDir, 'src/services.js'));
+    assert.equal(sampleFlags({ status: 'shipped', shipped_at: '2031-02-20', next_followup_at: '2031-03-01' }, clock).overdue, false,
+      'a follow-up due tomorrow is not late tonight');
+
+    const { runWithEnv } = await import(path.join(workerDir, 'src/db.js'));
+    const { allocateDocNumber } = await import(path.join(workerDir, 'src/doc-numbering.js'));
+    clock = Date.parse('2031-01-01T03:00:00Z'); // 7pm on New Year's Eve 2030
+    assert.match(await runWithEnv(env, () => allocateDocNumber('quote')), /^QTE-2030-\d{4}$/, "a number taken on New Year's Eve is the old year's");
+  } finally {
+    Date.now = realNow;
+  }
+}
 
 // ---- Backup: every table, in an order that restores -------------------------
 // The JSON export is the restore path on D1, and for a while it left out the

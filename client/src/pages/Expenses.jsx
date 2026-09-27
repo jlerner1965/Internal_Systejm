@@ -255,7 +255,7 @@ function ExpenseDetail({ expense, sites, onClose, onChanged, onEditDraft }) {
   const alreadyVoted = expense.approvals.some((a) => a.approver === user.full_name);
   const canDecide = can('manager') && expense.status === 'pending' && expense.submitted_by_name !== user.full_name && !alreadyVoted;
   const isDraft = expense.status === 'draft';
-  const ownDraft = isDraft && expense.submitted_by_name === user.full_name;
+  const ownDraft = isDraft && expense.submitted_by === user.id;
   // Cleanup of mistakes and practice entries: own drafts are deletable by
   // their owner, anything not yet approved by an admin; approved expenses are
   // audit records and can never be deleted. A vote can be withdrawn while the
@@ -344,7 +344,16 @@ function ExpenseDetail({ expense, sites, onClose, onChanged, onEditDraft }) {
               {can('manager') && (
                 <>{' '}
                   {expense.paid_date
-                    ? <button className="btn small ghost" onClick={async () => { await api(`/expenses/${expense.id}/paid`, { method: 'DELETE' }); onChanged(); onClose(); }}>Clear</button>
+                    ? <button className="btn small ghost" onClick={async () => {
+                        setError(null);
+                        try {
+                          await api(`/expenses/${expense.id}/paid`, { method: 'DELETE' });
+                          onChanged();
+                          onClose();
+                        } catch (err) {
+                          setError(err.message);
+                        }
+                      }}>Clear</button>
                     : <button className="btn small ghost" onClick={() => act(`/expenses/${expense.id}/paid`, { date: todayISO() })}>Mark paid today</button>}
                 </>
               )}
@@ -381,11 +390,12 @@ function ExpenseDetail({ expense, sites, onClose, onChanged, onEditDraft }) {
           entry if the figure is wrong.
         </p>
       )}
-      {isDraft && (ownDraft || can('manager')) && !rejecting && (
+      {/* Only whoever drafted it edits or submits it (an admin may still remove it). */}
+      {isDraft && (ownDraft || canDelete) && !rejecting && (
         <div className="modal-foot" style={{ padding: '4px 0 14px', borderTop: 'none' }}>
           {canDelete && <button className="btn danger" onClick={removeExpense}>Delete draft</button>}
-          <button className="btn" onClick={() => onEditDraft(expense)}>Edit draft…</button>
-          <button className="btn primary" onClick={() => act(`/expenses/${expense.id}/submit`, {})}>Submit for approval</button>
+          {ownDraft && <button className="btn" onClick={() => onEditDraft(expense)}>Edit draft…</button>}
+          {ownDraft && <button className="btn primary" onClick={() => act(`/expenses/${expense.id}/submit`, {})}>Submit for approval</button>}
         </div>
       )}
       {!isDraft && (canDecide || canDelete || canWithdrawVote) && !rejecting && (

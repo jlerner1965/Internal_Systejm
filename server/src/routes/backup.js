@@ -3,13 +3,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { db, all, DATA_DIR } = require('../db');
 const { requireRole } = require('../auth');
+const { today } = require('../validate');
 
 const router = express.Router();
 
 // Streams a consistent snapshot of the database (safe while the app is live —
 // VACUUM INTO produces a clean copy even in WAL mode). Admin only.
 router.get('/', requireRole('admin'), (req, res) => {
-  const stamp = new Date().toISOString().slice(0, 10);
+  const stamp = today();
   const tmp = path.join(DATA_DIR, `backup-tmp-${process.pid}-${Date.now()}.db`);
   try {
     db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
@@ -24,8 +25,13 @@ router.get('/', requireRole('admin'), (req, res) => {
 // Mirrors worker/src/routes/backup.js: CSVs for the monthly handoff to
 // QuickBooks. US-format dates, quoted/escaped fields, CRLF rows. Only
 // approved expenses and non-void invoices are ledger events. Manager and up.
+// A cell a spreadsheet would run as a formula (=, +, -, @, tab or CR first)
+// gets a leading apostrophe, so text typed into a vendor or purpose field
+// cannot execute when the export is opened in Excel. Plain numbers — the
+// bank feed's negative amounts — pass unchanged.
 const esc = (v) => {
-  const s = v === null || v === undefined ? '' : String(v);
+  let s = v === null || v === undefined ? '' : String(v);
+  if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 const mdy = (iso) => {

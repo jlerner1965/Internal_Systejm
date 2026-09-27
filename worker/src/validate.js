@@ -14,8 +14,52 @@ export const isDate = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test
 export const isId = (v) => Number.isInteger(v) && v > 0;
 export const isMonth = (v) => typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
 
+// ---- dates: the business runs on California time ------------------------------
+// The server's clock is UTC, which after 5pm Pacific (4pm in winter) is already
+// tomorrow: an order fulfilled that evening, an invoice's due date, a sample's
+// "late" flag or a domain's "expires today" would all land a day ahead. Every
+// business date comes from here. Timestamps (created_at and the like) stay in
+// UTC, as SQLite writes them; the browser shows them in local time.
+const BUSINESS_TIME_ZONE = 'America/Los_Angeles';
+const clockParts = new Intl.DateTimeFormat('en-US', {
+  timeZone: BUSINESS_TIME_ZONE, hourCycle: 'h23',
+  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+});
+const partsAt = (ms) => Object.fromEntries(clockParts.formatToParts(new Date(ms)).map((p) => [p.type, p.value]));
+const ymdAt = (ms) => {
+  const p = partsAt(ms);
+  return `${p.year}-${p.month}-${p.day}`;
+};
+
+/** Today's date in California, YYYY-MM-DD. */
 export function today() {
-  return new Date().toISOString().slice(0, 10);
+  return ymdAt(Date.now());
+}
+
+/** The California date of a stored value: a date passes through; a UTC timestamp ("2026-09-28 00:30:00") becomes the day it was in California ("2026-09-27"). */
+export function businessDate(value) {
+  const s = String(value ?? '');
+  if (!/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(s)) return s.slice(0, 10);
+  const ms = Date.parse(s.replace(' ', 'T') + (/(Z|[+-]\d{2}:?\d{2})$/i.test(s) ? '' : 'Z'));
+  return Number.isFinite(ms) ? ymdAt(ms) : s.slice(0, 10);
+}
+
+/** The instant California's day began on this date (epoch ms). */
+export function startOfBusinessDay(ymd) {
+  const [y, m, d] = String(ymd).slice(0, 10).split('-').map(Number);
+  // Read the offset at 08:00 UTC, which is 00:00 or 01:00 that same California
+  // day whatever daylight saving is doing (it changes at 2am).
+  const probe = Date.UTC(y, m - 1, d, 8);
+  if (!Number.isFinite(probe)) return NaN;
+  const p = partsAt(probe);
+  const offset = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second) - probe;
+  return Date.UTC(y, m - 1, d) - offset;
+}
+
+/** A date plus (or minus) whole days. */
+export function addDays(ymd, days) {
+  const [y, m, d] = String(ymd).slice(0, 10).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }
 
 // The shape datetime('now') writes, so a row stamped in code reads like one

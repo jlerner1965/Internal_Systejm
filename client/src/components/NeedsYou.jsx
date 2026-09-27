@@ -9,7 +9,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, Icon, Badge } from './ui.jsx';
-import { fmtDate, fmtMoneyCompact, fmtMonth, prevMonth, todayISO } from '../format.js';
+import { fmtDate, fmtMoneyCompact, fmtMonth, localDate, prevMonth, todayISO } from '../format.js';
 
 const WELCOME_KEY = 'aragocor.welcome.dismissed';
 
@@ -127,7 +127,7 @@ async function loadTasks(user, isManager, isAdmin) {
     for (const r of adResults) if (!keeper.has(r.campaign_id)) keeper.set(r.campaign_id, r.updated_by);
     const missing = campaigns.filter((c) =>
       c.status === 'active'
-      && (c.start_date || c.created_at).slice(0, 7) <= lastMonth // it was running last month
+      && localDate(c.start_date || c.created_at).slice(0, 7) <= lastMonth // it was running last month
       && !adResults.some((r) => r.campaign_id === c.id && r.month === lastMonth)
       && (keeper.get(c.id) ?? c.updated_by) === user.id);
     add('ad-results', missing, `campaign missing its ${fmtMonth(lastMonth)} results`,

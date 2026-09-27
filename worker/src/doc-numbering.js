@@ -7,6 +7,7 @@
 // docs/document-system-integration.md.
 import DEFAULTS from '../../server/src/doc-numbering.json' with { type: 'json' };
 import { get, run } from './db.js';
+import { today } from './validate.js';
 
 const { PREFIX, SITE_SCOPED } = DEFAULTS;
 const MAX_ATTEMPTS = 5;
@@ -57,7 +58,7 @@ export async function allocateDocNumber(docType, { siteCode, year } = {}) {
   if (!PREFIX[docType]) {
     throw new Error(`No number format is defined for document type "${docType}"`);
   }
-  const yr = year ?? new Date().getUTCFullYear();
+  const yr = year ?? Number(today().slice(0, 4));
   const key = seqYear(docType, yr);
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {

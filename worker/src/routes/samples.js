@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { get, all, run, blobBytes } from '../db.js';
 import { requireRole } from '../auth.js';
-import { badReq, isStr, isPos, isDate, isId, today, readBody } from '../validate.js';
+import { badReq, isStr, isPos, isDate, isId, today, addDays, businessDate, readBody } from '../validate.js';
 import * as svc from '../services.js';
 
 // Samples program: sales steps (request, follow-ups, close) are open to every
@@ -78,15 +78,14 @@ router.get('/metrics', async (c) => {
   const pipeline = { requested: 0, approved: 0, pulled: 0, shipped: 0 };
   for (const s of rows) if (pipeline[s.status] !== undefined) pipeline[s.status] += 1;
 
-  const weekEnd = new Date();
-  weekEnd.setDate(weekEnd.getDate() + 6);
-  const weekEndISO = weekEnd.toISOString().slice(0, 10);
+  const todayISO = today();
+  const weekEndISO = addDays(todayISO, 6);
   const dayMs = 86400000;
 
   const overdue = rows.filter((s) => s.overdue).map(pick);
   const staleShipped = rows
     .filter((s) => s.stale)
-    .map((s) => ({ ...pick(s), days_shipped: Math.floor((Date.now() - Date.parse(`${s.shipped_at}T00:00:00Z`)) / dayMs) }));
+    .map((s) => ({ ...pick(s), days_shipped: Math.round((Date.parse(`${todayISO}T00:00:00Z`) - Date.parse(`${s.shipped_at}T00:00:00Z`)) / dayMs) }));
   const followupsDue = rows
     .filter((s) => s.status === 'shipped' && s.next_followup_at && s.next_followup_at <= weekEndISO)
     .sort((a, b) => (a.next_followup_at < b.next_followup_at ? -1 : 1))
@@ -96,17 +95,14 @@ router.get('/metrics', async (c) => {
   // the current month). Attention lists are always current state.
   const months = [];
   const monthParam = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(c.req.query('month'))) ? String(c.req.query('month')) : null;
-  const end = monthParam
-    ? new Date(Number(monthParam.slice(0, 4)), Number(monthParam.slice(5, 7)) - 1, 1)
-    : new Date();
+  const [endYear, endMonth] = (monthParam || todayISO.slice(0, 7)).split('-').map(Number);
   for (let i = 5; i >= 0; i--) {
-    const d = new Date(end.getFullYear(), end.getMonth() - i, 1);
-    months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+    months.push(new Date(Date.UTC(endYear, endMonth - 1 - i, 1)).toISOString().slice(0, 7));
   }
   // Converted = a trial order came out of the cohort — the sample-to-order
   // KPI. Spec approvals advance the account's pipeline stage instead.
   const funnel = months.map((month) => {
-    const cohort = rows.filter((s) => String(s.created_at).slice(0, 7) === month);
+    const cohort = rows.filter((s) => businessDate(s.created_at).slice(0, 7) === month);
     return {
       month,
       requested: cohort.length,

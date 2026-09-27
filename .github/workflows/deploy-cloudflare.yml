@@ -2,21 +2,19 @@ name: Deploy to Cloudflare
 
 on:
   workflow_dispatch:
+    # Tokens come only from repository secrets. A token typed into a workflow
+    # input is not masked: it prints in plain text in the run's log.
     inputs:
-      cf_token:
-        description: Cloudflare API token — optional once the CLOUDFLARE_API_TOKEN repo secret is set (an input overrides the secret for this run)
-        required: false
-        type: string
-      cf_d1_token:
-        description: Optional second token holding the D1 permission (falls back to cf_token, then the CLOUDFLARE_D1_TOKEN / CLOUDFLARE_API_TOKEN secrets)
-        required: false
-        type: string
       seed:
         description: demo = load demo data if DB empty · skip = never touch data · real = GO-LIVE (wipe everything, load real master data, new passwords)
         required: false
         default: demo
         type: choice
         options: [demo, skip, real]
+      confirm_wipe:
+        description: Only with seed = real — type WIPE to confirm replacing ALL live data
+        required: false
+        type: string
 
 run-name: Deploy to Cloudflare (${{ inputs.seed }})
 concurrency: deploy-cloudflare
@@ -28,19 +26,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      CLOUDFLARE_API_TOKEN: ${{ inputs.cf_token || secrets.CLOUDFLARE_API_TOKEN }}
-      CF_D1_TOKEN: ${{ inputs.cf_d1_token || inputs.cf_token || secrets.CLOUDFLARE_D1_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CF_D1_TOKEN: ${{ secrets.CLOUDFLARE_D1_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
     defaults:
       run:
         working-directory: worker
     steps:
       - name: Check credentials
         working-directory: .
+        env:
+          # Free text reaches the script as a variable, never pasted into it.
+          CONFIRM_WIPE: ${{ inputs.confirm_wipe }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "No Cloudflare token available. Either pass cf_token when running the workflow,"
-            echo "or set the repo secrets once: Settings → Secrets and variables → Actions →"
-            echo "CLOUDFLARE_API_TOKEN (Workers deploy token) and CLOUDFLARE_D1_TOKEN (database token)."
+            echo "No Cloudflare token available. Set the repo secrets once: Settings → Secrets and"
+            echo "variables → Actions → CLOUDFLARE_API_TOKEN (Workers deploy token) and"
+            echo "CLOUDFLARE_D1_TOKEN (database token)."
+            exit 1
+          fi
+          # The live system holds real records now: a go-live reseed wipes every
+          # one of them, so it has to be asked for in words, not by one pick in
+          # a dropdown. Checked here, before any step touches the database.
+          if [ "${{ inputs.seed }}" = "real" ] && [ "$CONFIRM_WIPE" != "WIPE" ]; then
+            echo "seed = real replaces ALL live data. Run again with confirm_wipe = WIPE if that is really meant."
             exit 1
           fi
 
@@ -103,7 +111,7 @@ jobs:
 
       - name: Database schema (skips without D1 permission — already applied)
         env:
-          CLOUDFLARE_API_TOKEN: ${{ inputs.cf_d1_token || inputs.cf_token || secrets.CLOUDFLARE_D1_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
           SEED_MODE: ${{ inputs.seed == 'real' && 'real' || 'demo' }}
         run: |
           set -euo pipefail
@@ -118,7 +126,7 @@ jobs:
       - name: Seed data
         id: seed
         env:
-          CLOUDFLARE_API_TOKEN: ${{ inputs.cf_d1_token || inputs.cf_token || secrets.CLOUDFLARE_D1_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
           # D1 rejected a 13-way UNION ALL over --command (run 11), so counts
@@ -177,7 +185,7 @@ jobs:
 
       - name: Apply data patches (if any)
         env:
-          CLOUDFLARE_API_TOKEN: ${{ inputs.cf_d1_token || inputs.cf_token || secrets.CLOUDFLARE_D1_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
           if [ -s patches/live.sql ]; then

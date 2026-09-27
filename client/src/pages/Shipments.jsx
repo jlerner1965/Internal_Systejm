@@ -84,6 +84,10 @@ export default function Shipments() {
   const refsReady = orders && customers && warehouses && equipment;
 
   const setShipmentStatus = async (s, newStatus) => {
+    const question = newStatus === 'delivered'
+      ? `Mark ${s.shipment_number} delivered? This cannot be undone.`
+      : newStatus === 'cancelled' ? `Cancel ${s.shipment_number}? This cannot be undone.` : null;
+    if (question && !window.confirm(question)) return;
     setBanner(null);
     try {
       await api(`/shipments/${s.id}/status`, { method: 'POST', body: { status: newStatus } });

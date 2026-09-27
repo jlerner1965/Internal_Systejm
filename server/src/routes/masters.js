@@ -9,9 +9,10 @@ const { bad, isStr, isNonNeg, isNum, isDate, isId } = require('../validate');
 // which defaults to the write role. `parse` returns a column->value object or null after
 // sending a 400; it also gets the request, for tables that record who made the
 // change. `inUse` returns a message blocking deletion, or null. `conflict` is
-// the 409 message when a UNIQUE column collides.
+// the 409 message when a UNIQUE column collides. `listParams` supplies the
+// values for any `?` in `listSql` at request time (today's date, for one).
 function crudRouter({
-  table, orderBy = 'name', listSql, parse, inUse,
+  table, orderBy = 'name', listSql, listParams, parse, inUse,
   conflict = 'A record with that name/code already exists',
   writeRole = 'manager', deleteRole = writeRole,
 }) {
@@ -20,7 +21,7 @@ function crudRouter({
   const byId = (id) => get(`SELECT * FROM ${table} WHERE id = ?`, id);
 
   router.get('/', (req, res) => {
-    res.json(listSql ? all(listSql) : all(`SELECT * FROM ${table} ORDER BY ${orderBy}`));
+    res.json(listSql ? all(listSql, ...(listParams ? listParams() : [])) : all(`SELECT * FROM ${table} ORDER BY ${orderBy}`));
   });
 
   router.post('/', requireRole(writeRole), (req, res) => {

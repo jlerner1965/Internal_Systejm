@@ -3,6 +3,7 @@
 // first and groups dependent writes into an atomic batch() where partial
 // writes would corrupt state.
 import { get, all, run, batch, N } from './db.js';
+import { today, businessDate, startOfBusinessDay } from './validate.js';
 
 export class ApiError extends Error {
   constructor(status, message) {
@@ -157,7 +158,11 @@ export async function fulfillOrder(orderId, userId, date) {
   if (order.status !== 'confirmed') throw new ApiError(409, 'Only confirmed orders can be fulfilled');
   const items = await all('SELECT * FROM order_items WHERE order_id = ?', orderId);
   if (!items.length) throw new ApiError(409, 'Order has no items');
-  for (const it of items) await assertAvailable(it.mineral_id, order.warehouse_id, it.quantity);
+  // Two lines of one product draw on the same stock, so check what the order
+  // takes of each product in all, not line by line against the same balance.
+  const needed = new Map();
+  for (const it of items) needed.set(it.mineral_id, (needed.get(it.mineral_id) || 0) + it.quantity);
+  for (const [mineralId, quantity] of needed) await assertAvailable(mineralId, order.warehouse_id, quantity);
   await batch([
     ...items.map((it) => movementInsert({
       mineral_id: it.mineral_id, warehouse_id: order.warehouse_id, type: 'out',
@@ -174,12 +179,26 @@ export async function invoiceTotals(invoiceId) {
   return { total, paid };
 }
 
+// The status an invoice's payments put it in, as one statement, so a payment
+// and its effect on the invoice go into the same batch: D1 has no
+// transactions, and a status update that failed after the payment was written
+// would leave the invoice showing the wrong balance state. A void invoice keeps
+// its status.
+export const invoiceStatusStatement = (invoiceId) => ({
+  sql: `UPDATE invoices SET status = CASE
+          WHEN (SELECT IFNULL(SUM(quantity * unit_price), 0) FROM invoice_items WHERE invoice_id = invoices.id) > 0
+           AND (SELECT IFNULL(SUM(amount), 0) FROM payments WHERE invoice_id = invoices.id)
+               >= (SELECT IFNULL(SUM(quantity * unit_price), 0) FROM invoice_items WHERE invoice_id = invoices.id) - 1e-9
+            THEN 'paid'
+          WHEN (SELECT IFNULL(SUM(amount), 0) FROM payments WHERE invoice_id = invoices.id) > 0 THEN 'partial'
+          ELSE 'unpaid' END
+        WHERE id = ? AND status != 'void'`,
+  params: [invoiceId],
+});
+
 export async function recomputeInvoiceStatus(invoiceId) {
-  const inv = await get('SELECT status FROM invoices WHERE id = ?', invoiceId);
-  if (!inv || inv.status === 'void') return;
-  const { total, paid } = await invoiceTotals(invoiceId);
-  const status = total > 0 && paid >= total - 1e-9 ? 'paid' : paid > 0 ? 'partial' : 'unpaid';
-  await run('UPDATE invoices SET status = ? WHERE id = ?', status, invoiceId);
+  const { sql, params } = invoiceStatusStatement(invoiceId);
+  await run(sql, ...params);
 }
 
 export async function createInvoiceFromOrder(orderId, { issue_date, due_date, notes }, userId) {
@@ -223,12 +242,14 @@ export async function addPayment(invoiceId, { date, amount, method, reference, n
   const inv = await get('SELECT * FROM invoices WHERE id = ?', invoiceId);
   if (!inv) throw new ApiError(404, 'Invoice not found');
   if (inv.status === 'void') throw new ApiError(409, 'Cannot record a payment on a void invoice');
-  const r = await run(
-    'INSERT INTO payments (invoice_id, date, amount, method, reference, notes) VALUES (?, ?, ?, ?, ?, ?)',
-    invoiceId, date, amount, N(method), N(reference), N(notes)
-  );
-  await recomputeInvoiceStatus(invoiceId);
-  return Number(r.lastInsertRowid);
+  const [inserted] = await batch([
+    {
+      sql: 'INSERT INTO payments (invoice_id, date, amount, method, reference, notes) VALUES (?, ?, ?, ?, ?, ?)',
+      params: [invoiceId, date, amount, N(method), N(reference), N(notes)],
+    },
+    invoiceStatusStatement(invoiceId),
+  ]);
+  return Number(inserted.meta.last_row_id);
 }
 
 // ---- shipments --------------------------------------------------------------
@@ -305,25 +326,57 @@ export function approvalRequirement(amount, category, isCapital) {
 // is needs_number is a placeholder, not a cap: it displays with a warning but
 // never triggers the over-budget escalation.
 export async function budgetState(siteCode, category, month) {
-  const budget = await get(
-    'SELECT amount, source_status, source_note FROM budgets WHERE site_code = ? AND category = ? AND month = ?',
-    siteCode, category, month
+  const { paid, ...state } = (await budgetTable([month], siteCode))(siteCode, category, month);
+  return state;
+}
+
+// ---- reading many at once ---------------------------------------------------
+// D1 allows one Worker invocation 50 queries on the Free plan (1,000 on Paid),
+// counting every statement in a batch. Asked one expense or one category at a
+// time, the rules here cost several queries each, and a month's expense list
+// went past the cap and failed. The list views instead read what the rules
+// need for all their rows in a fixed handful of queries and apply the same
+// rules in memory (requirementFrom, escalationFrom).
+
+/**
+ * Budget and spend for every site and category in the given months, in two
+ * queries. Returns a lookup (site, category, month) → the budgetState shape,
+ * plus `paid` (approved and marked paid).
+ */
+export async function budgetTable(months, siteCode = null) {
+  const list = JSON.stringify([...new Set(months)]);
+  const onSite = siteCode ? ' AND site_code = ?' : '';
+  const siteParams = siteCode ? [siteCode] : [];
+  const budgets = await all(
+    `SELECT site_code, category, month, amount, source_status, source_note FROM budgets
+      WHERE month IN (SELECT value FROM json_each(?))${onSite}`,
+    list, ...siteParams
   );
-  const spent = (await get(
-    `SELECT IFNULL(SUM(amount), 0) AS s FROM expenses WHERE site_code = ? AND category = ? AND substr(date, 1, 7) = ? AND status = 'approved'`,
-    siteCode, category, month
-  )).s;
-  const pending = (await get(
-    `SELECT IFNULL(SUM(amount), 0) AS s FROM expenses WHERE site_code = ? AND category = ? AND substr(date, 1, 7) = ? AND status = 'pending'`,
-    siteCode, category, month
-  )).s;
-  return {
-    budget: budget ? budget.amount : null,
-    source_status: budget ? budget.source_status : null,
-    source_note: budget ? budget.source_note : null,
-    enforced: !!budget && budget.source_status !== 'needs_number',
-    spent,
-    pending,
+  const sums = await all(
+    `SELECT site_code, category, substr(date, 1, 7) AS month,
+            IFNULL(SUM(CASE WHEN status = 'approved' THEN amount END), 0) AS spent,
+            IFNULL(SUM(CASE WHEN status = 'pending' THEN amount END), 0) AS pending,
+            IFNULL(SUM(CASE WHEN status = 'approved' AND paid_date IS NOT NULL THEN amount END), 0) AS paid
+       FROM expenses
+      WHERE substr(date, 1, 7) IN (SELECT value FROM json_each(?))${onSite}
+      GROUP BY site_code, category, month`,
+    list, ...siteParams
+  );
+  const key = (site, category, month) => `${site}|${category}|${month}`;
+  const budgetOf = new Map(budgets.map((r) => [key(r.site_code, r.category, r.month), r]));
+  const sumOf = new Map(sums.map((r) => [key(r.site_code, r.category, r.month), r]));
+  return (site, category, month) => {
+    const budget = budgetOf.get(key(site, category, month));
+    const sum = sumOf.get(key(site, category, month));
+    return {
+      budget: budget ? budget.amount : null,
+      source_status: budget ? budget.source_status : null,
+      source_note: budget ? budget.source_note : null,
+      enforced: !!budget && budget.source_status !== 'needs_number',
+      spent: sum ? sum.spent : 0,
+      pending: sum ? sum.pending : 0,
+      paid: sum ? sum.paid : 0,
+    };
   };
 }
 
@@ -345,15 +398,19 @@ export async function seriesState(expense) {
 }
 
 export async function effectiveRequirement(expense) {
-  const solo = approvalRequirement(expense.amount, expense.category, expense.is_capital);
   const series = await seriesState(expense);
+  const budget = await budgetState(expense.site_code || 'CA-STK-01', expense.category, String(expense.date).slice(0, 7));
+  return requirementFrom(expense, series, budget);
+}
+
+function requirementFrom(expense, series, budget) {
+  const solo = approvalRequirement(expense.amount, expense.category, expense.is_capital);
   const seriesReq = approvalRequirement(series.total, expense.category, expense.is_capital);
   const raisedBySeries =
     series.entries > 1 && (seriesReq.count > solo.count || seriesReq.minAdmin > solo.minAdmin);
   const req = raisedBySeries
     ? { count: seriesReq.count, minAdmin: seriesReq.minAdmin }
     : { count: solo.count, minAdmin: solo.minAdmin };
-  const budget = await budgetState(expense.site_code || 'CA-STK-01', expense.category, String(expense.date).slice(0, 7));
   const alreadyCounted = expense.status === 'approved' ? expense.amount : 0;
   const overBudget =
     budget.enforced && budget.spent - alreadyCounted + (expense.amount || 0) > budget.budget + 1e-9;
@@ -376,11 +433,77 @@ export async function escalationState(expense) {
     'SELECT MAX(created_at) AS t FROM expense_approvals WHERE expense_id = ?',
     expense.id
   ))?.t;
+  return escalationFrom(expense, lastAction);
+}
+
+function escalationFrom(expense, lastAction) {
+  if (expense.status !== 'pending') return { escalated: false, hours: 0 };
   const anchor = lastAction || expense.submitted_at || expense.created_at;
   if (!anchor) return { escalated: false, hours: 0 };
   const t = Date.parse(String(anchor).replace(' ', 'T') + 'Z');
   const hours = Number.isFinite(t) ? (Date.now() - t) / 3600000 : 0;
   return { escalated: hours >= ESCALATION_HOURS, hours };
+}
+
+// SQLite's NOCASE folds ASCII letters only; so does this.
+const foldCase = (s) => String(s).replace(/[A-Z]/g, (ch) => ch.toLowerCase());
+const dayNumber = (d) => Date.parse(`${String(d).slice(0, 10)}T00:00:00Z`) / 86400000;
+
+/**
+ * Approvals, tier and escalation for a list of expenses in four queries,
+ * whatever its length — the same answers effectiveRequirement and
+ * escalationState give one row at a time.
+ */
+export async function expensesMeta(rows) {
+  if (!rows.length) return [];
+  const approvals = await all(
+    `SELECT ea.expense_id, ea.decision, ea.comment, ea.override, ea.escalated, ea.created_at,
+            u.full_name AS approver, u.role AS approver_role
+       FROM expense_approvals ea JOIN users u ON u.id = ea.approver_id
+      WHERE ea.expense_id IN (SELECT value FROM json_each(?))
+      ORDER BY ea.id`,
+    JSON.stringify(rows.map((r) => r.id))
+  );
+  const submitted = rows.filter((r) => r.status !== 'draft');
+  let candidates = [];
+  let budgetOf = null;
+  if (submitted.length) {
+    const dates = submitted.map((r) => String(r.date).slice(0, 10)).sort();
+    // Everything that could be in a related series with any of these rows.
+    candidates = await all(
+      `SELECT id, expense_number, date, amount, status, vendor, category FROM expenses
+        WHERE status NOT IN ('rejected','draft') AND date BETWEEN date(?, '-7 days') AND date(?, '+7 days')
+        ORDER BY date, id`,
+      dates[0], dates[dates.length - 1]
+    );
+    budgetOf = await budgetTable(submitted.map((r) => String(r.date).slice(0, 7)));
+  }
+  return rows.map((expense) => {
+    const mine = approvals.filter((a) => a.expense_id === expense.id).map(({ expense_id, ...a }) => a);
+    let requirement = null;
+    if (expense.status !== 'draft') {
+      const linked = expense.vendor == null ? [] : candidates
+        .filter((x) => x.id !== expense.id && x.category === expense.category && x.vendor != null
+          && foldCase(x.vendor) === foldCase(expense.vendor)
+          && Math.abs(dayNumber(x.date) - dayNumber(expense.date)) <= 7)
+        .map(({ vendor, category, ...x }) => x);
+      const total = linked.reduce((acc, r) => acc + (r.amount || 0), 0) + (expense.amount || 0);
+      const { paid, ...budget } = budgetOf(expense.site_code || 'CA-STK-01', expense.category, String(expense.date).slice(0, 7));
+      requirement = requirementFrom(expense, { total, entries: linked.length + 1, linked }, budget);
+    }
+    const lastAction = mine.reduce((t, a) => (t && t > a.created_at ? t : a.created_at), null);
+    const escalation = escalationFrom(expense, lastAction);
+    return {
+      approvals: mine,
+      requirement,
+      approvedCount: mine.filter((a) => a.decision === 'approved').length,
+      adminApprovedCount: mine.filter((a) => a.decision === 'approved' && a.approver_role === 'admin').length,
+      escalated: escalation.escalated,
+      // Under escalation an executive may decide alone — except on the capital
+      // tier, whose two-executive minimum never relaxes (policy §6).
+      escalationDecidesAlone: escalation.escalated && !!requirement && requirement.minAdmin < 2,
+    };
+  });
 }
 
 export async function evaluateExpense(expenseId) {
@@ -422,7 +545,7 @@ export function businessDaysBetween(fromISO, toISO) {
 }
 
 export function isLateSubmission(expenseDate, submittedISO) {
-  return businessDaysBetween(expenseDate, submittedISO) > LATE_AFTER_BUSINESS_DAYS ? 1 : 0;
+  return businessDaysBetween(expenseDate, businessDate(submittedISO)) > LATE_AFTER_BUSINESS_DAYS ? 1 : 0;
 }
 
 export async function createExpense(e, userId, { draft = false } = {}) {
@@ -684,17 +807,12 @@ export async function saveObligation(siteCode, { fob_cargo_total, ocean_freight_
 // category per month, budget vs approved expenses vs how much of that
 // approved spend has actually been paid.
 export async function planVsActual(siteCode, months) {
-  const out = [];
-  for (const month of months) {
-    const categories = [];
-    for (const category of EXPENSE_CATEGORIES) {
-      const b = await budgetState(siteCode, category, month);
-      const paid = (await get(
-        `SELECT IFNULL(SUM(amount), 0) AS s FROM expenses
-         WHERE site_code = ? AND category = ? AND substr(date, 1, 7) = ? AND status = 'approved' AND paid_date IS NOT NULL`,
-        siteCode, category, month
-      )).s;
-      categories.push({
+  const budgetOf = await budgetTable(months, siteCode);
+  return months.map((month) => ({
+    month,
+    categories: EXPENSE_CATEGORIES.map((category) => {
+      const b = budgetOf(siteCode, category, month);
+      return {
         category,
         budget: b.budget,
         source_status: b.source_status,
@@ -702,12 +820,10 @@ export async function planVsActual(siteCode, months) {
         enforced: b.enforced,
         approved: b.spent,
         pending: b.pending,
-        paid,
-      });
-    }
-    out.push({ month, categories });
-  }
-  return out;
+        paid: b.paid,
+      };
+    }),
+  }));
 }
 
 // ---- monthly payment schedule (the "Stockton California Payment Schedule") --
@@ -844,8 +960,10 @@ export async function nextSampleNumber(siteCode) {
 }
 
 export function sampleFlags(sample, nowMs = Date.now()) {
-  const daysSince = (iso) => {
-    const t = Date.parse(String(iso).slice(0, 10) + 'T00:00:00Z');
+  // Days since California's day began on that date (a date, or the day a UTC
+  // timestamp fell on there).
+  const daysSince = (value) => {
+    const t = startOfBusinessDay(businessDate(value));
     return Number.isFinite(t) ? (nowMs - t) / 86400000 : 0;
   };
   const dayWord = (n) => `${n} day${n === 1 ? '' : 's'}`;
@@ -903,7 +1021,7 @@ export async function createSample(s, userId) {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         number, customerId, contactId, s.mineral_id, s.site_code, s.segment || 'other', s.quantity_lb, N(s.purpose),
         N(s.ship_to), autoApproved ? 'approved' : 'requested', autoApproved ? 1 : 0,
-        autoApproved ? new Date().toISOString().slice(0, 10) : null,
+        autoApproved ? today() : null,
         N(s.notes), userId
       );
       return Number(r.lastInsertRowid);
@@ -934,8 +1052,8 @@ export async function decideSample(id, approver, decision, reason) {
     );
   } else {
     await run(
-      `UPDATE samples SET status = 'approved', approved_by = ?, approved_at = date('now') WHERE id = ?`,
-      approver.id, id
+      `UPDATE samples SET status = 'approved', approved_by = ?, approved_at = ? WHERE id = ?`,
+      approver.id, today(), id
     );
   }
 }

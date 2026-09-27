@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { all } from '../db.js';
 import { requireRole } from '../auth.js';
+import { today } from '../validate.js';
 
 // On D1 there is no database file to download, so the backup is a JSON export
 // of every table, listed so that each comes after the tables it references: a
@@ -27,7 +28,8 @@ export const BACKUP_TABLES = [
 // turn every stored scan into megabytes of JSON; Time Travel covers them.
 // worker/test/smoke.mjs fails on any table in neither list, so a new table
 // cannot go missing from the export the way the documents module did.
-export const NOT_IN_BACKUP = ['attachments', 'sample_documents'];
+// login_attempts is a 15-minute sign-in back-off, nothing worth restoring.
+export const NOT_IN_BACKUP = ['attachments', 'sample_documents', 'login_attempts'];
 
 const router = new Hono();
 
@@ -36,7 +38,7 @@ router.get('/', requireRole('admin'), async (c) => {
   for (const table of BACKUP_TABLES) {
     dump.tables[table] = await all(`SELECT * FROM ${table}`);
   }
-  const stamp = new Date().toISOString().slice(0, 10);
+  const stamp = today();
   return new Response(JSON.stringify(dump, null, 1), {
     headers: {
       'Content-Type': 'application/json',
@@ -49,8 +51,13 @@ router.get('/', requireRole('admin'), async (c) => {
 // CSVs for the monthly handoff to QuickBooks (the ledger of record).
 // US-format dates, quoted/escaped fields, CRLF rows. Only approved expenses
 // and non-void invoices are ledger events. Manager and up (finance).
+// A cell a spreadsheet would run as a formula (=, +, -, @, tab or CR first)
+// gets a leading apostrophe, so text typed into a vendor or purpose field
+// cannot execute when the export is opened in Excel. Plain numbers — the
+// bank feed's negative amounts — pass unchanged.
 const esc = (v) => {
-  const s = v === null || v === undefined ? '' : String(v);
+  let s = v === null || v === undefined ? '' : String(v);
+  if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 const mdy = (iso) => {

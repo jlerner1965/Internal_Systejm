@@ -17,6 +17,7 @@
 
 const { get, all, run, tx } = require('./db');
 const { allocateDocNumber } = require('./doc-numbering');
+const { today } = require('./validate');
 const { loadActiveBrand } = require('./brand');
 const svc = require('./services');
 const store = require('./vault-store');
@@ -94,7 +95,11 @@ const LIST_SQL = `
          COALESCE(ci.name, co.name, cs.name, cc.name)  AS customer,
          COALESCE(i.invoice_number, o.order_number, sa.sample_no, e.expense_number, ms.code) AS source,
          src.doc_number AS source_document_number,
-         (SELECT c.doc_number FROM documents c
+         -- A converted quote points at its invoice from the moment of
+         -- conversion: the Sales invoice has its number before its document
+         -- is issued, and until then "To invoice" must not be offered again.
+         (SELECT COALESCE(c.doc_number, conv_inv.invoice_number) FROM documents c
+            LEFT JOIN invoices conv_inv ON c.linked_type = 'invoice' AND conv_inv.id = c.linked_id
            WHERE c.source_document_id = d.id AND c.status != 'void' LIMIT 1) AS converted_to_number
     FROM documents d
     JOIN users u ON u.id = d.created_by
@@ -170,6 +175,51 @@ function parsePayload(json) {
  * brand_version is pinned now, at generation, so the PDF the user previews and
  * the PDF a reissue produces are the same letterhead.
  */
+const round2 = (n) => Math.round(n * 100) / 100;
+
+/**
+ * What a gated document commits to decides how many approvals it needs, so it
+ * is worked out here, never taken from the request: an invoice's from its
+ * lines in Sales, a quotation's (or purchase order's) from its own priced lines
+ * plus freight. Those payloads are rewritten with the same figures, so the
+ * document shows exactly the total it is approved for. A data sheet commits to
+ * no money at all.
+ */
+function priceDocument(input) {
+  if (input.doc_type === 'invoice') {
+    if (input.linked_type !== 'invoice' || !input.linked_id) {
+      throw new DocError(400, 'An invoice document must be linked to the invoice it renders');
+    }
+    const row = get(
+      `SELECT (SELECT IFNULL(SUM(quantity * unit_price), 0) FROM invoice_items WHERE invoice_id = i.id) AS total
+         FROM invoices i WHERE i.id = ?`,
+      input.linked_id
+    );
+    if (!row) throw new DocError(400, 'That invoice does not exist');
+    return { amount: round2(row.total), payload: input.payload };
+  }
+  if (input.doc_type === 'quote' || input.doc_type === 'purchase_order') {
+    const p = input.payload || {};
+    const lines = Array.isArray(p.lines) ? p.lines : [];
+    if (!lines.length) throw new DocError(400, 'Add at least one priced line');
+    const priced = lines.map((l) => {
+      const quantity = Number(l.quantity);
+      const unitPrice = Number(l.unitPrice);
+      if (!(quantity > 0) || !(unitPrice >= 0) || !Number.isFinite(quantity * unitPrice)) {
+        throw new DocError(400, 'Every line needs a quantity above 0 and a price of 0 or more');
+      }
+      return { ...l, quantity, unitPrice, amount: round2(quantity * unitPrice) };
+    });
+    const freight = p.freight === undefined || p.freight === null || p.freight === '' ? undefined : Number(p.freight);
+    if (freight !== undefined && !(freight >= 0)) throw new DocError(400, 'Freight must be a number of 0 or more');
+    const subtotal = round2(priced.reduce((a, l) => a + l.amount, 0));
+    const total = round2(subtotal + (freight || 0));
+    return { amount: total, payload: { ...p, lines: priced, subtotal, freight, total } };
+  }
+  if (input.doc_type === 'tds') return { amount: null, payload: input.payload };
+  return { amount: input.amount ?? null, payload: input.payload };
+}
+
 function createDocument(input, userId) {
   if (!DOC_TYPES.includes(input.doc_type)) {
     throw new DocError(400, `Unknown document type "${input.doc_type}"`);
@@ -177,6 +227,7 @@ function createDocument(input, userId) {
   if (!input.title || !String(input.title).trim()) {
     throw new DocError(400, 'A document title is required');
   }
+  const { amount, payload } = priceDocument(input);
   const brand = loadActiveBrand();
   const r = run(
     `INSERT INTO documents
@@ -185,8 +236,8 @@ function createDocument(input, userId) {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)`,
     input.doc_type, String(input.title).trim(),
     input.linked_type ?? null, input.linked_id ?? null,
-    input.site_code ?? null, input.amount ?? null,
-    input.payload ? JSON.stringify(input.payload) : null,
+    input.site_code ?? null, amount,
+    payload ? JSON.stringify(payload) : null,
     input.source_document_id ?? null,
     brand.version, input.template_version ?? 1, userId
   );
@@ -257,25 +308,48 @@ function numberFor(doc) {
  * Allocate the number, store the file, mark the document issued — atomically,
  * so a failure part-way cannot leave a number burned on an unissued document.
  */
+/** Refuses unless the document may be issued now. */
+function assertIssuable(doc) {
+  if (!doc) throw new DocError(404, 'Document not found');
+  if (doc.status === 'issued') throw new DocError(409, 'Document is already issued');
+  if (doc.status === 'void') throw new DocError(409, 'A void document cannot be issued');
+  const state = approvalState(doc);
+  if (!state.satisfied) {
+    const need = state.requirement;
+    throw new DocError(
+      409,
+      `This document needs ${need.count} approval${need.count === 1 ? '' : 's'}` +
+      (need.minAdmin ? `, at least ${need.minAdmin} from an executive` : '') +
+      ` — it has ${state.approvedCount}`
+    );
+  }
+}
+
+/**
+ * The number a document will be issued under, given out just before its PDF
+ * is rendered so the file carries it — a quote or data sheet rendered first
+ * would print its draft placeholder. Asking again returns the same number, so
+ * a retried issue burns nothing; only an issue abandoned after this call
+ * leaves a gap. Invoice documents already know theirs: the invoice's own.
+ */
+function reserveNumber(id) {
+  return tx(() => {
+    const doc = get('SELECT * FROM documents WHERE id = ?', id);
+    assertIssuable(doc);
+    if (!doc.doc_number) {
+      const docNumber = numberFor(doc);
+      if (docNumber) run('UPDATE documents SET doc_number = ? WHERE id = ? AND doc_number IS NULL', docNumber, id);
+    }
+    return getDocument(id);
+  });
+}
+
 function issueDocument(id, file, userId) {
   return tx(() => {
     const doc = get('SELECT * FROM documents WHERE id = ?', id);
-    if (!doc) throw new DocError(404, 'Document not found');
-    if (doc.status === 'issued') throw new DocError(409, 'Document is already issued');
-    if (doc.status === 'void') throw new DocError(409, 'A void document cannot be issued');
+    assertIssuable(doc);
 
-    const state = approvalState(doc);
-    if (!state.satisfied) {
-      const need = state.requirement;
-      throw new DocError(
-        409,
-        `This document needs ${need.count} approval${need.count === 1 ? '' : 's'}` +
-        (need.minAdmin ? `, at least ${need.minAdmin} from an executive` : '') +
-        ` — it has ${state.approvedCount}`
-      );
-    }
-
-    const docNumber = numberFor(doc);
+    const docNumber = doc.doc_number || numberFor(doc);
     const fileKey = storeFile(doc.id, file, { userId });
     run(
       `UPDATE documents
@@ -447,7 +521,7 @@ function convertQuoteToInvoice(id, opts, userId) {
     throw new DocError(409, 'The quote is not linked to a customer that still exists');
   }
 
-  const issueDate = opts.issue_date || new Date().toISOString().slice(0, 10);
+  const issueDate = opts.issue_date || today();
   const dueDate = opts.due_date || null;
   const siteCode = quote.site_code || 'CA-STK-01';
 
@@ -500,6 +574,6 @@ module.exports = {
   DocError, DOC_TYPES, APPROVAL_GATED,
   requirementFor, approvalState,
   listDocuments, getDocument, createDocument, submitDocument, decideDocument, uploadDocument,
-  issueDocument, reviseDocument, voidDocument, convertQuoteToInvoice,
+  issueDocument, reserveNumber, reviseDocument, voidDocument, convertQuoteToInvoice,
   readFile, readVersion, listFiles, storeFile,
 };

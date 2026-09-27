@@ -9,9 +9,11 @@ import { badReq, isStr, isNum, isNonNeg, isDate, isId, readBody } from '../valid
 // deletes require `deleteRole`, which defaults to the write role. `parse` returns a
 // column->value object or throws a 400; it also gets the context, for tables
 // that record who made the change. `inUse` returns a blocking message or null.
-// `conflict` is the 409 message when a UNIQUE column collides.
+// `conflict` is the 409 message when a UNIQUE column collides. `listParams`
+// supplies the values for any `?` in `listSql` at request time (today's date,
+// for one).
 export function crudRouter({
-  table, orderBy = 'name', listSql, parse, inUse,
+  table, orderBy = 'name', listSql, listParams, parse, inUse,
   conflict = 'A record with that name/code already exists',
   writeRole = 'manager', deleteRole = writeRole,
 }) {
@@ -20,7 +22,9 @@ export function crudRouter({
   const byId = (id) => get(`SELECT * FROM ${table} WHERE id = ?`, id);
 
   router.get('/', async (c) =>
-    c.json(listSql ? await all(listSql) : await all(`SELECT * FROM ${table} ORDER BY ${orderBy}`))
+    c.json(listSql
+      ? await all(listSql, ...(listParams ? listParams() : []))
+      : await all(`SELECT * FROM ${table} ORDER BY ${orderBy}`))
   );
 
   router.post('/', requireRole(writeRole), async (c) => {

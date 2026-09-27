@@ -218,7 +218,7 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
             {busy === 'submit' ? 'Submitting…' : 'Submit for approval'}
           </button>
         )}
-        {doc?.status === 'draft' && req?.count === 0 && (
+        {doc?.status === 'draft' && req?.count === 0 && canApprove && (
           <button className="btn primary" disabled={busy} onClick={issue}>
             {busy === 'issue' ? 'Issuing…' : 'Issue invoice'}
           </button>
@@ -229,10 +229,13 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
             <button className="btn danger" disabled={busy || !reason.trim()} onClick={reject}>Reject</button>
           </>
         )}
-        {doc?.status === 'pending_approval' && doc.satisfied && (
+        {doc?.status === 'pending_approval' && doc.satisfied && canApprove && (
           <button className="btn primary" disabled={busy} onClick={issue}>
             {busy === 'issue' ? 'Issuing…' : 'Issue invoice'}
           </button>
+        )}
+        {!canApprove && ((doc?.status === 'draft' && req?.count === 0) || (doc?.status === 'pending_approval' && doc.satisfied)) && (
+          <span className="muted small">Ready to issue — a manager issues it.</span>
         )}
         {doc?.status === 'issued' && canApprove && (
           <button className="btn danger" disabled={busy || !reason.trim()} onClick={voidDoc}>

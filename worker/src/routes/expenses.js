@@ -7,28 +7,10 @@ import * as svc from '../services.js';
 // ---- /api/expenses ----------------------------------------------------------
 export const expenses = new Hono();
 
+// Approvals, tier and escalation for one expense — through the same list
+// helper, so a row reads the same here as in any list it appears in.
 async function withMeta(expense) {
-  const approvals = await all(
-    `SELECT ea.decision, ea.comment, ea.override, ea.escalated, ea.created_at, u.full_name AS approver, u.role AS approver_role
-     FROM expense_approvals ea JOIN users u ON u.id = ea.approver_id
-     WHERE ea.expense_id = ? ORDER BY ea.id`,
-    expense.id
-  );
-  const requirement = expense.status === 'draft' ? null : await svc.effectiveRequirement(expense);
-  const escalation = await svc.escalationState(expense);
-  const approvedCount = approvals.filter((a) => a.decision === 'approved').length;
-  const adminApprovedCount = approvals.filter((a) => a.decision === 'approved' && a.approver_role === 'admin').length;
-  return {
-    ...expense,
-    approvals,
-    requirement,
-    approvedCount,
-    adminApprovedCount,
-    escalated: escalation.escalated,
-    // Under escalation an executive may decide alone — except on the capital
-    // tier, whose two-executive minimum never relaxes (policy §6).
-    escalationDecidesAlone: escalation.escalated && !!requirement && requirement.minAdmin < 2,
-  };
+  return { ...expense, ...(await svc.expensesMeta([expense]))[0] };
 }
 
 const fullRow = (id) =>
@@ -62,9 +44,8 @@ expenses.get('/', async (c) => {
      LIMIT 500`,
     ...params
   );
-  const out = [];
-  for (const row of rows) out.push(await withMeta(row));
-  return c.json(out);
+  const metas = await svc.expensesMeta(rows);
+  return c.json(rows.map((row, i) => ({ ...row, ...metas[i] })));
 });
 
 expenses.get('/categories', (c) => c.json(svc.EXPENSE_CATEGORIES));
@@ -117,8 +98,10 @@ expenses.put('/:id', async (c) => {
   if (!existing) return c.json({ error: 'Expense not found' }, 404);
   if (existing.status !== 'draft') return c.json({ error: 'Only draft expenses can be edited' }, 409);
   const user = c.get('user');
-  if (existing.submitted_by !== user.id && user.role === 'staff') {
-    return c.json({ error: 'Only the draft owner (or a manager) can edit it' }, 403);
+  // Only whoever drafted it: a manager who rewrote someone else's draft could
+  // otherwise submit it and approve it, since approval only excludes the owner.
+  if (existing.submitted_by !== user.id) {
+    return c.json({ error: 'Only the person who drafted it can edit it' }, 403);
   }
   const b = await readBody(c);
   if (!isDate(b.date)) throw badReq('Date is required (YYYY-MM-DD)');
@@ -143,8 +126,8 @@ expenses.post('/:id/submit', async (c) => {
   const existing = await get('SELECT * FROM expenses WHERE id = ?', id);
   if (!existing) return c.json({ error: 'Expense not found' }, 404);
   const user = c.get('user');
-  if (existing.submitted_by !== user.id && user.role === 'staff') {
-    return c.json({ error: 'Only the draft owner (or a manager) can submit it' }, 403);
+  if (existing.submitted_by !== user.id) {
+    return c.json({ error: 'Only the person who drafted it can submit it' }, 403);
   }
   if (
     svc.isCapitalTier(existing.amount, existing.category, existing.is_capital) &&
@@ -217,10 +200,11 @@ export const budgets = new Hono();
 budgets.get('/', async (c) => {
   const month = /^\d{4}-\d{2}$/.test(String(c.req.query('month'))) ? String(c.req.query('month')) : today().slice(0, 7);
   const site = isStr(c.req.query('site')) ? c.req.query('site').trim() : 'CA-STK-01';
-  const categories = [];
-  for (const category of svc.EXPENSE_CATEGORIES) {
-    categories.push({ category, ...(await svc.budgetState(site, category, month)) });
-  }
+  const budgetOf = await svc.budgetTable([month], site);
+  const categories = svc.EXPENSE_CATEGORIES.map((category) => {
+    const { paid, ...state } = budgetOf(site, category, month);
+    return { category, ...state };
+  });
   return c.json({
     month,
     site,

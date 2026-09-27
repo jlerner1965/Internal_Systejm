@@ -255,35 +255,91 @@ test('voiding requires a reason, and never deletes', async () => {
   assert.equal(still.body.doc_number, invoiceNumber);
 });
 
-test('a small invoice needs no approver, a large one needs executives', async () => {
-  const small = await manager('POST', '/documents', {
-    doc_type: 'invoice', title: 'Small', linked_type: 'invoice', linked_id: invoiceId, amount: 120,
-  });
-  assert.equal(small.body.requirement.count, 0, 'under $500 auto-clears (policy §4)');
+test('the approval tier follows the invoice, whatever amount the request claims', async () => {
+  // $3,300 is the two-approver tier. Claiming $1 must not dodge it, and
+  // claiming $45,000 must not inflate it: the figure is read from Sales.
+  for (const claimed of [1, 45000]) {
+    const d = await manager('POST', '/documents', {
+      doc_type: 'invoice', title: 'Claimed', linked_type: 'invoice', linked_id: invoiceId, amount: claimed,
+    });
+    assert.equal(d.status, 200, JSON.stringify(d.body));
+    assert.equal(d.body.amount, invoiceTotal, 'the amount is the invoice total');
+    assert.equal(d.body.requirement.count, 2, `claimed $${claimed}`);
+    assert.equal(d.body.requirement.minAdmin, 0);
+  }
+});
 
+test('an invoice document must be linked to a real invoice', async () => {
+  const orphan = await manager('POST', '/documents', { doc_type: 'invoice', title: 'Unlinked', amount: 100 });
+  assert.equal(orphan.status, 400);
+  assert.match(orphan.body.error, /must be linked to the invoice it renders/);
+  const ghost = await manager('POST', '/documents', {
+    doc_type: 'invoice', title: 'Ghost', linked_type: 'invoice', linked_id: 999999,
+  });
+  assert.equal(ghost.status, 400);
+  assert.match(ghost.body.error, /does not exist/);
+});
+
+// One line, $200: under the $500 tier, so it issues without approvals.
+const smallQuote = {
+  customer: { name: 'GEO' }, currency: 'USD',
+  lines: [{ description: 'Sample pallet', quantity: 1, unitPrice: 200, amount: 200 }],
+  subtotal: 200, total: 200,
+};
+
+test('a quote is priced from its own lines, not from the amount it is sent', async () => {
   const big = await manager('POST', '/documents', {
-    doc_type: 'invoice', title: 'Big', linked_type: 'invoice', linked_id: invoiceId, amount: 45000,
+    doc_type: 'quote', title: 'Big quotation', amount: 0,
+    payload: { ...smallQuote, lines: [{ description: 'Bulk', quantity: 1000, unitPrice: 250, amount: 0 }], total: 0 },
   });
-  assert.equal(big.body.requirement.count, 3);
-  assert.equal(big.body.requirement.minAdmin, 2, 'over $10,000 needs two executives');
+  assert.equal(big.status, 200, JSON.stringify(big.body));
+  assert.equal(big.body.amount, 250000);
+  assert.equal(big.body.payload.total, 250000, 'the stored quotation shows the total it is approved for');
+  assert.equal(big.body.payload.lines[0].amount, 250000);
+  assert.equal(big.body.requirement.count, 3, 'over $10,000: three approvers');
+  assert.equal(big.body.requirement.minAdmin, 2);
+  const empty = await manager('POST', '/documents', { doc_type: 'quote', title: 'No lines', amount: 50 });
+  assert.equal(empty.status, 400);
+  assert.match(empty.body.error, /at least one priced line/);
+  const negative = await manager('POST', '/documents', {
+    doc_type: 'quote', title: 'Negative', payload: { ...smallQuote, lines: [{ description: 'x', quantity: 1, unitPrice: -5000 }] },
+  });
+  assert.equal(negative.status, 400);
 });
 
-test('an invoice document must be linked to an invoice to be issued', async () => {
-  const orphan = await manager('POST', '/documents', {
-    doc_type: 'invoice', title: 'Unlinked', amount: 100,
-  });
-  const r = await manager('POST', `/documents/${orphan.body.id}/issue`, { file_base64: FAKE_PDF, file_format: 'pdf' });
-  assert.equal(r.status, 409);
-  assert.match(r.body.error, /must be linked to the invoice it renders/);
-});
-
-test('a quote allocates from the register instead — it has no Sales number', async () => {
-  const q = await manager('POST', '/documents', {
-    doc_type: 'quote', title: 'Quotation for GEO', amount: 200,
-  });
+test('a quote gets its number before its file is made, and keeps it', async () => {
+  const q = await manager('POST', '/documents', { doc_type: 'quote', title: 'Quotation for GEO', payload: smallQuote });
+  assert.equal(q.status, 200, JSON.stringify(q.body));
+  assert.equal(q.body.requirement.count, 0);
+  const numbered = await manager('POST', `/documents/${q.body.id}/number`);
+  assert.equal(numbered.status, 200, JSON.stringify(numbered.body));
+  assert.match(numbered.body.doc_number, /^QTE-\d{4}-0001$/);
+  assert.equal(numbered.body.status, 'draft', 'reserving a number does not issue');
+  const again = await manager('POST', `/documents/${q.body.id}/number`);
+  assert.equal(again.body.doc_number, numbered.body.doc_number, 'asking again burns nothing');
   const issued = await manager('POST', `/documents/${q.body.id}/issue`, { file_base64: FAKE_PDF, file_format: 'pdf' });
   assert.equal(issued.status, 200, JSON.stringify(issued.body));
-  assert.match(issued.body.doc_number, /^QTE-\d{4}-0001$/);
+  assert.equal(issued.body.doc_number, numbered.body.doc_number, 'the file carries the number it was issued under');
+  const next = await manager('POST', '/documents', { doc_type: 'quote', title: 'Next quotation', payload: smallQuote });
+  const nextIssued = await manager('POST', `/documents/${next.body.id}/issue`, { file_base64: FAKE_PDF, file_format: 'pdf' });
+  assert.match(nextIssued.body.doc_number, /^QTE-\d{4}-0002$/, 'issuing without reserving still numbers it');
+});
+
+test('issuing is a manager step — staff draft and submit, a manager issues', async () => {
+  const q = await staff('POST', '/documents', { doc_type: 'quote', title: 'Staff quotation', payload: smallQuote });
+  assert.equal(q.status, 200, 'staff may draft');
+  assert.equal((await staff('POST', `/documents/${q.body.id}/number`)).status, 403);
+  assert.equal((await staff('POST', `/documents/${q.body.id}/issue`, { file_base64: FAKE_PDF, file_format: 'pdf' })).status, 403);
+  assert.equal((await manager('POST', `/documents/${q.body.id}/issue`, { file_base64: FAKE_PDF, file_format: 'pdf' })).status, 200);
+});
+
+test('a document still waiting on approvals cannot reserve a number', async () => {
+  const d = await manager('POST', '/documents', {
+    doc_type: 'invoice', title: `Invoice ${invoiceNumber} again`, linked_type: 'invoice', linked_id: invoiceId,
+  });
+  const r = await manager('POST', `/documents/${d.body.id}/number`);
+  assert.equal(r.status, 409);
+  assert.match(r.body.error, /needs 2 approvals/);
 });
 
 test('rubbish uploads are refused', async () => {

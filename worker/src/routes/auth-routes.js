@@ -5,30 +5,30 @@ import { badReq, isStr, readBody } from '../validate.js';
 
 const router = new Hono();
 
-// Best-effort brute-force backoff: max 8 failed attempts per ip+username per
-// 15 minutes. Per-isolate memory — resets on cold starts, which only ever
-// loosens it; the real backstop is the 12h session and 6 known accounts.
-const attempts = new Map();
+// Brute-force back-off: at most 8 failed sign-ins per IP and username in 15
+// minutes. The count lives in D1: each Worker instance has its own memory, so
+// a count kept there reset whenever a request reached a fresh instance and
+// never really held anyone back. The username in the key is the one the
+// account lookup uses — trimmed, any case — so " andrew" or "ANDREW\t" count
+// against the same account instead of each starting afresh.
 const WINDOW_MS = 15 * 60 * 1000;
 const MAX_ATTEMPTS = 8;
 
-function tooManyAttempts(key) {
-  const entry = attempts.get(key);
-  if (!entry) return false;
-  if (Date.now() - entry.first > WINDOW_MS) {
-    attempts.delete(key);
-    return false;
-  }
-  return entry.count >= MAX_ATTEMPTS;
+async function tooManyAttempts(key) {
+  const row = await get('SELECT count, first_at FROM login_attempts WHERE key = ?', key);
+  return !!row && Date.now() - row.first_at <= WINDOW_MS && row.count >= MAX_ATTEMPTS;
 }
 
-function recordFailure(key) {
-  const entry = attempts.get(key);
-  if (!entry || Date.now() - entry.first > WINDOW_MS) {
-    attempts.set(key, { count: 1, first: Date.now() });
-  } else {
-    entry.count += 1;
-  }
+async function recordFailure(key) {
+  const now = Date.now();
+  await run('DELETE FROM login_attempts WHERE first_at < ?', now - WINDOW_MS);
+  await run(
+    `INSERT INTO login_attempts (key, count, first_at) VALUES (?, 1, ?)
+     ON CONFLICT (key) DO UPDATE SET
+       count = CASE WHEN ? - first_at > ? THEN 1 ELSE count + 1 END,
+       first_at = CASE WHEN ? - first_at > ? THEN ? ELSE first_at END`,
+    key, now, now, WINDOW_MS, now, WINDOW_MS, now
+  );
 }
 
 const publicUser = (u) => ({ id: u.id, username: u.username, full_name: u.full_name, role: u.role });
@@ -37,16 +37,16 @@ router.post('/login', async (c) => {
   const { username, password } = await readBody(c);
   if (!isStr(username) || !isStr(password)) throw badReq('Username and password are required');
   const ip = c.req.header('cf-connecting-ip') || 'local';
-  const key = `${ip}|${username.toLowerCase()}`;
-  if (tooManyAttempts(key)) {
+  const key = `${ip}|${username.trim().toLowerCase()}`;
+  if (await tooManyAttempts(key)) {
     return c.json({ error: 'Too many failed attempts. Try again in 15 minutes.' }, 429);
   }
   const user = await get('SELECT * FROM users WHERE username = ?', username.trim());
   if (!user || !user.active || !(await verifyPassword(password, user.password_hash))) {
-    recordFailure(key);
+    await recordFailure(key);
     return c.json({ error: 'Invalid username or password' }, 401);
   }
-  attempts.delete(key);
+  await run('DELETE FROM login_attempts WHERE key = ?', key);
   setAuthCookie(c, await signToken({ uid: user.id }));
   return c.json(publicUser(user));
 });

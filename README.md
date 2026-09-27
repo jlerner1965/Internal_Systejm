@@ -123,9 +123,13 @@ template reads, so no document hardcodes a color or an address. Phase 1 ships
 invoice generation end to end — Generate on an invoice maps the Sales record
 into the template, previews the PDF in the browser (rendered client-side, no
 headless browser), routes issue through the **same policy §4 approval matrix**
-the expense module uses, then stores the file and writes the register row. An
-invoice document carries **its invoice's own number** rather than a second
-identifier. Numbers are allocated at issue so abandoned drafts burn none;
+the expense module uses, then stores the file and writes the register row. The
+amount that picks the approval tier is worked out on the server — from the
+invoice's own lines, or a quote's priced lines — never taken from the browser,
+and only a manager issues. An invoice document carries **its invoice's own
+number** rather than a second identifier. Numbers are allocated at issue so
+abandoned drafts burn none: the number is reserved when the manager clicks
+Issue, just before the final PDF is drawn, so the issued file prints it;
 documents are voided, never deleted; every document pins the brand version it
 was generated under, so a reissue reproduces the letterhead of its own date.
 **Documents** (the register) lists every generated document beside every filed
@@ -289,7 +293,14 @@ worker/            Cloudflare Workers + D1 port (production) — same rules
 ```
 
 - Auth: HTTP-only session cookie (12 h), HS256-signed; passwords hashed with
-  scrypt; login rate-limited.
+  scrypt; sign-in backs off after 8 failures per address and username in 15
+  minutes. A session that ends mid-task sends the person to sign in and back
+  to the page they were on.
+- Writes are accepted only from the app's own pages, as JSON; responses carry
+  `nosniff`, same-origin framing and `no-store`. CSV exports neutralise
+  spreadsheet formulas, so a vendor name like `=HYPERLINK(…)` stays text.
+- Business dates (today, due dates, overdue and renewal flags, document-number
+  years) are California dates, whatever the server's clock says.
 - Configuration via environment variables: `PORT` (default 4000), `DB_PATH`,
   `JWT_SECRET` (auto-generated and persisted if unset).
 - All writes are validated server-side; role checks are enforced on the API,
@@ -307,7 +318,7 @@ worker/            Cloudflare Workers + D1 port (production) — same rules
 `GET /actual`, `GET /payment-schedule.csv|.xlsx?month=`)
 `GET|POST /api/samples` (+ `/approve /reject /pull /ship /close /followups /documents` — ≤ 50 lb standard
 grades auto-approve; ship requires a COA + tracking; closing requires an outcome) · `GET /api/samples/metrics`
-`GET|POST /api/documents` (+ `/upload`, `/:id/submit /approve /reject /issue /revise /void`,
+`GET|POST /api/documents` (+ `/upload`, `/:id/submit /approve /reject /revise /void`, manager-only `/:id/number /issue`,
 `/:id/convert`, `GET /:id/file[?version=]`, `GET /:id/files`, `GET /invoice-data/:invoiceId`, `GET /tds-format`; list filters `?type= &status= &customer_id= &from= &to= &q=`) · `GET /api/brand` (+ `POST` admin, `/versions/:v`, `/versions/:v/restore`)
 `GET|POST|PUT|DELETE /api/locker/domains|links` (domains list with `renewal` — `expired`, `check`, `due`, `unknown`, `ok` — and `days_left`)
 `GET|POST|PUT|DELETE /api/marketing/web-reports|campaigns|ad-results` (staff write, manager delete) · `GET /api/marketing/approved-ad-spend`

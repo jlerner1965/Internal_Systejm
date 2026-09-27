@@ -201,8 +201,13 @@ function scheduleRows(data) {
   return rows;
 }
 
+// A cell a spreadsheet would run as a formula (=, +, -, @, tab or CR first)
+// gets a leading apostrophe, so text typed into a vendor or purpose field
+// cannot execute when the export is opened in Excel. Plain numbers — the
+// bank feed's negative amounts — pass unchanged.
 const csvEsc = (v) => {
-  const s = v === null || v === undefined ? '' : String(v);
+  let s = v === null || v === undefined ? '' : String(v);
+  if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 

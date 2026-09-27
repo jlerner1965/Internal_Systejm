@@ -20,6 +20,29 @@ const marketing = require('./routes/marketing');
 const app = express();
 app.disable('x-powered-by');
 if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1); // hosted behind a TLS proxy
+// The same security headers and write guard as the Cloudflare Worker (see
+// worker/src/index.js for why each is there).
+app.use((req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'SAMEORIGIN',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+  });
+  if (req.path.startsWith('/api/')) res.set('Cache-Control', 'no-store');
+  next();
+});
+app.use('/api', (req, res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  const site = req.get('Sec-Fetch-Site');
+  if (site && site !== 'same-origin' && site !== 'none') {
+    return res.status(403).json({ error: 'Requests from other sites are refused' });
+  }
+  const type = String(req.get('Content-Type') || '').toLowerCase();
+  if (type && !type.startsWith('application/json')) {
+    return res.status(415).json({ error: 'Send the request body as JSON' });
+  }
+  next();
+});
 app.use(express.json({ limit: '40mb' })); // base64 document uploads (25 MB inflates by a third)
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));

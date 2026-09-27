@@ -17,6 +17,7 @@
 
 const { PREFIX, SITE_SCOPED } = require('./doc-numbering.json');
 const { get, run } = require('./db');
+const { today } = require('./validate');
 
 const MAX_ATTEMPTS = 5;
 
@@ -80,7 +81,7 @@ function allocateDocNumber(docType, { siteCode, year } = {}) {
   if (!PREFIX[docType]) {
     throw new Error(`No number format is defined for document type "${docType}"`);
   }
-  const yr = year ?? new Date().getUTCFullYear();
+  const yr = year ?? Number(today().slice(0, 4));
   const key = seqYear(docType, yr);
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {

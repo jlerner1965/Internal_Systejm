@@ -182,7 +182,7 @@ export const GUIDES = [
     steps: [
       'Most invoices come from an order (**Create invoice** there). Managers: **New invoice** makes one that stands alone.',
       'Managers: **Record payment** when money arrives. The status follows by itself — unpaid, partial, paid — and late ones are flagged overdue.',
-      '**Generate** makes the branded PDF. It is approved on the same tiers as an expense of that amount, then issued, and filed in Documents.',
+      '**Generate** makes the branded PDF. It is approved on the same tiers as an expense of that amount; then a manager issues it, and it is filed in Documents.',
       'Managers: **Export → QB invoices CSV** and **QB payments CSV** are the files for the bookkeeper.',
     ],
     rules: [

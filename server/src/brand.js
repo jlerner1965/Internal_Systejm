@@ -18,6 +18,7 @@
 
 const DEFAULTS = require('./brand-defaults.json');
 const { get, all, run, tx } = require('./db');
+const { today } = require('./validate');
 
 // Whatever the row does not carry keeps the default. Nested one level deep,
 // which is as deep as the JSON columns go.
@@ -223,7 +224,7 @@ function saveBrandVersion(patch, userId, { effectiveFrom } = {}) {
           updated_by, updated_at)
        VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
       version,
-      effectiveFrom || new Date().toISOString().slice(0, 10),
+      effectiveFrom || today(),
       next.logo.full, next.logo.knockout, next.logo.markOnly,
       JSON.stringify(next.colors), JSON.stringify(next.type), JSON.stringify(next.company),
       next.legalFooter, next.legalFooterInternal, userId

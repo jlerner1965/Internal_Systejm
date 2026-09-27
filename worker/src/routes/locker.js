@@ -3,7 +3,7 @@
 // like warehouses or customers (anyone may look, a manager keeps it), so it
 // rides the same CRUD factory. Mirrors server/src/routes/locker.js.
 import { crudRouter } from './masters.js';
-import { badReq, isStr, isDate, parseLink, sqlNow } from '../validate.js';
+import { badReq, isStr, isDate, parseLink, sqlNow, today } from '../validate.js';
 
 // A domain that will not renew by itself is flagged this many days before it
 // expires: time enough to renew, not so early that the warning becomes wallpaper.
@@ -38,16 +38,20 @@ function normalizeDomain(input) {
 //   ok      — everything else
 export const domains = crudRouter({
   table: 'domains',
-  listSql: `SELECT d.*, u.full_name AS updated_by_name,
-              CAST(julianday(d.expires_on) - julianday(date('now')) AS INTEGER) AS days_left,
+  // "Today" is the business's date in California, not the server's UTC one —
+  // otherwise a domain expiring today reads as expired from 5pm the day before.
+  listSql: `WITH t AS (SELECT ? AS today)
+            SELECT d.*, u.full_name AS updated_by_name,
+              CAST(julianday(d.expires_on) - julianday(t.today) AS INTEGER) AS days_left,
               CASE
                 WHEN d.expires_on IS NULL THEN 'unknown'
-                WHEN d.expires_on < date('now') THEN CASE d.auto_renew WHEN 1 THEN 'check' ELSE 'expired' END
-                WHEN d.auto_renew = 0 AND d.expires_on <= date('now', '+${RENEWAL_WINDOW_DAYS} days') THEN 'due'
+                WHEN d.expires_on < t.today THEN CASE d.auto_renew WHEN 1 THEN 'check' ELSE 'expired' END
+                WHEN d.auto_renew = 0 AND d.expires_on <= date(t.today, '+${RENEWAL_WINDOW_DAYS} days') THEN 'due'
                 ELSE 'ok'
               END AS renewal
-            FROM domains d LEFT JOIN users u ON u.id = d.updated_by
+            FROM domains d CROSS JOIN t LEFT JOIN users u ON u.id = d.updated_by
             ORDER BY d.domain`,
+  listParams: () => [today()],
   conflict: 'That domain is already in the locker',
   parse(b, c) {
     if (!isStr(b.domain)) throw badReq('Domain is required');

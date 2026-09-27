@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth.jsx';
 import Layout from './components/Layout.jsx';
 import Login from './pages/Login.jsx';
@@ -26,8 +26,10 @@ import Help from './pages/Help.jsx';
 
 function Protected() {
   const { user, loading } = useAuth();
+  const location = useLocation();
   if (loading) return <div className="splash">Loading…</div>;
-  if (!user) return <Navigate to="/login" replace />;
+  // Sign-in sends them back to where they were, not to the dashboard.
+  if (!user) return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}` }} />;
   return <Layout />;
 }
 

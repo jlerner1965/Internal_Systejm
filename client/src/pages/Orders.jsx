@@ -156,14 +156,14 @@ function OrderDetail({ orderId, onClose, onChanged, onEdit }) {
           {s === 'draft' && (
             <>
               <button className="btn" onClick={() => onEdit(order)}>Edit</button>
-              <button className="btn danger" onClick={() => act(`/orders/${order.id}/cancel`)}>Cancel order</button>
+              <button className="btn danger" onClick={() => window.confirm(`Cancel order ${order.order_number}? A cancelled order cannot be reopened.`) && act(`/orders/${order.id}/cancel`)}>Cancel order</button>
               <button className="btn primary" onClick={() => act(`/orders/${order.id}/confirm`)}>Confirm</button>
             </>
           )}
           {s === 'confirmed' && (
             <>
               <button className="btn ghost" onClick={() => act(`/orders/${order.id}/revert`)}>Back to draft</button>
-              <button className="btn danger" onClick={() => act(`/orders/${order.id}/cancel`)}>Cancel order</button>
+              <button className="btn danger" onClick={() => window.confirm(`Cancel order ${order.order_number}? A cancelled order cannot be reopened.`) && act(`/orders/${order.id}/cancel`)}>Cancel order</button>
               {!order.invoice && <button className="btn" onClick={() => act(`/orders/${order.id}/invoice`)}>Create invoice</button>}
               <button className="btn primary" onClick={() => act(`/orders/${order.id}/fulfill`)}>Fulfill (issue stock)</button>
             </>

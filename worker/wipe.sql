@@ -1,6 +1,7 @@
 -- Go-live wipe: removes ALL rows (practice data included) so seed-real.sql
 -- can load into an empty database. Child tables first so foreign keys never
 -- dangle mid-batch. D1 Time Travel can restore the pre-wipe state for 30 days.
+DELETE FROM login_attempts;
 DELETE FROM ad_results;
 DELETE FROM ad_campaigns;
 DELETE FROM web_reports;

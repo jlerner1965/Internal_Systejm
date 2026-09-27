@@ -15,7 +15,7 @@ for (const suffix of ['', '-wal', '-shm']) fs.rmSync(DB_PATH + suffix, { force: 
 process.env.DB_PATH = DB_PATH;
 
 const { app } = require('../src/app');
-const { get, all } = require('../src/db');
+const { get, all, run } = require('../src/db');
 
 let base, server, manager, admin, nick, staff;
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n').toString('base64');
@@ -157,7 +157,8 @@ test('the register shows the link in both directions', async () => {
   const quoteRow = list.body.find((d) => d.id === global.quoteId);
   const invRow = list.body.find((d) => d.id === global.invoiceDocId);
   assert.equal(invRow.source_document_number, global.quoteNumber, 'the invoice points back at the quote');
-  assert.equal(quoteRow.converted_to_number, null, 'the quote points forward once the invoice is numbered');
+  const invNumber = get('SELECT invoice_number FROM invoices WHERE id = ?', global.convertedInvoiceId).invoice_number;
+  assert.equal(quoteRow.converted_to_number, invNumber, 'the quote points at its invoice from the moment of conversion');
   assert.equal(quoteRow.status, 'issued', 'the quote is untouched — it was sent to a customer');
 });
 
@@ -199,9 +200,20 @@ test('only a quote can be converted', async () => {
   assert.match(r.body.error, /Only a quote/);
 });
 
-test('a quote with no lines cannot be converted', async () => {
-  const empty = await issuedQuote(manager, payloadFor({ lines: [], subtotal: 0, total: 0 }));
-  const r = await manager('POST', `/documents/${empty.id}/convert`, {});
+test('a quote with no lines cannot be registered, and an old one cannot be converted', async () => {
+  const refused = await manager('POST', '/documents', {
+    doc_type: 'quote', title: 'Empty quotation', linked_type: 'customer', linked_id: customerId,
+    payload: payloadFor({ lines: [], subtotal: 0, total: 0 }),
+  });
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.error, /at least one priced line/);
+  // One stored before quotes were priced on the server still meets the guard.
+  const legacy = run(
+    `INSERT INTO documents (doc_type, title, linked_type, linked_id, payload_json, brand_version, status, doc_number, created_by)
+     VALUES ('quote', 'Legacy empty quotation', 'customer', ?, ?, 1, 'issued', 'QTE-2026-9999', 1)`,
+    customerId, JSON.stringify(payloadFor({ lines: [], subtotal: 0, total: 0 }))
+  );
+  const r = await manager('POST', `/documents/${Number(legacy.lastInsertRowid)}/convert`, {});
   assert.equal(r.status, 409);
   assert.match(r.body.error, /no line items/);
 });
