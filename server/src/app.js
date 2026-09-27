@@ -14,6 +14,7 @@ primeDocSequences(db);
 
 const { authRequired } = require('./auth');
 const masters = require('./routes/masters');
+const locker = require('./routes/locker');
 
 const app = express();
 app.disable('x-powered-by');
@@ -28,6 +29,8 @@ app.use('/api/warehouses', authRequired, masters.warehouses);
 app.use('/api/sites', authRequired, masters.sites);
 app.use('/api/customers', authRequired, masters.customers);
 app.use('/api/equipment', authRequired, masters.equipment);
+app.use('/api/locker/domains', authRequired, locker.domains);
+app.use('/api/locker/links', authRequired, locker.links);
 app.use('/api/inventory', authRequired, require('./routes/inventory'));
 app.use('/api/production', authRequired, require('./routes/production'));
 app.use('/api/orders', authRequired, require('./routes/orders'));

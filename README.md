@@ -54,6 +54,21 @@ npm run dev:client    # UI on :5173 (proxies /api to :4000)
 outstanding receivables, logistics, and the expense-approval queue; production
 chart (last 6 months), low-stock alerts, recent movements, active shipments.
 
+**Asset Locker** — what the company holds outside this system, in one place.
+*Domains*: every domain AragoCor owns, with its registrar, DNS host, expiry
+date, auto-renew and who holds the registrar login. A pasted web address is
+reduced to its domain (`https://www.AragoCorMinerals.com/about` →
+`aragocorminerals.com`), so the same domain cannot be listed twice. Renewal
+status is computed from the dates, and the dashboard warns when a domain has
+expired, expires within 30 days with auto-renew off, or has passed its
+auto-renew date with no new date recorded (a declined card is how auto-renew
+fails). *Links*: a library of links to where things live — the RFP tracker,
+the audit history, shared folders — on free-text category shelves, each with an
+owner and notes. Every entry is clickable, so a link must be http(s): a
+`javascript:` or `data:` link is refused, and so is one with a login embedded
+in it. The locker records who holds a login, never the password. Everyone can
+look; managers add and edit. Files themselves belong in Documents.
+
 **Inventory** — product catalog (bulk / super sacks / 50 lb bags / fines, each
 with price and low-stock threshold), warehouses, current stock by warehouse,
 and a full movement ledger (receipts, issues, adjustments, transfers). Stock
@@ -196,6 +211,7 @@ reconciliation against the hand-built 7/15/2026 sheet:
 | Record movements, production, shipments, maintenance | ✓ | ✓ | ✓ |
 | Submit expenses (and own drafts) | ✓ | ✓ | ✓ |
 | Create/edit master data, orders, invoices, payments | | ✓ | ✓ |
+| Add, edit & remove Asset Locker domains and links | | ✓ | ✓ |
 | Approve/reject expenses, mark them paid | | ✓ | ✓ |
 | Edit plan tables, budgets & payment-schedule exports | | ✓ | ✓ |
 | Draft documents; view the brand | ✓ | ✓ | ✓ |
@@ -251,6 +267,7 @@ worker/            Cloudflare Workers + D1 port (production) — same rules
 grades auto-approve; ship requires a COA + tracking; closing requires an outcome) · `GET /api/samples/metrics`
 `GET|POST /api/documents` (+ `/upload`, `/:id/submit /approve /reject /issue /revise /void`,
 `/:id/convert`, `GET /:id/file[?version=]`, `GET /:id/files`, `GET /invoice-data/:invoiceId`, `GET /tds-format`; list filters `?type= &status= &customer_id= &from= &to= &q=`) · `GET /api/brand` (+ `POST` admin, `/versions/:v`, `/versions/:v/restore`)
+`GET|POST|PUT|DELETE /api/locker/domains|links` (domains list with `renewal` — `expired`, `check`, `due`, `unknown`, `ok` — and `days_left`)
 `GET /api/dashboard` · `GET|POST|PUT /api/users` (admin)
 
 ## Follow-ups

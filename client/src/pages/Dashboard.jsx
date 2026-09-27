@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { useLoad, PageHeader, Badge, StatusBadge } from '../components/ui.jsx';
+import { useLoad, PageHeader, Badge, StatusBadge, RENEWAL_ALERTS, renewalText } from '../components/ui.jsx';
 import { fmtNum, fmtQty, fmtMoneyCompact, fmtMoney, fmtDate, monthLabel } from '../format.js';
 
 // Brand teal stepped into the chart-legal lightness/chroma band (validated).
@@ -219,6 +219,7 @@ export default function Dashboard() {
   const { user } = useAuth();
   const { data, error, loading } = useLoad(() => api('/dashboard'));
   const { data: samples } = useLoad(() => api('/samples/metrics'));
+  const { data: domains } = useLoad(() => api('/locker/domains'));
 
   if (loading) return <div className="splash">Loading dashboard…</div>;
   if (error) return <div className="banner error">{error}</div>;
@@ -228,10 +229,21 @@ export default function Dashboard() {
   const samplePipeline = samples
     ? samples.pipeline.requested + samples.pipeline.approved + samples.pipeline.pulled + samples.pipeline.shipped
     : 0;
+  // Only domains someone has to act on — a lapsed one takes the website and its
+  // mail down with it. "Expiry not recorded" stays on the locker page.
+  const renewals = (domains || []).filter((d) => RENEWAL_ALERTS.includes(d.renewal));
 
   return (
     <>
       <PageHeader title={`Welcome back, ${firstName}`} sub="Company overview — inventory, sales and operations at a glance" />
+
+      {renewals.length > 0 && (
+        <div className={`banner ${renewals.some((d) => d.renewal === 'expired') ? 'error' : 'warn'}`}>
+          <strong>{renewals.length === 1 ? 'A domain needs attention' : `${renewals.length} domains need attention`}:</strong>{' '}
+          {renewals.map((d) => `${d.domain} ${renewalText(d)}`).join(' · ')}
+          {' · '}<Link to="/locker">open the Asset Locker</Link>
+        </div>
+      )}
 
       <div className="stat-grid">
         <div className="stat">

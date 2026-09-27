@@ -12,6 +12,7 @@ const TABLES = [
   'expenses', 'expense_approvals', 'budgets',
   'site_inputs', 'site_markets', 'equipment_schedule', 'site_obligations',
   'contacts', 'samples', 'sample_followups', // sample_documents holds blobs — excluded like attachments
+  'domains', 'asset_links',
 ];
 
 const router = new Hono();

@@ -88,6 +88,16 @@ mechanism for this is `patches/live.sql`: fill it with the migration, run the
 and empty the file in a follow-up commit once applied (runs 9 and 14 set the
 pattern).
 
+A **new table** needs no patch. `schema.sql` is all `CREATE ... IF NOT EXISTS`
+and the schema step applies it on every run, so a table the live database has
+never had is created by the next deploy and nothing else is touched. That is
+how the Asset Locker's `domains` and `asset_links` arrive: run the action with
+`seed: skip`, and check the schema step printed `schema applied`. It prints
+"skipped" on any failure (usually a token without D1 permission), and then the
+tables are not there yet.
+`patches/live.sql` stays for changing tables that already exist (a new column,
+a rebuilt CHECK) and for data.
+
 **The documents module is live** as of run 27 (2026-09-02). It took two runs, and
 the reason is worth keeping: run 26 applied the schema and the data patch but its
 Worker deploy failed, because R2 was not switched on for the Cloudflare account

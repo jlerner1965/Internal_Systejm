@@ -521,6 +521,50 @@ CREATE TABLE IF NOT EXISTS document_files (
   UNIQUE (document_id, version)
 );
 CREATE INDEX IF NOT EXISTS idx_document_files_doc ON document_files(document_id, version);
+
+-- ---- Asset locker: what the company holds outside this system --------------
+-- Two registers people otherwise keep in their heads or dig out of old chats:
+-- every domain AragoCor owns, and links to where things live — the RFP
+-- tracker, the audit history, the shared drive. A row records where an asset
+-- is and who looks after it. It never holds a password: a login belongs in a
+-- password manager, and the locker says whose it is.
+
+-- A lapsed domain takes the website and any mailbox on it down with it, and
+-- anyone can register it the day it drops. The expiry date is what the renewal
+-- warning reads (routes/locker.js), so NULL means "nobody has checked yet".
+CREATE TABLE IF NOT EXISTS domains (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  -- Stored normalized — lower case, no scheme, path or leading www. — so the
+  -- same domain pasted two ways is caught by UNIQUE rather than listed twice.
+  domain TEXT NOT NULL UNIQUE,
+  registrar TEXT,
+  expires_on TEXT,
+  auto_renew INTEGER NOT NULL DEFAULT 0 CHECK (auto_renew IN (0, 1)),
+  dns_host TEXT,
+  purpose TEXT,
+  -- Who holds the registrar login: a person, never the credential.
+  managed_by TEXT,
+  notes TEXT,
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- The link library. Categories are free text: unlike expense categories they
+-- carry no rules, so the list can grow without a table rebuild on D1.
+CREATE TABLE IF NOT EXISTS asset_links (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  -- http(s) only, checked on write: every row is rendered as a clickable link.
+  url TEXT NOT NULL,
+  category TEXT NOT NULL,
+  -- Who keeps the thing behind the link current.
+  owner TEXT,
+  notes TEXT,
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `;
 
 // ---- in-place upgrade of pre-Plan-module databases --------------------------

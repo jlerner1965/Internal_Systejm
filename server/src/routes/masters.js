@@ -5,8 +5,13 @@ const { bad, isStr, isNonNeg, isNum, isDate, isId } = require('../validate');
 
 // Generic CRUD router for master-data entities. Reads are open to all roles;
 // writes require manager. `parse` returns a column->value object or null after
-// sending a 400. `inUse` returns a message blocking deletion, or null.
-function crudRouter({ table, orderBy = 'name', listSql, parse, inUse }) {
+// sending a 400; it also gets the request, for tables that record who made the
+// change. `inUse` returns a message blocking deletion, or null. `conflict` is
+// the 409 message when a UNIQUE column collides.
+function crudRouter({
+  table, orderBy = 'name', listSql, parse, inUse,
+  conflict = 'A record with that name/code already exists',
+}) {
   const router = express.Router();
 
   const byId = (id) => get(`SELECT * FROM ${table} WHERE id = ?`, id);
@@ -16,7 +21,7 @@ function crudRouter({ table, orderBy = 'name', listSql, parse, inUse }) {
   });
 
   router.post('/', requireRole('manager'), (req, res) => {
-    const row = parse(req.body || {}, res);
+    const row = parse(req.body || {}, res, req);
     if (!row) return;
     const cols = Object.keys(row);
     try {
@@ -26,7 +31,7 @@ function crudRouter({ table, orderBy = 'name', listSql, parse, inUse }) {
       );
       res.status(201).json(byId(Number(r.lastInsertRowid)));
     } catch (err) {
-      if (/UNIQUE constraint/.test(err.message)) return res.status(409).json({ error: 'A record with that name/code already exists' });
+      if (/UNIQUE constraint/.test(err.message)) return res.status(409).json({ error: conflict });
       throw err;
     }
   });
@@ -34,14 +39,14 @@ function crudRouter({ table, orderBy = 'name', listSql, parse, inUse }) {
   router.put('/:id', requireRole('manager'), (req, res) => {
     const id = Number(req.params.id);
     if (!byId(id)) return res.status(404).json({ error: 'Not found' });
-    const row = parse(req.body || {}, res);
+    const row = parse(req.body || {}, res, req);
     if (!row) return;
     const cols = Object.keys(row);
     try {
       run(`UPDATE ${table} SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, ...cols.map((c) => N(row[c])), id);
       res.json(byId(id));
     } catch (err) {
-      if (/UNIQUE constraint/.test(err.message)) return res.status(409).json({ error: 'A record with that name/code already exists' });
+      if (/UNIQUE constraint/.test(err.message)) return res.status(409).json({ error: conflict });
       throw err;
     }
   });
@@ -283,4 +288,4 @@ equipment.delete('/:id/maintenance/:logId', requireRole('manager'), (req, res) =
   res.json({ ok: true });
 });
 
-module.exports = { minerals, warehouses, sites, customers, equipment };
+module.exports = { minerals, warehouses, sites, customers, equipment, crudRouter };

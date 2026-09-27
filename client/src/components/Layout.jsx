@@ -5,7 +5,15 @@ import { api } from '../api.js';
 import { Icon, Modal, Field } from './ui.jsx';
 
 const NAV = [
-  { section: null, items: [{ to: '/', label: 'Dashboard', icon: 'dashboard', end: true }] },
+  {
+    section: null,
+    items: [
+      { to: '/', label: 'Dashboard', icon: 'dashboard', end: true },
+      // Where everything outside this system lives — next to the dashboard
+      // because it is where people come looking for things.
+      { to: '/locker', label: 'Asset Locker', icon: 'lock' },
+    ],
+  },
   {
     section: 'Inventory',
     items: [

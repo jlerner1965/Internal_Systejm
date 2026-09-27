@@ -535,5 +535,58 @@ assert.equal(restored.status, 200, JSON.stringify(restored.data));
 assert.equal(restored.data.version, 3, 'a restore moves forward rather than rewriting history');
 assert.equal(restored.data.colors.aqua, '#42A7B9');
 
+// ---- Asset locker -----------------------------------------------------------
+// The rules are the Express side's (server/test/locker.test.js walks every
+// edge). What the port has to prove is that the renewal status comes out of
+// D1's date functions, the change is stamped from the Hono context, and the
+// JSON backup — the restore path on D1 — carries both tables.
+const inDays = (n) => {
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+assert.equal((await call('POST', '/api/locker/domains', { cookie: andrew, body: { domain: 'staff.example' } })).status, 403);
+const domain = await call('POST', '/api/locker/domains', { cookie: shane, body: {
+  domain: 'https://www.AragoCorMinerals.com/about', registrar: 'GoDaddy', expires_on: inDays(10), auto_renew: false,
+} });
+assert.equal(domain.status, 201, JSON.stringify(domain.data));
+assert.equal(domain.data.domain, 'aragocorminerals.com', 'a pasted address reduces to its domain');
+const repeat = await call('POST', '/api/locker/domains', { cookie: nick, body: { domain: 'ARAGOCORMINERALS.COM' } });
+assert.equal(repeat.status, 409);
+assert.equal(repeat.data.error, 'That domain is already in the locker');
+await call('POST', '/api/locker/domains', { cookie: shane, body: { domain: 'lapsed.example', expires_on: inDays(-2), auto_renew: true } });
+const lockerDomains = Object.fromEntries(
+  (await call('GET', '/api/locker/domains', { cookie: andrew })).data.map((d) => [d.domain, d])
+);
+assert.equal(lockerDomains['aragocorminerals.com'].renewal, 'due');
+assert.equal(lockerDomains['aragocorminerals.com'].days_left, 10);
+assert.equal(lockerDomains['aragocorminerals.com'].updated_by_name, 'Shane (Site Lead — Stockton)');
+assert.equal(lockerDomains['lapsed.example'].renewal, 'check', 'past its date on auto-renew: confirm it');
+
+const scriptLink = await call('POST', '/api/locker/links', { cookie: shane, body: {
+  title: 'RFP tracker', url: 'javascript:alert(document.cookie)', category: 'Sales & bids',
+} });
+assert.equal(scriptLink.status, 400, 'a javascript: link is never stored');
+const loginLink = await call('POST', '/api/locker/links', { cookie: shane, body: {
+  title: 'RFP tracker', url: 'https://andrew:hunter2@tracker.example.com', category: 'Sales & bids',
+} });
+assert.equal(loginLink.status, 400, 'nor is a password inside one');
+const rfp = await call('POST', '/api/locker/links', { cookie: shane, body: {
+  title: 'RFP tracker', url: 'docs.google.com/spreadsheets/d/abc', category: 'Sales & bids', owner: 'Andrew',
+} });
+assert.equal(rfp.status, 201, JSON.stringify(rfp.data));
+assert.equal(rfp.data.url, 'https://docs.google.com/spreadsheets/d/abc');
+const rfpEdit = await call('PUT', `/api/locker/links/${rfp.data.id}`, { cookie: nick, body: { ...rfp.data, title: 'RFP tracker 2027' } });
+assert.equal(rfpEdit.status, 200, JSON.stringify(rfpEdit.data));
+const lockerLinks = (await call('GET', '/api/locker/links', { cookie: andrew })).data;
+assert.equal(lockerLinks.find((l) => l.id === rfp.data.id).title, 'RFP tracker 2027');
+assert.equal(lockerLinks.find((l) => l.id === rfp.data.id).updated_by_name, 'Nick (Finance)');
+assert.equal((await call('DELETE', `/api/locker/links/${rfp.data.id}`, { cookie: andrew })).status, 403);
+
+const lockerBackup = await call('GET', '/api/backup', { cookie: adminC });
+assert.equal(lockerBackup.status, 200);
+assert.equal(lockerBackup.data.tables.domains.length, 2, 'the backup carries the domains');
+assert.equal(lockerBackup.data.tables.asset_links.length, 1, 'and the links');
+
 console.log('WORKER SMOKE TEST PASSED');
 for (const s of ['', '-wal', '-shm']) fs.rmSync(dbPath + s, { force: true });

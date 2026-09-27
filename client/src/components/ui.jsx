@@ -26,6 +26,8 @@ const ICON_PATHS = {
   palette: 'M12 22a10 10 0 1 1 0-20c5.5 0 10 3.8 10 8.5 0 3-2.5 4.5-5 4.5h-1.8a1.7 1.7 0 0 0-1.2 2.9c.3.4.5.9.5 1.4 0 1.5-1.3 2.7-2.5 2.7zM7 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM9.5 8.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM15 7.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2z',
   folder: 'M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z',
   download: 'M12 3v12M7.5 10.5 12 15l4.5-4.5M4 19h16',
+  lock: 'M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM8 11V7a4 4 0 0 1 8 0v4',
+  external: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3',
 };
 
 export function Icon({ name, size = 16 }) {
@@ -74,8 +76,8 @@ const STATUS_KIND = {
   requested: 'warn', pulled: 'info', shipped: 'info',
 };
 
-export function Badge({ kind = 'muted', children }) {
-  return <span className={`badge ${kind}`}>{children}</span>;
+export function Badge({ kind = 'muted', title, children }) {
+  return <span className={`badge ${kind}`} title={title}>{children}</span>;
 }
 
 export function StatusBadge({ status }) {
@@ -97,6 +99,42 @@ export function SourceBadge({ status, note }) {
 }
 
 export const SOURCE_OPTIONS = Object.entries(SOURCE_LABELS).map(([value, label]) => ({ value, label }));
+
+// Renewal status of a domain in the asset locker. The server works it out from
+// the expiry date and auto-renew (routes/locker.js), so the locker page and
+// the dashboard read the same answer; these only put it into words.
+export const RENEWAL_ALERTS = ['expired', 'check', 'due'];
+
+const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
+
+export function renewalText(d) {
+  const n = d.days_left;
+  switch (d.renewal) {
+    case 'expired': return n === -1 ? 'expired yesterday' : `expired ${days(-n)} ago`;
+    case 'check': return 'auto-renew date has passed';
+    case 'due': return n === 0 ? 'expires today' : `expires in ${days(n)}`;
+    case 'unknown': return 'expiry not recorded';
+    default: return d.auto_renew ? 'auto-renews' : 'manual renewal';
+  }
+}
+
+const RENEWAL_KIND = { expired: 'danger', check: 'warn', due: 'warn', unknown: 'muted' };
+const RENEWAL_HINT = {
+  check: 'Auto-renew is on, but the recorded expiry date has passed. A declined card is how '
+    + 'auto-renew fails: confirm it renewed at the registrar, then record the new date.',
+  due: 'Auto-renew is off — someone has to renew this at the registrar.',
+  unknown: 'Record the expiry date so the locker can warn before it lapses.',
+};
+
+export function RenewalBadge({ domain: d }) {
+  const text = renewalText(d);
+  const kind = RENEWAL_KIND[d.renewal] || (d.auto_renew ? 'ok' : 'muted');
+  return (
+    <Badge kind={kind} title={RENEWAL_HINT[d.renewal]}>
+      {d.renewal === 'check' ? 'confirm renewal' : text}
+    </Badge>
+  );
+}
 
 // ---- modal ------------------------------------------------------------------
 export function Modal({ title, onClose, children, footer, size }) {
