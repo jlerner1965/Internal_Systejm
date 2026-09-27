@@ -355,3 +355,23 @@ textarea.input { resize: vertical; min-height: 58px; }
 /* A voided document stays in the register — it must not read as a live one. */
 .table tbody tr.voided td { color: var(--ink-3); }
 .table tbody tr.voided td.strong { text-decoration: line-through; }
+
+/* ---- asset locker ------------------------------------------------------------ */
+.locker-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 20px 0 10px; }
+.locker-head h2 { font-family: var(--font-serif); font-size: 16px; font-weight: 600; display: flex; align-items: baseline; gap: 8px; }
+.locker-head .count { font-family: var(--font-mono); font-size: 12px; font-weight: 500; color: var(--ink-3); }
+.table .cell-sub { font-size: 11.5px; color: var(--ink-3); margin-top: 2px; }
+.locker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.locker-links { list-style: none; margin: 0; padding: 0; }
+.locker-links li { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--border); }
+.locker-links li:first-child { padding-top: 0; }
+.locker-links li:last-child { border-bottom: none; padding-bottom: 0; }
+.locker-links .body { min-width: 0; flex: 1; }
+.locker-links a.title { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; font-weight: 600; }
+.locker-links a.title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.locker-links a.title:hover span { text-decoration: underline; }
+.locker-links a.title .icon { flex: none; color: var(--ink-3); }
+.locker-links .meta { font-size: 11.5px; color: var(--ink-3); margin-top: 2px; overflow-wrap: anywhere; }
+.locker-links .notes { font-size: 12px; color: var(--ink-2); margin-top: 3px; overflow-wrap: anywhere; }
+.locker-links .actions { display: flex; flex: none; }
+.form-note { font-size: 12px; color: var(--ink-3); margin: 0 0 10px; }

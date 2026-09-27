@@ -5,8 +5,13 @@ import { badReq, isStr, isNum, isNonNeg, isDate, isId, readBody } from '../valid
 
 // Generic CRUD router for master-data entities, mirroring the Express factory.
 // Reads are open to all roles; writes require manager. `parse` returns a
-// column->value object or throws a 400. `inUse` returns a blocking message or null.
-function crudRouter({ table, orderBy = 'name', listSql, parse, inUse }) {
+// column->value object or throws a 400; it also gets the context, for tables
+// that record who made the change. `inUse` returns a blocking message or null.
+// `conflict` is the 409 message when a UNIQUE column collides.
+export function crudRouter({
+  table, orderBy = 'name', listSql, parse, inUse,
+  conflict = 'A record with that name/code already exists',
+}) {
   const router = new Hono();
 
   const byId = (id) => get(`SELECT * FROM ${table} WHERE id = ?`, id);
@@ -16,7 +21,7 @@ function crudRouter({ table, orderBy = 'name', listSql, parse, inUse }) {
   );
 
   router.post('/', requireRole('manager'), async (c) => {
-    const row = await parse(await readBody(c));
+    const row = await parse(await readBody(c), c);
     const cols = Object.keys(row);
     try {
       const r = await run(
@@ -25,7 +30,7 @@ function crudRouter({ table, orderBy = 'name', listSql, parse, inUse }) {
       );
       return c.json(await byId(Number(r.lastInsertRowid)), 201);
     } catch (err) {
-      if (/UNIQUE constraint/.test(String(err?.message))) return c.json({ error: 'A record with that name/code already exists' }, 409);
+      if (/UNIQUE constraint/.test(String(err?.message))) return c.json({ error: conflict }, 409);
       throw err;
     }
   });
@@ -33,13 +38,13 @@ function crudRouter({ table, orderBy = 'name', listSql, parse, inUse }) {
   router.put('/:id', requireRole('manager'), async (c) => {
     const id = Number(c.req.param('id'));
     if (!(await byId(id))) return c.json({ error: 'Not found' }, 404);
-    const row = await parse(await readBody(c));
+    const row = await parse(await readBody(c), c);
     const cols = Object.keys(row);
     try {
       await run(`UPDATE ${table} SET ${cols.map((col) => `${col} = ?`).join(', ')} WHERE id = ?`, ...cols.map((col) => N(row[col])), id);
       return c.json(await byId(id));
     } catch (err) {
-      if (/UNIQUE constraint/.test(String(err?.message))) return c.json({ error: 'A record with that name/code already exists' }, 409);
+      if (/UNIQUE constraint/.test(String(err?.message))) return c.json({ error: conflict }, 409);
       throw err;
     }
   });
