@@ -27,10 +27,12 @@ const GENERATED = {
 };
 
 // What the vault will take on top of that: a lab COA or a signed contract
-// arrives as often as a scan as it does a PDF.
+// arrives as often as a scan as it does a PDF, and Google Analytics and Google
+// Ads export their reports as CSV.
 const UPLOADED = {
   ...GENERATED,
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp',
+  csv: 'text/csv',
 };
 
 function decodeFile(b, formats = GENERATED) {

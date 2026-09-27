@@ -20,6 +20,8 @@ import Users from './pages/Users.jsx';
 import Brand from './pages/Brand.jsx';
 import Documents from './pages/Documents.jsx';
 import Locker from './pages/Locker.jsx';
+import Website from './pages/Website.jsx';
+import Ads from './pages/Ads.jsx';
 import Help from './pages/Help.jsx';
 
 function Protected() {
@@ -45,6 +47,8 @@ export default function App() {
           <Route path="/samples" element={<Samples />} />
           <Route path="/orders" element={<Orders />} />
           <Route path="/invoices" element={<Invoices />} />
+          <Route path="/marketing/website" element={<Website />} />
+          <Route path="/marketing/ads" element={<Ads />} />
           <Route path="/expenses" element={<Expenses />} />
           <Route path="/plan" element={<Plan />} />
           <Route path="/sites" element={<Sites />} />

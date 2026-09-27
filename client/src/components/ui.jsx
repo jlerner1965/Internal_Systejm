@@ -31,6 +31,8 @@ const ICON_PATHS = {
   lock: 'M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM8 11V7a4 4 0 0 1 8 0v4',
   external: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3',
   help: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01',
+  globe: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z',
+  megaphone: 'M3 11l18-5v12L3 14v-3zM11.6 16.8a3 3 0 1 1-5.8-1.6',
   arrowRight: 'M5 12h14M13 6l6 6-6 6',
   check: 'M20 6 9 17l-5-5',
 };
@@ -79,10 +81,46 @@ const STATUS_KIND = {
   operational: 'ok', maintenance: 'warn', out_of_service: 'danger',
   pending: 'warn', approved: 'ok', rejected: 'danger',
   requested: 'warn', pulled: 'info', shipped: 'info',
+  planned: 'info', ended: 'muted',
 };
 
 export function Badge({ kind = 'muted', title, children }) {
   return <span className={`badge ${kind}`} title={title}>{children}</span>;
+}
+
+// A stat tile's change against the period before, signed and named for the
+// period it is measured against ("▲ +12% vs Aug"). Its color says whether the
+// change is good — `good` is 'up' for visits and leads, 'down' for what a lead
+// costs, 'neutral' for spend — and the arrow and sign carry the direction for
+// anyone who cannot see the color. `points` measures a percentage's change in
+// percentage points rather than as a percent of a percent.
+export function Delta({ now, before, vs, good = 'up', points = false }) {
+  if (now == null || before == null) return null;
+  const diff = now - before;
+  const dir = diff > 0 ? 'up' : diff < 0 ? 'down' : 'flat';
+  if (dir === 'flat') return <span className="delta muted">no change vs {vs}</span>;
+  const sign = dir === 'up' ? '▲ +' : '▼ −';
+  let size;
+  if (points) size = `${Math.abs(diff).toFixed(1)} pts`;
+  else if (before === 0) return <span className={`delta ${good === 'up' ? 'ok' : 'muted'}`}>▲ up from 0 in {vs}</span>;
+  else {
+    const pct = Math.abs(diff / before) * 100;
+    size = `${pct < 10 ? pct.toFixed(1) : Math.round(pct)}%`;
+  }
+  const kind = good === 'neutral' ? 'muted' : dir === good ? 'ok' : 'danger';
+  return <span className={`delta ${kind}`}>{sign}{size} vs {vs}</span>;
+}
+
+// Spend against a limit. Same thresholds as the budget meters on Expenses:
+// amber past 85%, red once over.
+export function SpendMeter({ spent, budget }) {
+  if (!budget) return null;
+  const state = spent > budget ? 'over' : spent > budget * 0.85 ? 'warn' : '';
+  return (
+    <div className={`meter ${state}`} title={`${Math.round((spent / budget) * 100)}% of the monthly budget`}>
+      <i style={{ width: `${Math.min((spent / budget) * 100, 100)}%` }} />
+    </div>
+  );
 }
 
 export function StatusBadge({ status }) {

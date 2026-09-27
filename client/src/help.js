@@ -29,6 +29,7 @@ export const ROLE_STARTS = [
       'Sending a prospect a sample: **Samples → New sample**, then log your follow-ups and close it with the outcome.',
       'Record what happens on site: stock movements, production, shipments and equipment maintenance.',
       'File outside paperwork — a COA, a certificate, a signed contract — with **Documents → Add a file**.',
+      'Looking after marketing? Early each month, add last month’s figures under **Website analytics** and **Google Ads**. The dashboard reminds you.',
     ],
   },
   {
@@ -65,7 +66,7 @@ export const GUIDES = [
     title: 'Dashboard',
     summary: 'Where your day starts: what is waiting on you, then the whole company at a glance.',
     steps: [
-      '**Needs you** lists what is waiting on you — approvals, samples to move, documents to sign off, drafts to finish. Click a line to go straight to those items.',
+      '**Needs you** lists what is waiting on you — approvals, samples to move, documents to sign off, drafts to finish, the month’s marketing figures. Click a line to go straight to those items.',
       'The buttons under it start the everyday jobs: submit an expense, request a sample, file a document.',
       'The tiles cover the whole company: stock, production, orders, money customers owe, shipments and the expense queue. A red figure needs attention; the small print says why.',
     ],
@@ -204,6 +205,38 @@ export const GUIDES = [
     ],
   },
   {
+    id: 'website', path: '/marketing/website', section: 'Marketing',
+    title: 'Website analytics',
+    summary: 'How the website did each month — visitors, how they found us, and the enquiries it brought in — copied from Google Analytics.',
+    steps: [
+      'Early each month, **Add a month** and copy last month’s figures from Google Analytics. **Where these numbers are in Google Analytics**, on the page, says where each one is.',
+      'Attach the exported report (PDF or CSV) on the same form. It is filed in Documents, so the original is always there to open.',
+      'The tiles set the latest month against the month before: green is better, red is worse, and the arrow says which way it moved.',
+      'Anyone can add or correct a month; a manager can delete one.',
+    ],
+    rules: [
+      'One report per month. To correct a month, **Edit** it.',
+      'Leave a figure empty if you do not have it — an empty figure is not a zero.',
+      'Use **What happened this month** for anything that explains a jump: a trade show, a new page, an ad campaign starting.',
+    ],
+  },
+  {
+    id: 'ads', path: '/marketing/ads', section: 'Marketing', ordered: true,
+    title: 'Google Ads',
+    summary: 'Our Google Ads campaigns: what each is for, what it may spend, and what it cost and brought in each month.',
+    steps: [
+      'Approve the money first: **Expenses & Budgets → Submit expense**, category Marketing, vendor “Google Ads”, dated in the month the ads run. Google charges the card by itself, so this is the only approval the spend gets.',
+      '**New campaign** — named as it is in Google Ads, with its goal, the page the ads send people to, and the approved monthly budget.',
+      'Early each month, **Add a month’s results** for each campaign that ran: Impr., Clicks, Cost and Conversions from Google Ads → Campaigns, last month.',
+    ],
+    rules: [
+      'The page works out the click-through rate, cost per click and cost per conversion, and sets each month against the one before.',
+      'If a month’s spend is more than Expenses approved for it, a warning says so, with a button that fills in the expense for the difference.',
+      'A campaign with results cannot be deleted. Set it to **Ended** instead, so its history stays.',
+      'Clicks can never be more than impressions — if the form says so, the two were swapped.',
+    ],
+  },
+  {
     id: 'expenses', path: '/expenses', section: 'Finance',
     title: 'Expenses & Budgets',
     summary: 'Every dollar the company spends starts here, is approved here and is marked paid here. If it is not in here, it is not approved.',
@@ -308,7 +341,7 @@ export const GUIDES = [
   },
 ];
 
-export const SECTIONS = ['Getting around', 'Inventory', 'Sales', 'Finance', 'Operations', 'Settings', 'Administration'];
+export const SECTIONS = ['Getting around', 'Inventory', 'Sales', 'Marketing', 'Finance', 'Operations', 'Settings', 'Administration'];
 
 // A trailing slash is the same page: the Express server redirects /brand to
 // /brand/, because public/brand/ also holds the logo files.
@@ -326,23 +359,35 @@ export const FIXES = [
   ['A wrong order, shipment or invoice', 'A manager deletes it: orders and shipments while draft or scheduled, or after cancelling; an invoice until it has a payment. After that, the invoice is voided instead.'],
   ['A wrong document', 'A manager voids it, with a reason. It keeps its number and stays in the list.'],
   ['A wrong budget or plan figure', 'Type the right number and say why in its note, or set it back to Needs a number.'],
+  ['A wrong website or ad figure', 'Anyone can **Edit** that month and type the right number. A manager can delete a month entered by mistake.'],
 ];
 
 export const GLOSSARY = [
   ['Approval tier', 'How many approvals an expense or document needs, set by its amount (see Expenses & Budgets).'],
+  ['Avg. CPC', 'Average cost per click: what the ads cost, divided by the clicks they got.'],
   ['Capital purchase', 'Buying equipment outright, not renting or leasing it. Always the top approval tier.'],
+  ['Clicks', 'How many times people clicked an ad through to our website.'],
   ['COA', 'Certificate of Analysis: the lab report for a production lot. A sample cannot ship without one.'],
   ['Confirmed · Estimate · Needs a number', 'How solid a planning figure is: backed by a document; our best number; no number yet (it warns, but never blocks).'],
+  ['Conversion', 'Something Google Ads counts as a result of an ad — for us, an enquiry from someone who clicked one. It can have decimals, because Google shares the credit between ads.'],
+  ['Cost per conversion', 'What each conversion cost: the month’s ad spend divided by its conversions.'],
+  ['CTR', 'Click-through rate: the share of the people shown an ad who clicked it.'],
   ['Draft', 'Saved but not yet submitted (an expense) or not yet issued (a document).'],
+  ['Engagement rate', 'The share of website visits in which someone actually engaged: stayed at least 10 seconds, viewed a second page, or did a key event.'],
   ['Escalated', 'No decision for 48 hours. An executive may then decide alone, except on a capital purchase.'],
   ['FOB & Freight', 'The price of the cargo as loaded at the port of origin (Free On Board), plus the ocean freight to bring it here. The Plan tracks what is still owed.'],
+  ['Impressions', 'How many times an ad was shown (“Impr.” in Google Ads).'],
   ['Issued', 'Official: numbered, approved and filed. An issued document is voided, never edited or deleted.'],
+  ['Key event', 'Something on the website Google Analytics counts as a result, such as sending the contact form. Google used to call these conversions.'],
   ['Lot number', 'Which production batch a sample or shipment came from.'],
   ['OMRI listing', 'The certificate that a product may be used in organic growing.'],
   ['Pipeline stage', 'Prospect, sampling, spec approved, customer. It moves by itself as samples progress.'],
   ['Related series', 'Purchases from the same vendor in the same category within 7 days, approved at their combined amount.'],
   ['Segment', 'The market a sample is for: aquaculture, ag & poultry, oilfield, water treatment, filler, cement, or other.'],
+  ['Session', 'One visit to the website. One person can make several.'],
   ['Site code', 'A site’s short code, such as CA-STK-01 (state, place, number). Every expense and budget carries one.'],
   ['TDS', 'Technical Data Sheet: a product’s published specifications, with the test methods behind them.'],
+  ['Users', 'The number of different people who visited the website (“Active users” in Google Analytics).'],
+  ['Views', 'Pages viewed on the website, counting every repeat.'],
   ['Void', 'Withdrawn. A voided document keeps its number and stays in the list, struck through.'],
 ];

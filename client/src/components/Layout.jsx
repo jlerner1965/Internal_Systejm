@@ -35,6 +35,15 @@ const NAV = [
     ],
   },
   {
+    // Copied in monthly from Google Analytics and Google Ads. The ad money
+    // itself is approved in Expenses, like any other spend.
+    section: 'Marketing',
+    items: [
+      { to: '/marketing/website', label: 'Website analytics', icon: 'globe' },
+      { to: '/marketing/ads', label: 'Google Ads', icon: 'megaphone' },
+    ],
+  },
+  {
     section: 'Finance',
     items: [
       { to: '/expenses', label: 'Expenses & Budgets', icon: 'dollar' },

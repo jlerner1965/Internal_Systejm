@@ -4,13 +4,16 @@ import { requireRole } from '../auth.js';
 import { badReq, isStr, isNum, isNonNeg, isDate, isId, readBody } from '../validate.js';
 
 // Generic CRUD router for master-data entities, mirroring the Express factory.
-// Reads are open to all roles; writes require manager. `parse` returns a
+// Reads are open to all roles; writes require manager unless `writeRole` says
+// otherwise (records a staff role keeps, such as marketing figures), and
+// deletes require `deleteRole`, which defaults to the write role. `parse` returns a
 // column->value object or throws a 400; it also gets the context, for tables
 // that record who made the change. `inUse` returns a blocking message or null.
 // `conflict` is the 409 message when a UNIQUE column collides.
 export function crudRouter({
   table, orderBy = 'name', listSql, parse, inUse,
   conflict = 'A record with that name/code already exists',
+  writeRole = 'manager', deleteRole = writeRole,
 }) {
   const router = new Hono();
 
@@ -20,7 +23,7 @@ export function crudRouter({
     c.json(listSql ? await all(listSql) : await all(`SELECT * FROM ${table} ORDER BY ${orderBy}`))
   );
 
-  router.post('/', requireRole('manager'), async (c) => {
+  router.post('/', requireRole(writeRole), async (c) => {
     const row = await parse(await readBody(c), c);
     const cols = Object.keys(row);
     try {
@@ -35,7 +38,7 @@ export function crudRouter({
     }
   });
 
-  router.put('/:id', requireRole('manager'), async (c) => {
+  router.put('/:id', requireRole(writeRole), async (c) => {
     const id = Number(c.req.param('id'));
     if (!(await byId(id))) return c.json({ error: 'Not found' }, 404);
     const row = await parse(await readBody(c), c);
@@ -49,7 +52,7 @@ export function crudRouter({
     }
   });
 
-  router.delete('/:id', requireRole('manager'), async (c) => {
+  router.delete('/:id', requireRole(deleteRole), async (c) => {
     const id = Number(c.req.param('id'));
     if (!(await byId(id))) return c.json({ error: 'Not found' }, 404);
     const blocked = inUse ? await inUse(id) : null;

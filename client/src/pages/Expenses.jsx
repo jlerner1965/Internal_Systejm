@@ -18,6 +18,22 @@ function requirementLabel(e) {
   return `${e.approvedCount}/${e.requirement.count} approvals${admins}`;
 }
 
+// What a link may fill in on a new expense (?new=1&vendor=…) — the Google Ads
+// page hands over the vendor, category, amount and purpose it has worked out.
+// Only filled in: a person still reads the form and submits it.
+const PRESET_KEYS = ['new', 'vendor', 'category', 'date', 'amount', 'purpose'];
+
+function presetFrom(params) {
+  if (params.get('new') !== '1') return null;
+  const p = {};
+  if (params.get('vendor')) p.vendor = params.get('vendor').slice(0, 120);
+  if (CATEGORIES.includes(params.get('category'))) p.category = params.get('category');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(params.get('date') || '')) p.date = params.get('date');
+  if (Number(params.get('amount')) > 0) p.amount = String(Math.round(Number(params.get('amount')) * 100) / 100);
+  if (params.get('purpose')) p.purpose = params.get('purpose').slice(0, 500);
+  return p;
+}
+
 function BudgetMeters({ budgets }) {
   return (
     <div className="budget-grid">
@@ -50,15 +66,15 @@ function BudgetMeters({ budgets }) {
   );
 }
 
-function ExpenseForm({ sites, defaultSite, initial, onClose, onSaved }) {
+function ExpenseForm({ sites, defaultSite, initial, preset, onClose, onSaved }) {
   const editing = !!initial;
   const [form, setForm] = useState({
-    date: initial?.date || todayISO(),
-    vendor: initial?.vendor || '',
-    category: initial?.category || 'Other Operating',
-    amount: initial?.amount ?? '',
+    date: initial?.date || preset?.date || todayISO(),
+    vendor: initial?.vendor || preset?.vendor || '',
+    category: initial?.category || preset?.category || 'Other Operating',
+    amount: initial?.amount ?? preset?.amount ?? '',
     is_capital: initial ? !!initial.is_capital : false,
-    purpose: initial?.purpose || '',
+    purpose: initial?.purpose || preset?.purpose || '',
     site_code: initial?.site_code || defaultSite || 'CA-STK-01',
     receipt_ref: initial?.receipt_ref || '',
   });
@@ -417,8 +433,10 @@ export default function Expenses() {
   const [month, setMonth] = useState(todayISO().slice(0, 7));
   const [site, setSite] = useState('CA-STK-01');
   const [status, setStatus] = useState('');
-  // ?new=1 — the dashboard's "Submit an expense" — opens the form straight away.
+  // ?new=1 — the dashboard's "Submit an expense" — opens the form straight away,
+  // filled in with whatever the link carries.
   const [submitting, setSubmitting] = useState(searchParams.get('new') === '1');
+  const [preset, setPreset] = useState(() => presetFrom(searchParams));
   const [editingDraft, setEditingDraft] = useState(null);
   const [editingBudgets, setEditingBudgets] = useState(false);
   const [openExpense, setOpenExpense] = useState(null);
@@ -444,9 +462,10 @@ export default function Expenses() {
   const closeForm = () => {
     setSubmitting(false);
     setEditingDraft(null);
+    setPreset(null);
     if (searchParams.has('new')) {
       const next = new URLSearchParams(searchParams);
-      next.delete('new');
+      for (const key of PRESET_KEYS) next.delete(key);
       setSearchParams(next, { replace: true });
     }
   };
@@ -585,6 +604,7 @@ export default function Expenses() {
           sites={siteList}
           defaultSite={site}
           initial={editingDraft}
+          preset={editingDraft ? null : preset}
           onClose={closeForm}
           onSaved={(saved, warning) => {
             closeForm();
