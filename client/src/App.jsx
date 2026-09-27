@@ -20,6 +20,7 @@ import Users from './pages/Users.jsx';
 import Brand from './pages/Brand.jsx';
 import Documents from './pages/Documents.jsx';
 import Locker from './pages/Locker.jsx';
+import Help from './pages/Help.jsx';
 
 function Protected() {
   const { user, loading } = useAuth();
@@ -36,6 +37,7 @@ export default function App() {
         <Route element={<Protected />}>
           <Route path="/" element={<Dashboard />} />
           <Route path="/locker" element={<Locker />} />
+          <Route path="/help" element={<Help />} />
           <Route path="/stock" element={<Stock />} />
           <Route path="/minerals" element={<Minerals />} />
           <Route path="/warehouses" element={<Warehouses />} />

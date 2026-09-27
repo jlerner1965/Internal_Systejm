@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, Badge, StatusBadge, RENEWAL_ALERTS, renewalText } from '../components/ui.jsx';
+import NeedsYou from '../components/NeedsYou.jsx';
 import { fmtNum, fmtQty, fmtMoneyCompact, fmtMoney, fmtDate, monthLabel } from '../format.js';
 
 // Brand teal stepped into the chart-legal lightness/chroma band (validated).
@@ -244,6 +245,8 @@ export default function Dashboard() {
           {' · '}<Link to="/locker">open the Asset Locker</Link>
         </div>
       )}
+
+      <NeedsYou />
 
       <div className="stat-grid">
         <div className="stat">
