@@ -565,6 +565,71 @@ CREATE TABLE IF NOT EXISTS asset_links (
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- ---- Marketing: the website and paid search --------------------------------
+-- The figures are copied in each month from Google Analytics and Google Ads
+-- rather than pulled from their APIs: the Ads API needs a developer token that
+-- Google has to approve, and a month's numbers take a minute to type. The
+-- exported report itself is filed in the document vault, so the original can
+-- be opened again later.
+
+-- One row per month from Google Analytics (GA4). Counts are as GA reports
+-- them and may be left empty; engagement_rate is a percentage, 0–100.
+CREATE TABLE IF NOT EXISTS web_reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  month TEXT NOT NULL UNIQUE,
+  users INTEGER,
+  sessions INTEGER,
+  views INTEGER,
+  engagement_rate REAL,
+  -- GA4's "key events" (called conversions until 2024): enquiries, quote
+  -- requests — whatever the site is set up to count.
+  key_events INTEGER,
+  top_sources TEXT,
+  notes TEXT,
+  report_url TEXT,
+  document_id INTEGER REFERENCES documents(id),
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- A Google Ads campaign as the company sees it: what it is for, where it sends
+-- people, and the monthly budget approved for it. The money itself is approved
+-- in Expenses like any other Marketing spend; this is the plan it is held to.
+CREATE TABLE IF NOT EXISTS ad_campaigns (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  -- Unique whatever the capitals: "brand search" is the same campaign as
+  -- "Brand search", and two rows would split its history between them.
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  status TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned','active','paused','ended')),
+  goal TEXT,
+  landing_page TEXT,
+  monthly_budget REAL,
+  start_date TEXT,
+  owner TEXT,
+  notes TEXT,
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- A campaign's month, copied from Google Ads. conversions is REAL because
+-- Google credits fractions of a conversion under data-driven attribution.
+CREATE TABLE IF NOT EXISTS ad_results (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  campaign_id INTEGER NOT NULL REFERENCES ad_campaigns(id),
+  month TEXT NOT NULL,
+  impressions INTEGER NOT NULL DEFAULT 0,
+  clicks INTEGER NOT NULL DEFAULT 0,
+  cost REAL NOT NULL DEFAULT 0,
+  conversions REAL NOT NULL DEFAULT 0,
+  notes TEXT,
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (campaign_id, month)
+);
 `;
 
 // ---- in-place upgrade of pre-Plan-module databases --------------------------

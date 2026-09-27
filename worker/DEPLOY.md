@@ -141,12 +141,14 @@ shipped the same commit successfully once R2 was enabled, and verified
 live (health, the 401 login probe, and the SPA shell). Worker version
 a4988952-c921-4362-ba25-dfe2ae3b93c8.
 
-**Runs 28–29 (2026-09-27)** — run 28 shipped the Asset Locker: the schema
+**Runs 28–30 (2026-09-27)** — run 28 shipped the Asset Locker: the schema
 step created `domains` and `asset_links` (53 queries, 5 rows written, 35
 tables after), with no patch and the seed skipped on 6 user rows. Worker
 version 20325ba5-8acd-4911-9bf7-1fae03c658be. Run 29 shipped the complete
 JSON backup and changed nothing in the database (0 rows written). Worker
-version 534d7e92-d2d3-45bc-9c31-c00e6025b2a0.
+version 534d7e92-d2d3-45bc-9c31-c00e6025b2a0. Run 30 shipped Needs you and
+Help & guides, again with 0 rows written. Worker version
+462fa86d-04cf-454a-bc14-c0835f14535b.
 
 ## Local development
 

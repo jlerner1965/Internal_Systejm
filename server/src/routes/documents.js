@@ -27,10 +27,12 @@ const GENERATED = {
 
 // What the vault will take on top of that. A lab COA or a signed contract
 // arrives as often as a scan as it does a PDF, so images belong here — but not
-// in the set a generated document may claim to be.
+// in the set a generated document may claim to be. Google Analytics and Google
+// Ads export their reports as CSV.
 const UPLOADED = {
   ...GENERATED,
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp',
+  csv: 'text/csv',
 };
 
 function decodeFile(b, formats = GENERATED) {

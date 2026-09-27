@@ -1,14 +1,15 @@
 // "Needs you" — what is waiting on whoever is signed in, so nobody has to know
 // where to look. Worked out from the same lists the pages show and by the same
 // rules they apply: an expense someone else submitted that you have not voted
-// on, a document you did not draft, a sample request that is not your own.
+// on, a document you did not draft, a sample request that is not your own —
+// and last month's marketing figures, for whoever keeps them.
 // Each line links to a view holding exactly those items.
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, Icon, Badge } from './ui.jsx';
-import { fmtDate, fmtMoneyCompact, todayISO } from '../format.js';
+import { fmtDate, fmtMoneyCompact, fmtMonth, prevMonth, todayISO } from '../format.js';
 
 const WELCOME_KEY = 'aragocor.welcome.dismissed';
 
@@ -40,11 +41,14 @@ const preview = (items, describe) =>
   items.slice(0, 2).map(describe).join(' · ') + (items.length > 2 ? ` · and ${items.length - 2} more` : '');
 
 async function loadTasks(user, isManager, isAdmin) {
-  const [pending, drafts, samples, docs] = await Promise.all([
+  const [pending, drafts, samples, docs, webReports, campaigns, adResults] = await Promise.all([
     isManager ? api('/expenses?status=pending') : [],
     api('/expenses?status=draft'),
     api('/samples'),
     isManager ? api('/documents?status=pending_approval') : [],
+    api('/marketing/web-reports'),
+    api('/marketing/campaigns'),
+    api('/marketing/ad-results'),
   ]);
   // A register row carries no votes, so open the few that could be waiting on
   // this person and see whether they have voted already.
@@ -105,6 +109,32 @@ async function loadTasks(user, isManager, isAdmin) {
     detail: preview(followups, (s) => `${s.customer_name} · ${fmtDate(s.next_followup_at)}`),
     late: followups.some((s) => s.next_followup_at < today),
   });
+
+  // Last month's marketing figures, from the 3rd — by then Google has finished
+  // counting it. Each reminder goes to whoever keeps that record: the person
+  // who entered the latest website report, and for each running campaign
+  // whoever entered its latest results (or, before any, set it up).
+  const lastMonth = prevMonth(today.slice(0, 7));
+  if (Number(today.slice(8, 10)) >= 3) {
+    const report = webReports[0]; // newest first
+    if (report && report.month < lastMonth && report.updated_by === user.id) {
+      add('web-report', [report], `website report to add for ${fmtMonth(lastMonth)}`, '', '/marketing/website?new=1', {
+        detail: 'Last month’s figures, from Google Analytics',
+      });
+    }
+
+    const keeper = new Map(); // campaign → who entered its latest results
+    for (const r of adResults) if (!keeper.has(r.campaign_id)) keeper.set(r.campaign_id, r.updated_by);
+    const missing = campaigns.filter((c) =>
+      c.status === 'active'
+      && (c.start_date || c.created_at).slice(0, 7) <= lastMonth // it was running last month
+      && !adResults.some((r) => r.campaign_id === c.id && r.month === lastMonth)
+      && (keeper.get(c.id) ?? c.updated_by) === user.id);
+    add('ad-results', missing, `campaign missing its ${fmtMonth(lastMonth)} results`,
+      `campaigns missing their ${fmtMonth(lastMonth)} results`, '/marketing/ads', {
+        detail: `${preview(missing, (c) => c.name)} — from Google Ads`,
+      });
+  }
 
   // Anything late first; otherwise the order above (sort is stable).
   return tasks.sort((a, b) => Number(!!b.late) - Number(!!a.late));

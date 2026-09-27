@@ -4,14 +4,11 @@
 // rides the same CRUD factory. Mirrored for the Worker in
 // worker/src/routes/locker.js.
 const { crudRouter } = require('./masters');
-const { bad, isStr, isDate } = require('../validate');
+const { bad, isStr, isDate, parseLink, sqlNow } = require('../validate');
 
 // A domain that will not renew by itself is flagged this many days before it
 // expires: time enough to renew, not so early that the warning becomes wallpaper.
 const RENEWAL_WINDOW_DAYS = 30;
-
-// The shape datetime('now') writes, so an edited row reads like a new one.
-const sqlNow = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
 
 // What people paste is rarely the bare domain. "https://www.AragoCorMinerals.com/about"
 // and "aragocorminerals.com" are the same asset, so both reduce to the second
@@ -28,22 +25,6 @@ function normalizeDomain(input) {
     .replace(/\.$/, '') // root dot
     .replace(/^www\.(?=[^.]+\.)/, '');
   return DOMAIN_RE.test(host) ? host : null;
-}
-
-// Every link is rendered as <a href>, so the scheme is checked here rather than
-// trusted: a javascript: or data: link would run in the browser of whoever
-// clicks it. Parsing with URL rather than a regex reads the scheme the way a
-// browser will. A pasted "docs.google.com/…" with no scheme is taken as https.
-function parseLink(input) {
-  let s = input.trim();
-  if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = `https://${s}`;
-  let url;
-  try {
-    url = new URL(s);
-  } catch {
-    return null;
-  }
-  return url.protocol === 'https:' || url.protocol === 'http:' ? url : null;
 }
 
 // ---- domains ----------------------------------------------------------------

@@ -4,13 +4,16 @@ const { requireRole } = require('../auth');
 const { bad, isStr, isNonNeg, isNum, isDate, isId } = require('../validate');
 
 // Generic CRUD router for master-data entities. Reads are open to all roles;
-// writes require manager. `parse` returns a column->value object or null after
+// writes require manager unless `writeRole` says otherwise (records a staff
+// role keeps, such as marketing figures), and deletes require `deleteRole`,
+// which defaults to the write role. `parse` returns a column->value object or null after
 // sending a 400; it also gets the request, for tables that record who made the
 // change. `inUse` returns a message blocking deletion, or null. `conflict` is
 // the 409 message when a UNIQUE column collides.
 function crudRouter({
   table, orderBy = 'name', listSql, parse, inUse,
   conflict = 'A record with that name/code already exists',
+  writeRole = 'manager', deleteRole = writeRole,
 }) {
   const router = express.Router();
 
@@ -20,7 +23,7 @@ function crudRouter({
     res.json(listSql ? all(listSql) : all(`SELECT * FROM ${table} ORDER BY ${orderBy}`));
   });
 
-  router.post('/', requireRole('manager'), (req, res) => {
+  router.post('/', requireRole(writeRole), (req, res) => {
     const row = parse(req.body || {}, res, req);
     if (!row) return;
     const cols = Object.keys(row);
@@ -36,7 +39,7 @@ function crudRouter({
     }
   });
 
-  router.put('/:id', requireRole('manager'), (req, res) => {
+  router.put('/:id', requireRole(writeRole), (req, res) => {
     const id = Number(req.params.id);
     if (!byId(id)) return res.status(404).json({ error: 'Not found' });
     const row = parse(req.body || {}, res, req);
@@ -51,7 +54,7 @@ function crudRouter({
     }
   });
 
-  router.delete('/:id', requireRole('manager'), (req, res) => {
+  router.delete('/:id', requireRole(deleteRole), (req, res) => {
     const id = Number(req.params.id);
     if (!byId(id)) return res.status(404).json({ error: 'Not found' });
     const blocked = inUse ? inUse(id) : null;

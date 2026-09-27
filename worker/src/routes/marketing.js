@@ -1,0 +1,160 @@
+// Marketing: the website's monthly figures from Google Analytics, and Google
+// Ads campaigns with their monthly results — typed in each month (the schema
+// says why not the APIs). Marketing keeps these records, so staff may add and
+// edit them; deleting one is a manager's call, as it is everywhere else.
+// Mirrors server/src/routes/marketing.js.
+import { Hono } from 'hono';
+import { get, all } from '../db.js';
+import { crudRouter } from './masters.js';
+import { badReq, isStr, isNum, isNonNeg, isDate, isMonth, isId, sqlNow, parseLink } from '../validate.js';
+
+const blank = (v) => v === undefined || v === null || v === '';
+const isCount = (v) => Number.isInteger(v) && v >= 0;
+
+// An optional web address: its href when present and valid, null when blank.
+function optionalLink(value, label) {
+  if (blank(value)) return null;
+  const url = parseLink(value);
+  if (!url) throw badReq(`${label} must be a web address, starting https://`);
+  if (url.username || url.password) throw badReq(`Take the login out of the ${label.toLowerCase()} — never store a password`);
+  return url.href;
+}
+
+// ---- website reports (Google Analytics) ------------------------------------
+const WEB_COUNTS = [['users', 'Users'], ['sessions', 'Sessions'], ['views', 'Views'], ['key_events', 'Key events']];
+
+export const webReports = crudRouter({
+  table: 'web_reports',
+  listSql: `SELECT w.*, u.full_name AS updated_by_name, d.title AS document_title, d.file_format AS document_format
+              FROM web_reports w
+              LEFT JOIN users u ON u.id = w.updated_by
+              LEFT JOIN documents d ON d.id = w.document_id
+             ORDER BY w.month DESC`,
+  conflict: 'That month already has a report — edit it instead',
+  writeRole: 'staff',
+  deleteRole: 'manager',
+  async parse(b, c) {
+    if (!isMonth(b.month)) throw badReq('Month is required (YYYY-MM)');
+    for (const [key, label] of WEB_COUNTS) {
+      if (!blank(b[key]) && !isCount(b[key])) throw badReq(`${label} must be a whole number ≥ 0`);
+    }
+    if (!blank(b.engagement_rate) && !(isNum(b.engagement_rate) && b.engagement_rate >= 0 && b.engagement_rate <= 100)) {
+      throw badReq('Engagement rate is a percentage between 0 and 100');
+    }
+    const reportUrl = optionalLink(b.report_url, 'Report link');
+    if (!blank(b.document_id) && !(isId(b.document_id) && (await get('SELECT id FROM documents WHERE id = ?', b.document_id)))) {
+      throw badReq('That report file is not in Documents');
+    }
+    const row = {
+      month: b.month,
+      engagement_rate: blank(b.engagement_rate) ? null : b.engagement_rate,
+      top_sources: b.top_sources?.trim(),
+      notes: b.notes?.trim(),
+      report_url: reportUrl,
+      document_id: blank(b.document_id) ? null : b.document_id,
+      updated_by: c.get('user').id,
+      updated_at: sqlNow(),
+    };
+    for (const [key] of WEB_COUNTS) row[key] = blank(b[key]) ? null : b[key];
+    return row;
+  },
+});
+
+// ---- Google Ads campaigns --------------------------------------------------
+const CAMPAIGN_STATUSES = ['planned', 'active', 'paused', 'ended'];
+
+export const campaigns = crudRouter({
+  table: 'ad_campaigns',
+  // Totals across every month reported, and the latest month, so the list
+  // answers "what has this campaign cost and brought in" without a second call.
+  listSql: `SELECT c.*, u.full_name AS updated_by_name,
+                   (SELECT COUNT(*) FROM ad_results r WHERE r.campaign_id = c.id) AS months_reported,
+                   (SELECT MAX(month) FROM ad_results r WHERE r.campaign_id = c.id) AS last_month,
+                   (SELECT IFNULL(SUM(cost), 0) FROM ad_results r WHERE r.campaign_id = c.id) AS total_cost,
+                   (SELECT IFNULL(SUM(clicks), 0) FROM ad_results r WHERE r.campaign_id = c.id) AS total_clicks,
+                   (SELECT IFNULL(SUM(conversions), 0) FROM ad_results r WHERE r.campaign_id = c.id) AS total_conversions
+              FROM ad_campaigns c
+              LEFT JOIN users u ON u.id = c.updated_by
+             ORDER BY CASE c.status WHEN 'active' THEN 0 WHEN 'planned' THEN 1 WHEN 'paused' THEN 2 ELSE 3 END,
+                      c.name COLLATE NOCASE`,
+  conflict: 'A campaign with that name already exists',
+  writeRole: 'staff',
+  deleteRole: 'manager',
+  parse(b, c) {
+    if (!isStr(b.name)) throw badReq('Campaign name is required');
+    if (!CAMPAIGN_STATUSES.includes(b.status)) throw badReq('Status must be planned, active, paused or ended');
+    if (!blank(b.monthly_budget) && !isNonNeg(b.monthly_budget)) throw badReq('Monthly budget must be a number ≥ 0');
+    if (!blank(b.start_date) && !isDate(b.start_date)) throw badReq('Start date must be a date (YYYY-MM-DD)');
+    return {
+      name: b.name.trim(),
+      status: b.status,
+      goal: b.goal?.trim(),
+      landing_page: optionalLink(b.landing_page, 'Landing page'),
+      monthly_budget: blank(b.monthly_budget) ? null : b.monthly_budget,
+      start_date: blank(b.start_date) ? null : b.start_date,
+      owner: b.owner?.trim(),
+      notes: b.notes?.trim(),
+      updated_by: c.get('user').id,
+      updated_at: sqlNow(),
+    };
+  },
+  // A campaign's results are its history. Ending it keeps them; deleting it
+  // would not.
+  async inUse(id) {
+    const n = (await get('SELECT COUNT(*) AS c FROM ad_results WHERE campaign_id = ?', id)).c;
+    return n ? `Cannot delete: this campaign has ${n} month(s) of results — set it to Ended instead, so its history stays` : null;
+  },
+});
+
+// ---- a campaign's month ----------------------------------------------------
+export const adResults = crudRouter({
+  table: 'ad_results',
+  listSql: `SELECT r.*, c.name AS campaign_name, c.monthly_budget, u.full_name AS updated_by_name
+              FROM ad_results r
+              JOIN ad_campaigns c ON c.id = r.campaign_id
+              LEFT JOIN users u ON u.id = r.updated_by
+             ORDER BY r.month DESC, c.name COLLATE NOCASE`,
+  conflict: 'That campaign already has results for that month — edit them instead',
+  writeRole: 'staff',
+  deleteRole: 'manager',
+  async parse(b, c) {
+    if (!isId(b.campaign_id) || !(await get('SELECT id FROM ad_campaigns WHERE id = ?', b.campaign_id))) {
+      throw badReq('Choose the campaign');
+    }
+    if (!isMonth(b.month)) throw badReq('Month is required (YYYY-MM)');
+    if (!isCount(b.impressions)) throw badReq('Impressions must be a whole number ≥ 0');
+    if (!isCount(b.clicks)) throw badReq('Clicks must be a whole number ≥ 0');
+    // The two sit side by side in the Google Ads report; this is the swap that
+    // copying them by hand makes easy.
+    if (b.clicks > b.impressions) throw badReq('Clicks can’t be more than impressions — check the two weren’t swapped');
+    if (!isNonNeg(b.cost)) throw badReq('Cost must be a number ≥ 0');
+    if (!isNonNeg(b.conversions)) throw badReq('Conversions must be a number ≥ 0');
+    return {
+      campaign_id: b.campaign_id,
+      month: b.month,
+      impressions: b.impressions,
+      clicks: b.clicks,
+      cost: b.cost,
+      conversions: b.conversions,
+      notes: b.notes?.trim(),
+      updated_by: c.get('user').id,
+      updated_at: sqlNow(),
+    };
+  },
+});
+
+// ---- what Expenses has approved for Google Ads -------------------------------
+// Google charges the card by itself, which is exactly how ad spend could slip
+// past the approval policy. So the Ads page sets each month's spend against
+// the Marketing expenses approved (and still pending) with Google as the
+// vendor, dated in that month.
+export const approvedAdSpend = new Hono();
+approvedAdSpend.get('/', async (c) => c.json(await all(
+  `SELECT substr(date, 1, 7) AS month,
+          SUM(CASE WHEN status = 'approved' THEN amount ELSE 0 END) AS approved,
+          SUM(CASE WHEN status = 'pending' THEN amount ELSE 0 END) AS pending
+     FROM expenses
+    WHERE category = 'Marketing' AND status IN ('approved', 'pending') AND lower(vendor) LIKE '%google%'
+    GROUP BY month
+    ORDER BY month DESC`
+)));

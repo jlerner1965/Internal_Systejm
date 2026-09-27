@@ -163,6 +163,26 @@ overwriting: documents already issued keep rendering with the version they were
 generated under. Integration notes and open items:
 [docs/document-system-integration.md](docs/document-system-integration.md).
 
+**Marketing** — the website and Google Ads, month by month. *Website
+analytics*: each month's figures from Google Analytics — users, sessions,
+views, engagement rate, key events, the top traffic sources and what happened
+that month — with the exported report (PDF, CSV, Excel or an image) filed in
+the Documents vault and a link to the live report. The latest month is set
+against the month before, each change signed and colored by whether it is
+better or worse. *Google Ads*: campaigns (planned → active → paused → ended)
+with their goal, landing page and monthly budget, and each campaign's monthly
+impressions, clicks, cost and conversions, from which CTR, average CPC and cost
+per conversion are worked out. Google charges the card by itself, so the page
+sets each month's spend against the Marketing expenses approved (or pending)
+with Google as the vendor: it warns when spend has run past them, or when
+campaigns are running with nothing approved for the month, and its button
+opens the expense form already filled in. Figures are typed in monthly — the
+Google APIs need developer access that Google has to approve, and a month's
+figures take minutes to copy. Links refuse `javascript:`/`data:` addresses and
+embedded logins, as the locker's do. Anyone can add and edit; deleting is a
+manager's call, and a campaign with results can be ended but not deleted.
+**Needs you** reminds whoever keeps each record, from the 3rd of the month.
+
 **Operations** — sites (the transferable site model), production records
 (each one adds its output into warehouse stock), shipments (scheduled →
 in transit → delivered), equipment registry with maintenance history.
@@ -229,6 +249,7 @@ reconciliation against the hand-built 7/15/2026 sheet:
 | Submit expenses (and own drafts) | ✓ | ✓ | ✓ |
 | Create/edit master data, orders, invoices, payments | | ✓ | ✓ |
 | Add, edit & remove Asset Locker domains and links | | ✓ | ✓ |
+| Add & edit website reports, ad campaigns and ad results | ✓ | ✓ | ✓ |
 | Approve/reject expenses, mark them paid | | ✓ | ✓ |
 | Edit plan tables, budgets & payment-schedule exports | | ✓ | ✓ |
 | Draft documents; view the brand | ✓ | ✓ | ✓ |
@@ -285,6 +306,7 @@ grades auto-approve; ship requires a COA + tracking; closing requires an outcome
 `GET|POST /api/documents` (+ `/upload`, `/:id/submit /approve /reject /issue /revise /void`,
 `/:id/convert`, `GET /:id/file[?version=]`, `GET /:id/files`, `GET /invoice-data/:invoiceId`, `GET /tds-format`; list filters `?type= &status= &customer_id= &from= &to= &q=`) · `GET /api/brand` (+ `POST` admin, `/versions/:v`, `/versions/:v/restore`)
 `GET|POST|PUT|DELETE /api/locker/domains|links` (domains list with `renewal` — `expired`, `check`, `due`, `unknown`, `ok` — and `days_left`)
+`GET|POST|PUT|DELETE /api/marketing/web-reports|campaigns|ad-results` (staff write, manager delete) · `GET /api/marketing/approved-ad-spend`
 `GET /api/dashboard` · `GET|POST|PUT /api/users` (admin)
 
 ## Follow-ups

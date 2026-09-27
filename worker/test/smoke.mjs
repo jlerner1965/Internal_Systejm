@@ -583,6 +583,47 @@ assert.equal(lockerLinks.find((l) => l.id === rfp.data.id).title, 'RFP tracker 2
 assert.equal(lockerLinks.find((l) => l.id === rfp.data.id).updated_by_name, 'Nick (Finance)');
 assert.equal((await call('DELETE', `/api/locker/links/${rfp.data.id}`, { cookie: andrew })).status, 403);
 
+// ---- Marketing --------------------------------------------------------------
+// The rules are the Express side's (server/test/marketing.test.js walks every
+// edge). What the port has to prove: marketing (staff) keeps these records on
+// D1, the campaign totals come out of D1's subqueries, a campaign's history
+// cannot be deleted, and ad spend is read against real Expenses.
+const web = await call('POST', '/api/marketing/web-reports', { cookie: andrew, body: {
+  month: '2026-09', users: 1840, sessions: 2415, views: 6120, engagement_rate: 58.4, key_events: 23,
+  report_url: 'analytics.google.com/analytics/web/',
+} });
+assert.equal(web.status, 201, JSON.stringify(web.data));
+assert.equal(web.data.report_url, 'https://analytics.google.com/analytics/web/');
+assert.equal((await call('POST', '/api/marketing/web-reports', { cookie: andrew, body: { month: '2026-09' } })).status, 409);
+assert.equal((await call('DELETE', `/api/marketing/web-reports/${web.data.id}`, { cookie: andrew })).status, 403, 'a manager deletes');
+
+const campaign = await call('POST', '/api/marketing/campaigns', { cookie: andrew, body: {
+  name: 'Aquaculture — search', status: 'active', monthly_budget: 1500, landing_page: 'aragocorminerals.com/aquaculture',
+} });
+assert.equal(campaign.status, 201, JSON.stringify(campaign.data));
+assert.equal((await call('POST', '/api/marketing/campaigns', { cookie: andrew, body: { name: 'AQUACULTURE — SEARCH', status: 'planned' } })).status,
+  409, 'capitals do not make it another campaign');
+const swapped = await call('POST', '/api/marketing/ad-results', { cookie: andrew, body: {
+  campaign_id: campaign.data.id, month: '2026-09', impressions: 412, clicks: 18200, cost: 100, conversions: 1,
+} });
+assert.equal(swapped.status, 400, 'clicks above impressions are refused');
+for (const [month, impressions, clicks, cost, conversions] of [['2026-09', 18200, 412, 1284.37, 9.5], ['2026-10', 20100, 455, 1402.1, 12]]) {
+  const r = await call('POST', '/api/marketing/ad-results', { cookie: andrew, body: { campaign_id: campaign.data.id, month, impressions, clicks, cost, conversions } });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+}
+const listedCampaign = (await call('GET', '/api/marketing/campaigns', { cookie: andrew })).data.find((x) => x.id === campaign.data.id);
+assert.equal(listedCampaign.months_reported, 2);
+assert.equal(listedCampaign.last_month, '2026-10');
+assert.equal(listedCampaign.total_conversions, 21.5);
+assert.equal((await call('DELETE', `/api/marketing/campaigns/${campaign.data.id}`, { cookie: shane })).status, 409, 'its history is kept');
+
+const adsExpense = await call('POST', '/api/expenses', { cookie: andrew, body: {
+  date: '2031-10-01', vendor: 'Google Ads', category: 'Marketing', amount: 300, purpose: 'October search budget', site_code: 'CA-STK-01',
+} });
+assert.equal(adsExpense.status, 201, JSON.stringify(adsExpense.data));
+const adSpend = (await call('GET', '/api/marketing/approved-ad-spend', { cookie: andrew })).data.find((r) => r.month === '2031-10');
+assert.equal(adSpend.approved + adSpend.pending, 300, 'the Google Ads expense counts against October');
+
 // ---- Backup: every table, in an order that restores -------------------------
 // The JSON export is the restore path on D1, and for a while it left out the
 // whole document register. So rather than check tables one at a time, check
@@ -611,8 +652,10 @@ for (const table of BACKUP_TABLES) {
   assert.equal(backup.data.tables[table].length, raw.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get().c,
     `${table} is exported whole`);
 }
-// The walk above filled the register and the locker, so these are real rows.
-for (const table of ['brand_config', 'documents', 'document_revisions', 'document_approvals', 'document_files', 'domains', 'asset_links']) {
+// The walk above filled the register, the locker and marketing, so these are
+// real rows.
+for (const table of ['brand_config', 'documents', 'document_revisions', 'document_approvals', 'document_files',
+  'domains', 'asset_links', 'web_reports', 'ad_campaigns', 'ad_results']) {
   assert.ok(backup.data.tables[table].length > 0, `${table} has rows in the backup`);
 }
 assert.equal((await call('GET', '/api/backup', { cookie: nick })).status, 403, 'only an admin downloads the backup');
