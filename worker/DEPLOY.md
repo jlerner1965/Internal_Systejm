@@ -158,7 +158,12 @@ npx wrangler dev --port 8788
 - D1 has no interactive transactions: flows validate first, then group
   dependent writes into atomic `batch()` calls; document numbers retry once
   on a UNIQUE collision instead of relying on a transaction.
-- Backup is a JSON export of every table (there is no database file to
-  stream); D1 Time Travel provides point-in-time restore server-side.
+- Backup is a JSON export (there is no database file to stream) of every
+  table, in an order that restores with foreign keys on — except
+  `attachments` and `sample_documents`, which hold file bytes inline and are
+  left to D1 Time Travel's point-in-time restore. Document files live in R2,
+  outside any database backup; the export carries their index
+  (`document_files`). The smoke test fails if a table is in neither list:
+  until 2026-09-27 the export had silently missed the whole documents module.
 - The login rate-limiter is per-isolate (best effort); sessions and the
   role model are unchanged.

@@ -2,24 +2,37 @@ import { Hono } from 'hono';
 import { all } from '../db.js';
 import { requireRole } from '../auth.js';
 
-// On D1 there is no database file to download, so the backup is a complete
-// JSON export of every table (restorable row-for-row). Cloudflare's own D1
+// On D1 there is no database file to download, so the backup is a JSON export
+// of every table, listed so that each comes after the tables it references: a
+// restore can replay it row for row with foreign keys on. Cloudflare's own D1
 // Time Travel additionally keeps 30 days of point-in-time restore server-side.
-const TABLES = [
+export const BACKUP_TABLES = [
   'users', 'minerals', 'warehouses', 'mine_sites', 'customers', 'equipment',
   'maintenance_logs', 'stock_movements', 'production_records', 'orders',
   'order_items', 'invoices', 'invoice_items', 'payments', 'shipments',
   'expenses', 'expense_approvals', 'budgets',
   'site_inputs', 'site_markets', 'equipment_schedule', 'site_obligations',
-  'contacts', 'samples', 'sample_followups', // sample_documents holds blobs — excluded like attachments
+  'contacts', 'samples', 'sample_followups',
+  // The documents module. Its files are not in the database at all — they live
+  // in R2 — so what a restore needs from here is document_files, the index of
+  // where every version of every file is kept.
+  'brand_config', 'doc_sequences', 'documents', 'document_revisions',
+  'document_approvals', 'document_files',
   'domains', 'asset_links',
 ];
+
+// Left out on purpose. These hold file bytes inside the row (receipt photos,
+// sample COAs), and D1 hands a BLOB back as an array of numbers, which would
+// turn every stored scan into megabytes of JSON; Time Travel covers them.
+// worker/test/smoke.mjs fails on any table in neither list, so a new table
+// cannot go missing from the export the way the documents module did.
+export const NOT_IN_BACKUP = ['attachments', 'sample_documents'];
 
 const router = new Hono();
 
 router.get('/', requireRole('admin'), async (c) => {
   const dump = { format: 'aragocor-backup', version: 1, exported_at: new Date().toISOString(), tables: {} };
-  for (const table of TABLES) {
+  for (const table of BACKUP_TABLES) {
     dump.tables[table] = await all(`SELECT * FROM ${table}`);
   }
   const stamp = new Date().toISOString().slice(0, 10);

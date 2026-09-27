@@ -583,10 +583,39 @@ assert.equal(lockerLinks.find((l) => l.id === rfp.data.id).title, 'RFP tracker 2
 assert.equal(lockerLinks.find((l) => l.id === rfp.data.id).updated_by_name, 'Nick (Finance)');
 assert.equal((await call('DELETE', `/api/locker/links/${rfp.data.id}`, { cookie: andrew })).status, 403);
 
-const lockerBackup = await call('GET', '/api/backup', { cookie: adminC });
-assert.equal(lockerBackup.status, 200);
-assert.equal(lockerBackup.data.tables.domains.length, 2, 'the backup carries the domains');
-assert.equal(lockerBackup.data.tables.asset_links.length, 1, 'and the links');
+// ---- Backup: every table, in an order that restores -------------------------
+// The JSON export is the restore path on D1, and for a while it left out the
+// whole document register. So rather than check tables one at a time, check
+// the rule: every table in the schema is exported unless backup.js leaves it
+// out on purpose, every table a backed-up one references is exported before
+// it, and each comes out whole.
+const { BACKUP_TABLES, NOT_IN_BACKUP } = await import(path.join(workerDir, 'src/routes/backup.js'));
+const schemaTables = raw.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)
+  .all().map((r) => r.name);
+assert.deepEqual(
+  schemaTables.filter((t) => !BACKUP_TABLES.includes(t) && !NOT_IN_BACKUP.includes(t)), [],
+  'every table is in the backup, or left out of it on purpose'
+);
+BACKUP_TABLES.forEach((table, i) => {
+  for (const { parent } of raw.prepare('SELECT "table" AS parent FROM pragma_foreign_key_list(?)').all(table)) {
+    if (parent !== table) {
+      const at = BACKUP_TABLES.indexOf(parent);
+      assert.ok(at !== -1 && at < i, `${table} references ${parent}, which has to be exported before it`);
+    }
+  }
+});
+const backup = await call('GET', '/api/backup', { cookie: adminC });
+assert.equal(backup.status, 200);
+assert.deepEqual(Object.keys(backup.data.tables), BACKUP_TABLES);
+for (const table of BACKUP_TABLES) {
+  assert.equal(backup.data.tables[table].length, raw.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get().c,
+    `${table} is exported whole`);
+}
+// The walk above filled the register and the locker, so these are real rows.
+for (const table of ['brand_config', 'documents', 'document_revisions', 'document_approvals', 'document_files', 'domains', 'asset_links']) {
+  assert.ok(backup.data.tables[table].length > 0, `${table} has rows in the backup`);
+}
+assert.equal((await call('GET', '/api/backup', { cookie: nick })).status, 403, 'only an admin downloads the backup');
 
 console.log('WORKER SMOKE TEST PASSED');
 for (const s of ['', '-wal', '-shm']) fs.rmSync(dbPath + s, { force: true });
