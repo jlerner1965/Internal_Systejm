@@ -160,11 +160,13 @@ function invoiceTotals(invoiceId) {
 }
 
 function recomputeInvoiceStatus(invoiceId) {
-  const inv = get('SELECT status FROM invoices WHERE id = ?', invoiceId);
+  const inv = get('SELECT status, customer_id FROM invoices WHERE id = ?', invoiceId);
   if (!inv || inv.status === 'void') return;
   const { total, paid } = invoiceTotals(invoiceId);
   const status = total > 0 && paid >= total - 1e-9 ? 'paid' : paid > 0 ? 'partial' : 'unpaid';
   run('UPDATE invoices SET status = ? WHERE id = ?', status, invoiceId);
+  // Paid in full: a customer won — reported to Google Ads, with its value, if they came from an ad.
+  if (status === 'paid' && inv.status !== 'paid') require('./ads').milestone(inv.customer_id, 'customer_paid', { value: total });
 }
 
 function createInvoiceFromOrder(orderId, { issue_date, due_date, notes }, userId) {
@@ -913,6 +915,8 @@ function createSample(s, userId) {
     );
     bumpPipelineStage(customerId, 'sampling');
     leads.addActivity(customerId, { kind: 'system', summary: `Sample ${number} requested: ${s.quantity_lb} lb of ${mineral.name}` }, userId);
+    // A sample asked for is a qualified lead — reported to Google Ads if they came from an ad.
+    require('./ads').milestone(customerId, 'qualified');
     return Number(r.lastInsertRowid);
   });
 }
@@ -977,6 +981,7 @@ function shipSample(id, { ship_to, carrier, tracking_number, date }, userId) {
     N(isNonEmpty(ship_to) ? ship_to.trim() : sample.ship_to), N(carrier), String(tracking_number).trim(),
     userId, date, date, `+${SAMPLE_FOLLOWUP_DAYS} day`, id
   );
+  require('./ads').milestone(sample.customer_id, 'sample_shipped');
 }
 
 function closeSample(id, { outcome, rejection_reason, outcome_notes, order_id, date }, userId) {

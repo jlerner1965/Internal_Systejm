@@ -646,6 +646,30 @@ textarea.input { resize: vertical; min-height: 58px; }
 .ga-steps { margin: 0 0 12px; padding-left: 20px; font-size: 13px; color: var(--ink-2); line-height: 1.6; }
 .ga-upload { margin-bottom: 12px; cursor: pointer; }
 .link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; }
+.dim { color: var(--ink-3); }
+
+/* ---- Google Ads, connected ---------------------------------------------------- */
+.ads-connection { margin-bottom: 14px; }
+.ads-conn { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 10px 22px; font-size: 13px; align-items: start; }
+.ads-conn .label { font-size: 12px; color: var(--ink-2); font-weight: 550; margin-bottom: 2px; }
+.ads-conn-actions { align-self: center; }
+.ads-setup { margin: 0; padding-left: 22px; }
+.ads-setup > li { margin-bottom: 18px; }
+.ads-setup > li::marker { font-weight: 650; color: var(--ink-3); }
+.ads-setup h3 { font-family: var(--font-serif); font-size: 15px; font-weight: 600; margin: 0 0 6px; }
+.ads-setup p { margin: 0 0 10px; font-size: 13px; color: var(--ink-2); line-height: 1.55; }
+.ads-names { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0 16px; }
+.ads-tips { margin: 10px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--ink-2); line-height: 1.6; }
+.ads-script-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 12.5px; }
+textarea.input.ads-script { font-family: var(--font-mono); font-size: 11.5px; line-height: 1.45; white-space: pre; overflow: auto; resize: vertical; }
+.ads-insights { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 6px; }
+.ads-insights li { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border-radius: 8px; font-size: 13px; line-height: 1.45; background: var(--info-bg); color: var(--info-ink); }
+.ads-insights li .icon { flex: none; margin-top: 2px; }
+.ads-insights li.warn { background: var(--warn-bg); color: var(--warn-ink); }
+.ads-insights li.ok { background: var(--ok-bg); color: var(--ok-ink); }
+@media (max-width: 760px) {
+  .ads-conn { grid-template-columns: 1fr; }
+}
 .mail-setup { display: grid; gap: 8px; margin-bottom: 12px; }
 
 /* ---- the team hub ------------------------------------------------------------ */

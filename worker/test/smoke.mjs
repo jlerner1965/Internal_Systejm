@@ -975,7 +975,7 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   }), env, {});
   assert.equal(asForm.status, 200, `form post → ${asForm.status}`);
   assert.equal((await call('GET', `/api/customers/${madeLead.id}`, { cookie: andrew })).data.activities.length, 3, 'a plain form post, matched by email');
-  const clicked = await inbound({ company: 'Reef Farms Hawaii', email: 'kai@reeffarms.example', message: 'Bulk quote', utm_source: 'google', utm_medium: 'cpc', utm_campaign: 'aquaculture-q4', gclid: 'Cj0KCQjw_smoke_click_1', click_at: new Date(Date.now() - 864e5).toISOString(), landing_page: '/aragonite-sand' }, { 'X-Inbound-Key': key });
+  const clicked = await inbound({ company: 'Reef Farms Hawaii', email: 'kai@reeffarms.example', message: 'Bulk quote', utm_source: 'google', utm_medium: 'cpc', utm_campaign: 'aquaculture-q4', gclid: 'Cj0KCQjw_smoke_click_1', click_at: new Date(Date.now() - 2 * 864e5).toISOString(), landing_page: '/aragonite-sand' }, { 'X-Inbound-Key': key });
   const reef = (await call('GET', `/api/customers/${JSON.parse(await clicked.text()).id}`, { cookie: andrew })).data;
   assert.equal(reef.source, 'ads', 'an ad click makes a Google Ads lead');
   assert.equal(reef.attribution.gclid, 'Cj0KCQjw_smoke_click_1');
@@ -1233,6 +1233,118 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.equal(sentW[0].headers.Authorization, 'Bearer re_SmokeKey_123456');
   assert.equal(JSON.parse(sentW[0].body).from, 'AragoCor <x@aragocorminerals.com>');
   assert.equal((await call('DELETE', '/api/notify/mail/key', { cookie: shane })).data.mail_configured, false);
+}
+
+// ---- Google Ads, connected: won business back to Google, the script's sync ----
+{
+  const QUERY_CAP = 45; // the Free plan allows 50 per invocation
+  const REEF_CLICK = 'Cj0KCQjw_smoke_click_1';
+  const everyone = (await call('GET', '/api/customers', { cookie: andrew })).data;
+  const reef = everyone.find((c) => c.name === 'Reef Farms Hawaii');
+  const western = everyone.find((c) => c.name === 'Western Landscape Supply');
+  const conversionsOf = async (id) => (await call('GET', '/api/ads/conversions', { cookie: andrew })).data.filter((c) => c.customer_id === id);
+
+  // A sample asked for is a qualified lead, by the click it came from.
+  const asked = await call('POST', '/api/samples', { cookie: andrew, body: { customer_id: reef.id, mineral_id: bulk.id, quantity_lb: 50, purpose: 'Trial' } });
+  assert.equal(asked.status, 201, JSON.stringify(asked.data));
+  assert.ok(asked.queries <= QUERY_CAP, `a sample request took ${asked.queries} queries`);
+  let made = await conversionsOf(reef.id);
+  assert.deepEqual(made.map((c) => [c.milestone, c.status, c.gclid]), [['qualified', 'pending', REEF_CLICK]]);
+  assert.equal((await call('POST', `/api/ads/qualify/${western.id}`, { cookie: andrew, body: {} })).status, 400, 'no ad click, nothing to tell Google');
+
+  // A quote accepted, with its amount; then its invoice, paid in full.
+  const q = await call('POST', '/api/documents', { cookie: andrew, body: {
+    doc_type: 'quote', title: 'Quotation — Reef', linked_type: 'customer', linked_id: reef.id,
+    payload: { customerId: reef.id, customer: { name: 'Reef Farms Hawaii' }, validUntil: '2031-03-01', lines: [{ description: 'Bulk', quantity: 2, unitPrice: 1500 }] },
+  } });
+  assert.equal(q.status, 200, JSON.stringify(q.data));
+  await call('POST', `/api/documents/${q.data.id}/number`, { cookie: shane });
+  assert.equal((await call('POST', `/api/documents/${q.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } })).status, 200);
+  const yes = await call('POST', `/api/documents/${q.data.id}/outcome`, { cookie: andrew, body: { outcome: 'accepted' } });
+  assert.equal(yes.status, 200, JSON.stringify(yes.data));
+  const inv = await call('POST', `/api/documents/${q.data.id}/convert`, { cookie: shane, body: { issue_date: '2031-02-01' } });
+  assert.equal(inv.status, 200, JSON.stringify(inv.data));
+  const pay = (amount) => call('POST', `/api/invoices/${inv.data.invoice_id}/payments`, { cookie: shane, body: { date: '2031-02-10', amount } });
+  assert.equal((await pay(1000)).status, 201);
+  made = await conversionsOf(reef.id);
+  assert.deepEqual(made.map((c) => c.milestone).sort(), ['qualified', 'quote_accepted'], 'part-paid is not a customer yet');
+  assert.equal(made.find((c) => c.milestone === 'quote_accepted').value, 3000);
+  const rest = await pay(2000);
+  assert.equal(rest.status, 201, JSON.stringify(rest.data));
+  assert.ok(rest.queries <= QUERY_CAP, `a payment took ${rest.queries} queries`);
+  made = await conversionsOf(reef.id);
+  assert.equal(made.find((c) => c.milestone === 'customer_paid')?.value, 3000, 'paid in full: a customer, with what they paid');
+
+  // The script's way in: its own key, a manager's to see; no session needed.
+  assert.equal((await call('GET', '/api/ads/setup', { cookie: andrew })).status, 403);
+  const { key } = (await call('GET', '/api/ads/setup', { cookie: shane })).data;
+  assert.ok(key && key.length >= 24);
+  const script = async (method, body, k = key) => {
+    queries = 0;
+    const res = await worker.fetch(new Request('https://aragocor.test/api/ads/sync', {
+      method, headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'cross-site', ...(k ? { 'X-Ads-Key': k } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }), env, {});
+    return { status: res.status, data: await res.json(), queries };
+  };
+  assert.equal((await script('GET', undefined, null)).status, 401);
+  assert.equal((await script('GET', undefined, 'not-the-key')).status, 401);
+  assert.equal((await script('POST', {}, 'not-the-key')).status, 401);
+  const todo = await script('GET');
+  assert.equal(todo.status, 200, JSON.stringify(todo.data));
+  const reefTodo = todo.data.conversions.filter((c) => c.gclid === REEF_CLICK);
+  assert.deepEqual(reefTodo.map((c) => c.conversion_name).sort(), ['AragoCor - Customer paid', 'AragoCor - Qualified lead', 'AragoCor - Quote accepted']);
+  assert.ok(reefTodo.every((c) => /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\+0000$/.test(c.conversion_time)), 'Google’s time format');
+  assert.ok(todo.data.clicks.some((c) => c.gclid === REEF_CLICK), 'the click whose campaign is not known yet');
+
+  const day = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+  const pushed = await script('POST', {
+    account: { id: '123-456-7890', name: 'AragoCor Minerals', currency: 'USD' },
+    days: [
+      { date: day(2), campaign_id: '111', campaign_name: 'Aquaculture — search', impressions: 900, clicks: 40, cost: 180.5, conversions: 2 },
+      { date: day(1), campaign_id: '111', campaign_name: 'Aquaculture — search', impressions: 800, clicks: 35, cost: 150, conversions: 1 },
+      { date: day(1), campaign_id: '222', campaign_name: 'Glass — search', impressions: 400, clicks: 12, cost: 130, conversions: 0 },
+    ],
+    search_terms: [
+      { term: 'aragonite sand bulk', campaign_name: 'Aquaculture — search', impressions: 200, clicks: 12, cost: 50, conversions: 1 },
+      { term: 'aragonite sand bulk', campaign_name: 'Aquaculture — search', impressions: 100, clicks: 8, cost: 40, conversions: 1 },
+      { term: 'free aragonite sample', campaign_name: 'Aquaculture — search', impressions: 200, clicks: 15, cost: 60, conversions: 0 },
+    ],
+    clicks: [{ gclid: REEF_CLICK, date: day(1), campaign_id: '111', campaign_name: 'Aquaculture — search', ad_group: 'Bulk', keyword: 'aragonite sand bulk', match_type: 'PHRASE' }],
+    sent: todo.data.conversions.map((c) => c.id),
+  });
+  assert.equal(pushed.status, 200, JSON.stringify(pushed.data));
+  assert.ok(pushed.queries <= QUERY_CAP, `a sync took ${pushed.queries} queries`);
+  assert.match(pushed.data.message, /3 campaign-days, 2 search terms, 1 clicks matched/);
+  assert.equal(raw.prepare(`SELECT COUNT(*) AS c FROM ads_conversions WHERE status = 'pending' AND gclid IS NOT NULL`).get().c, 0, 'uploads are marked sent');
+  const month = new Date().toISOString().slice(0, 7);
+  const rolled = raw.prepare(`SELECT r.* FROM ad_results r JOIN ad_campaigns c ON c.id = r.campaign_id WHERE c.name = 'Aquaculture — search' AND r.month = ?`).get(month);
+  if (day(2).slice(0, 7) === month) assert.equal(rolled.cost, 330.5, 'the days roll up into the Ads page');
+  assert.ok(raw.prepare(`SELECT id FROM ad_campaigns WHERE name = 'Glass — search'`).get(), 'a campaign Google knows is added');
+  assert.equal((await script('GET')).data.clicks.some((c) => c.gclid === REEF_CLICK), false, 'a matched click is not asked for again');
+
+  const terms = (await call('GET', '/api/ads/search-terms', { cookie: andrew })).data;
+  assert.equal(terms.terms.find((t) => t.term === 'aragonite sand bulk').clicks, 20, 'one row per term, ad groups added together');
+  assert.deepEqual(terms.wasted.map((t) => t.term), ['free aragonite sample']);
+  const back = (await call('GET', '/api/ads/returns?days=90', { cookie: andrew })).data;
+  const aqua = back.campaigns.find((c) => c.campaign_name === 'Aquaculture — search');
+  assert.equal(aqua.leads, 1);
+  assert.equal(aqua.customers, 1);
+  assert.equal(aqua.revenue, 3000);
+  assert.equal(aqua.companies[0].keyword, 'aragonite sand bulk');
+  assert.ok(back.insights.some((i) => /Glass — search spent \$130 and brought no leads/.test(i.text)), JSON.stringify(back.insights));
+  const status = (await call('GET', '/api/ads/status', { cookie: andrew })).data;
+  assert.equal(status.connected, true);
+  assert.equal(status.account.name, 'AragoCor Minerals');
+  assert.equal(status.conversions.sent, 3);
+
+  // The page's settings: names, sending again, a new key.
+  await call('PUT', '/api/ads/conversion-names', { cookie: shane, body: { names: { qualified: 'Lead — qualified' } } });
+  assert.equal((await call('POST', '/api/ads/conversions/resend', { cookie: shane, body: {} })).data.queued, 3);
+  assert.ok((await script('GET')).data.conversions.some((c) => c.conversion_name === 'Lead — qualified'));
+  const fresh = (await call('POST', '/api/ads/setup/rotate', { cookie: shane, body: {} })).data.key;
+  assert.equal((await script('GET')).status, 401, 'the old key is retired');
+  assert.equal((await script('GET', undefined, fresh)).status, 200);
 }
 
 // ---- Backup: every table, in an order that restores -------------------------

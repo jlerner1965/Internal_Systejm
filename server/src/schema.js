@@ -776,6 +776,75 @@ CREATE TABLE IF NOT EXISTS sync_runs (
   message TEXT
 );
 
+-- ---- Google Ads, connected (ads.js) ------------------------------------------
+-- A script in the Google Ads account (Marketing → Google Ads shows it) sends
+-- each campaign's days, the search terms, and which campaign each lead's ad
+-- click came from; it takes back the leads that became business and uploads
+-- them to Google Ads as offline conversions.
+
+-- Each campaign's day, as Google Ads reports it. Months roll up into
+-- ad_results, so the Ads page fills itself in.
+CREATE TABLE IF NOT EXISTS ads_daily (
+  date TEXT NOT NULL,
+  campaign_id TEXT NOT NULL,
+  campaign_name TEXT NOT NULL,
+  impressions INTEGER NOT NULL DEFAULT 0,
+  clicks INTEGER NOT NULL DEFAULT 0,
+  cost REAL NOT NULL DEFAULT 0,
+  conversions REAL NOT NULL DEFAULT 0,
+  conversion_value REAL NOT NULL DEFAULT 0,
+  synced_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (date, campaign_id)
+);
+
+-- What people searched before clicking, the last 30 days — replaced each sync.
+CREATE TABLE IF NOT EXISTS ads_search_terms (
+  term TEXT NOT NULL,
+  campaign_name TEXT NOT NULL,
+  impressions INTEGER NOT NULL DEFAULT 0,
+  clicks INTEGER NOT NULL DEFAULT 0,
+  cost REAL NOT NULL DEFAULT 0,
+  conversions REAL NOT NULL DEFAULT 0,
+  synced_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (term, campaign_name)
+);
+
+-- The campaign, ad group and keyword behind the ad clicks that became leads
+-- (lead_attribution.gclid): a lead's campaign is known even when the ad
+-- carries no campaign tags.
+CREATE TABLE IF NOT EXISTS ads_clicks (
+  gclid TEXT PRIMARY KEY,
+  click_date TEXT,
+  campaign_id TEXT,
+  campaign_name TEXT,
+  ad_group TEXT,
+  keyword TEXT,
+  match_type TEXT,
+  synced_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Business reported back to Google Ads by click id — a lead that qualified
+-- (a sample requested, or marked by hand), a sample shipped, a quote
+-- accepted, a customer's invoice paid — each once per company. Google then
+-- bids for the clicks that become customers, not just the ones that fill a form.
+CREATE TABLE IF NOT EXISTS ads_conversions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  milestone TEXT NOT NULL CHECK (milestone IN ('qualified','sample_shipped','quote_accepted','customer_paid')),
+  gclid TEXT,
+  gbraid TEXT,
+  wbraid TEXT,
+  click_at TEXT,
+  converted_at TEXT NOT NULL,
+  value REAL,
+  currency TEXT NOT NULL DEFAULT 'USD',
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','sent','skipped')),
+  note TEXT,
+  sent_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (customer_id, milestone)
+);
+
 -- ---- The team hub (hub.js) --------------------------------------------------
 -- Each person's contact details, which the users table does not hold: where
 -- their mentions, tasks and morning digest are mailed, and whether they want

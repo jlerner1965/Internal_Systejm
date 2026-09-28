@@ -35,6 +35,8 @@ app.use('/api', (req, res, next) => {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
   // The website's form posts from another origin, with its own key (routes/inbound.js).
   if (req.path.startsWith('/inbound/')) return next();
+  // So does the Google Ads script, from Google's servers (routes/ads.js).
+  if (req.path === '/ads/sync' || req.path === '/ads/sync/') return next();
   const site = req.get('Sec-Fetch-Site');
   if (site && site !== 'same-origin' && site !== 'none') {
     return res.status(403).json({ error: 'Requests from other sites are refused' });
@@ -49,6 +51,7 @@ app.use(express.json({ limit: '40mb' })); // base64 document uploads (25 MB infl
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 app.use('/api/inbound', require('./routes/inbound'));
+app.use('/api/ads/sync', require('./routes/ads').sync);
 app.use('/api/auth', require('./routes/auth-routes'));
 app.use('/api/users', authRequired, require('./routes/users'));
 app.use('/api/minerals', authRequired, masters.minerals);
@@ -86,6 +89,7 @@ app.use('/api/comments', authRequired, require('./routes/comments'));
 app.use('/api/tasks', authRequired, require('./routes/tasks'));
 app.use('/api/inbox', authRequired, require('./routes/inbox'));
 app.use('/api/people', authRequired, require('./routes/people'));
+app.use('/api/ads', authRequired, require('./routes/ads').router);
 
 // The time-based work: the notifications sweep (notify.js) and the Google
 // Analytics pull (ga4.js) — shortly after boot, then every six hours. Skipped
