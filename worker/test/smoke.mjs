@@ -1009,6 +1009,36 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.equal(listedQ.outcome, 'accepted', 'the register carries the answer');
 }
 
+// ---- Assets: files on shelves -------------------------------------------------------
+{
+  const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  assert.equal((await call('POST', '/api/locker/files', { cookie: andrew, body: { title: 'Logo', shelf: 'Brand' } })).status, 400, 'a file is needed');
+  const logoA = await call('POST', '/api/locker/files', { cookie: andrew, body: {
+    title: 'Logo — dark', shelf: 'Brand', owner: 'Andrew', tags: 'logo, dark', file_base64: PNG_B64, file_format: 'png', filename: 'logo-dark.png',
+  } });
+  assert.equal(logoA.status, 201, JSON.stringify(logoA.data));
+  assert.equal(logoA.data.file_format, 'png');
+  assert.equal(logoA.data.file_size, 70);
+  const shelfList = (await call('GET', '/api/locker/files', { cookie: nick })).data;
+  assert.ok(shelfList.some((f) => f.id === logoA.data.id && f.shelf === 'Brand'));
+  const fileRes = await worker.fetch(new Request(`https://aragocor.test/api/documents/${logoA.data.document_id}/file`, { headers: { Cookie: andrew } }), env, {});
+  assert.equal(fileRes.status, 200);
+  assert.equal(fileRes.headers.get('content-type'), 'image/png');
+  const renamedA = await call('PUT', `/api/locker/files/${logoA.data.id}`, { cookie: andrew, body: { title: 'Logo — dark, PNG', shelf: 'Brand' } });
+  assert.equal(renamedA.status, 200, JSON.stringify(renamedA.data));
+  assert.equal((await call('GET', `/api/documents/${logoA.data.document_id}`, { cookie: andrew })).data.title, 'Logo — dark, PNG', 'the vault row follows the name');
+  const replacedA = await call('PUT', `/api/locker/files/${logoA.data.id}`, { cookie: andrew, body: { title: 'Logo — dark, PNG', shelf: 'Brand', file_base64: FAKE_PDF, file_format: 'pdf', filename: 'logo.pdf' } });
+  assert.equal(replacedA.status, 200, JSON.stringify(replacedA.data));
+  assert.ok(replacedA.data.file_size !== 70, 'the new file is the current version');
+  assert.equal((await call('DELETE', `/api/locker/files/${logoA.data.id}`, { cookie: andrew })).status, 403, 'deleting is a manager\'s');
+  assert.equal((await call('DELETE', `/api/locker/files/${logoA.data.id}`, { cookie: shane })).status, 200);
+  assert.equal((await call('GET', `/api/documents/${logoA.data.document_id}`, { cookie: andrew })).status, 200, 'the vault still has it');
+  // Links are anyone's to add now; deleting stays a manager's.
+  const staffLink = await call('POST', '/api/locker/links', { cookie: andrew, body: { title: 'Brand guide (Canva)', url: 'https://www.canva.com/x', category: 'Marketing' } });
+  assert.equal(staffLink.status, 201, JSON.stringify(staffLink.data));
+  assert.equal((await call('DELETE', `/api/locker/links/${staffLink.data.id}`, { cookie: andrew })).status, 403);
+}
+
 // ---- Google Analytics, pulled -----------------------------------------------------
 // Google stood in for by a fake fetch on the env: the Worker signs in with the
 // service-account key, asks the four reports, and stores them.

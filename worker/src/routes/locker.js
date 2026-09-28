@@ -1,9 +1,12 @@
-// The asset locker: every domain AragoCor owns, and links to where things live
-// — the RFP tracker, the audit history, the shared drive. It is master data
-// like warehouses or customers (anyone may look, a manager keeps it), so it
-// rides the same CRUD factory. Mirrors server/src/routes/locker.js.
+// Assets (the asset locker, in the code and the API) — the Worker port of
+// server/src/routes/locker.js: files on shelves, links, domains.
+import { Hono } from 'hono';
+import { get, all, run } from '../db.js';
 import { crudRouter } from './masters.js';
-import { badReq, isStr, isDate, parseLink, sqlNow, today } from '../validate.js';
+import { requireRole } from '../auth.js';
+import * as docs from '../documents.js';
+import { decodeFile, UPLOADED } from './documents.js';
+import { badReq, isStr, isDate, parseLink, sqlNow, today, readBody } from '../validate.js';
 
 // A domain that will not renew by itself is flagged this many days before it
 // expires: time enough to renew, not so early that the warning becomes wallpaper.
@@ -81,6 +84,8 @@ export const links = crudRouter({
   listSql: `SELECT l.*, u.full_name AS updated_by_name
             FROM asset_links l LEFT JOIN users u ON u.id = l.updated_by
             ORDER BY l.category COLLATE NOCASE, l.title COLLATE NOCASE`,
+  writeRole: 'staff',
+  deleteRole: 'manager',
   parse(b, c) {
     if (!isStr(b.title)) throw badReq('Title is required');
     if (!isStr(b.url)) throw badReq('Link is required');
@@ -101,4 +106,69 @@ export const links = crudRouter({
       updated_at: sqlNow(),
     };
   },
+});
+
+// ---- files ------------------------------------------------------------------
+// A file on a shelf. The bytes go through the Documents vault as an uploaded
+// document (versioned, backed up, open from Documents too); the row here is
+// the shelf, the name people know it by, and who keeps it. D1 has no
+// transaction across the vault write, so the row is inserted after the file
+// lands — a failed upload leaves nothing on the shelf.
+export const files = new Hono();
+const FILE_SQL = `SELECT f.*, d.file_format, d.file_size, d.status AS document_status, u.full_name AS updated_by_name
+                    FROM asset_files f
+                    JOIN documents d ON d.id = f.document_id
+                    LEFT JOIN users u ON u.id = f.updated_by`;
+const fileById = (id) => get(`${FILE_SQL} WHERE f.id = ?`, id);
+
+function fileFields(b) {
+  if (!isStr(b.title)) throw badReq('A name is required');
+  if (!isStr(b.shelf)) throw badReq('A shelf is required — Brand, Website, Sales material…');
+  return {
+    title: b.title.trim(),
+    shelf: b.shelf.trim().replace(/\s+/g, ' '),
+    owner: b.owner?.trim() || null,
+    notes: b.notes?.trim() || null,
+    tags: b.tags?.trim() || null,
+  };
+}
+
+files.get('/', async (c) => c.json(await all(`${FILE_SQL} ORDER BY f.shelf COLLATE NOCASE, f.title COLLATE NOCASE`)));
+
+files.post('/', async (c) => {
+  const b = await readBody(c);
+  const fields = fileFields(b);
+  if (!b.file_base64) throw badReq('Choose the file to add');
+  const file = decodeFile(b, UPLOADED);
+  const user = c.get('user');
+  const doc = await docs.uploadDocument({ title: fields.title }, file, user.id);
+  const r = await run(
+    `INSERT INTO asset_files (title, shelf, document_id, owner, notes, tags, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    fields.title, fields.shelf, doc.id, fields.owner, fields.notes, fields.tags, user.id, sqlNow()
+  );
+  return c.json(await fileById(Number(r.lastInsertRowid)), 201);
+});
+
+files.put('/:id', async (c) => {
+  const id = Number(c.req.param('id'));
+  const row = await fileById(id);
+  if (!row) return c.json({ error: 'Not found' }, 404);
+  const b = await readBody(c);
+  const fields = fileFields(b);
+  const user = c.get('user');
+  // A new file replaces the old one as a new version; the old stays in the vault.
+  if (b.file_base64) await docs.reviseDocument(row.document_id, decodeFile(b, UPLOADED), 'Replaced on Assets', user.id);
+  await run(
+    `UPDATE asset_files SET title = ?, shelf = ?, owner = ?, notes = ?, tags = ?, updated_by = ?, updated_at = ? WHERE id = ?`,
+    fields.title, fields.shelf, fields.owner, fields.notes, fields.tags, user.id, sqlNow(), id
+  );
+  if (b.file_base64 || row.title !== fields.title) await run('UPDATE documents SET title = ? WHERE id = ?', fields.title, row.document_id);
+  return c.json(await fileById(id));
+});
+
+files.delete('/:id', requireRole('manager'), async (c) => {
+  const id = Number(c.req.param('id'));
+  if (!(await fileById(id))) return c.json({ error: 'Not found' }, 404);
+  await run('DELETE FROM asset_files WHERE id = ?', id);
+  return c.json({ ok: true });
 });

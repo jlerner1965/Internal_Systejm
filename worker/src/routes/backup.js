@@ -20,7 +20,7 @@ export const BACKUP_TABLES = [
   // where every version of every file is kept.
   'brand_config', 'doc_sequences', 'documents', 'document_revisions',
   'document_approvals', 'document_files',
-  'domains', 'asset_links',
+  'domains', 'asset_links', 'asset_files',
   'web_reports', 'ad_campaigns', 'ad_results',
   'notify_recipients', 'settings',
   'lead_details', 'customer_activities', 'quote_outcomes',

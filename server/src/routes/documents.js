@@ -293,3 +293,6 @@ router.post('/:id/void', requireRole('manager'), (req, res) =>
   handle(res, () => docs.voidDocument(Number(req.params.id), req.body?.reason, req.user.id)));
 
 module.exports = router;
+// The Assets page takes a file the same way (routes/locker.js).
+module.exports.decodeFile = decodeFile;
+module.exports.UPLOADED = UPLOADED;

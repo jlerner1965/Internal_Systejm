@@ -106,9 +106,9 @@ export async function loadTasks(user, isManager, isAdmin) {
     });
 
     // A lapsed domain takes the website and its mail down with it. "Expiry
-    // not recorded" stays on the Domains & links page.
+    // not recorded" stays on the Assets page.
     const renewals = domains.filter((d) => RENEWAL_ALERTS.includes(d.renewal));
-    add('domains', renewals, 'domain needs attention', 'domains need attention', '/locker', {
+    add('domains', renewals, 'domain needs attention', 'domains need attention', '/assets', {
       detail: preview(renewals, (d) => `${d.domain} ${renewalText(d)}`),
       late: renewals.some((d) => d.renewal === 'expired'),
     });

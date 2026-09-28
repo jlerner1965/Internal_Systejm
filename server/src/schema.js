@@ -753,6 +753,25 @@ CREATE TABLE IF NOT EXISTS sync_runs (
   message TEXT
 );
 
+-- Assets: the files the team reaches for — logos, product photos, website
+-- images, brochures, certificates — each one an 'uploaded' row in the
+-- Documents vault, shelved here so it is found by shelf and name rather than by
+-- scrolling the register. Removing one here leaves the file in Documents.
+CREATE TABLE IF NOT EXISTS asset_files (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  shelf TEXT NOT NULL,
+  document_id INTEGER NOT NULL REFERENCES documents(id),
+  -- Who keeps it current.
+  owner TEXT,
+  notes TEXT,
+  -- Free words for search: "logo, dark, svg-export".
+  tags TEXT,
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- Small editable numbers the system reads at run time — the spend figure that
 -- earns an email, for one. Key/value, edited on Settings → Notify.
 CREATE TABLE IF NOT EXISTS settings (

@@ -595,3 +595,21 @@ textarea.input { resize: vertical; min-height: 58px; }
   .ga-row { grid-template-columns: 1fr; }
   .ga-status { padding-top: 0; }
 }
+
+/* ---- assets: files on shelves ------------------------------------------------ */
+.asset-shelf { margin-bottom: 18px; }
+.asset-shelf h3 { font-family: var(--font-serif); font-size: 14.5px; font-weight: 600; margin: 0 0 8px; display: flex; align-items: baseline; gap: 8px; }
+.asset-shelf h3 .count { font-family: var(--font-mono); font-size: 12px; font-weight: 500; color: var(--ink-3); }
+.asset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.asset { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.asset-preview { display: flex; align-items: center; justify-content: center; height: 120px; background: repeating-conic-gradient(var(--bg) 0% 25%, var(--surface) 0% 50%) 0 0 / 16px 16px; border-bottom: 1px solid var(--border); }
+.asset-preview img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.asset-ext { font-family: var(--font-mono); font-size: 13px; font-weight: 600; color: var(--ink-2); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; padding: 6px 10px; }
+.asset-body { padding: 10px 12px 6px; min-width: 0; }
+.asset-title { font-weight: 600; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asset-title:hover { text-decoration: underline; }
+.asset-body .meta { font-size: 11.5px; color: var(--ink-3); margin-top: 2px; }
+.asset-body .notes { font-size: 12px; color: var(--ink-2); margin-top: 4px; overflow-wrap: anywhere; }
+.asset-body .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.asset-body .tags span { font-size: 11px; color: var(--ink-2); background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; }
+.asset-actions { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 8px 8px; margin-top: auto; }

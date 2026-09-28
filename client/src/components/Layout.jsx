@@ -39,7 +39,7 @@ const NAV = [
 // Looked things up in now and then rather than worked in, so they sit at the
 // foot of the menu, out of the way of the daily pages.
 const LOOKUP = [
-  { to: '/locker', label: 'Domains & links', icon: 'globe' },
+  { to: '/assets', label: 'Assets', icon: 'folder' },
   { to: '/help', label: 'Help & guides', icon: 'help' },
 ];
 

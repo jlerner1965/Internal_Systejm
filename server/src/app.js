@@ -59,6 +59,7 @@ app.use('/api/customers', authRequired, masters.customers);
 app.use('/api/equipment', authRequired, masters.equipment);
 app.use('/api/locker/domains', authRequired, locker.domains);
 app.use('/api/locker/links', authRequired, locker.links);
+app.use('/api/locker/files', authRequired, locker.files);
 app.use('/api/marketing/web-reports', authRequired, marketing.webReports);
 app.use('/api/marketing/campaigns', authRequired, marketing.campaigns);
 app.use('/api/marketing/ad-results', authRequired, marketing.adResults);

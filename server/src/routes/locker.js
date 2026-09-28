@@ -1,9 +1,15 @@
-// The asset locker: every domain AragoCor owns, and links to where things live
-// — the RFP tracker, the audit history, the shared drive. It is master data
-// like warehouses or customers (anyone may look, a manager keeps it), so it
-// rides the same CRUD factory. Mirrored for the Worker in
-// worker/src/routes/locker.js.
+// Assets (the asset locker, in the code and the API): the files the team
+// reaches for — logos, photos, brochures, certificates — links to where things
+// live, and every domain AragoCor owns. Files and links are anyone's to add
+// and keep; domains and deleting are a manager's. Domains and links ride the
+// CRUD factory; a file also goes through the Documents vault. Mirrored for
+// the Worker in worker/src/routes/locker.js.
+const express = require('express');
+const { get, all, run } = require('../db');
 const { crudRouter } = require('./masters');
+const { requireRole } = require('../auth');
+const docs = require('../documents');
+const { decodeFile, UPLOADED } = require('./documents');
 const { bad, isStr, isDate, parseLink, sqlNow, today } = require('../validate');
 
 // A domain that will not renew by itself is flagged this many days before it
@@ -82,6 +88,8 @@ const links = crudRouter({
   listSql: `SELECT l.*, u.full_name AS updated_by_name
             FROM asset_links l LEFT JOIN users u ON u.id = l.updated_by
             ORDER BY l.category COLLATE NOCASE, l.title COLLATE NOCASE`,
+  writeRole: 'staff',
+  deleteRole: 'manager',
   parse(b, res, req) {
     if (!isStr(b.title)) return bad(res, 'Title is required');
     if (!isStr(b.url)) return bad(res, 'Link is required');
@@ -104,4 +112,77 @@ const links = crudRouter({
   },
 });
 
-module.exports = { domains, links };
+// ---- files ------------------------------------------------------------------
+// A file on a shelf. The bytes go through the Documents vault as an uploaded
+// document (so they are versioned, backed up and open from Documents too); the
+// row here is the shelf, the name people know it by, and who keeps it.
+const files = express.Router();
+const FILE_SQL = `SELECT f.*, d.file_format, d.file_size, d.status AS document_status, u.full_name AS updated_by_name
+                    FROM asset_files f
+                    JOIN documents d ON d.id = f.document_id
+                    LEFT JOIN users u ON u.id = f.updated_by`;
+const fileById = (id) => get(`${FILE_SQL} WHERE f.id = ?`, id);
+
+function fileFields(b, res) {
+  if (!isStr(b.title)) return bad(res, 'A name is required');
+  if (!isStr(b.shelf)) return bad(res, 'A shelf is required — Brand, Website, Sales material…');
+  return {
+    title: b.title.trim(),
+    shelf: b.shelf.trim().replace(/\s+/g, ' '),
+    owner: b.owner?.trim() || null,
+    notes: b.notes?.trim() || null,
+    tags: b.tags?.trim() || null,
+  };
+}
+const handle = (res, fn) => {
+  try {
+    return fn();
+  } catch (err) {
+    if (err instanceof docs.DocError) return res.status(err.status).json({ error: err.message });
+    throw err;
+  }
+};
+
+files.get('/', (req, res) => res.json(all(`${FILE_SQL} ORDER BY f.shelf COLLATE NOCASE, f.title COLLATE NOCASE`)));
+
+files.post('/', (req, res) => handle(res, () => {
+  const b = req.body || {};
+  const fields = fileFields(b, res);
+  if (!fields) return;
+  if (!b.file_base64) return bad(res, 'Choose the file to add');
+  const file = decodeFile(b, UPLOADED);
+  // The vault write is its own transaction; the shelf row follows it.
+  const doc = docs.uploadDocument({ title: fields.title }, file, req.user.id);
+  const r = run(
+    `INSERT INTO asset_files (title, shelf, document_id, owner, notes, tags, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    fields.title, fields.shelf, doc.id, fields.owner, fields.notes, fields.tags, req.user.id, sqlNow()
+  );
+  res.status(201).json(fileById(Number(r.lastInsertRowid)));
+}));
+
+files.put('/:id', (req, res) => handle(res, () => {
+  const id = Number(req.params.id);
+  const row = fileById(id);
+  if (!row) return res.status(404).json({ error: 'Not found' });
+  const b = req.body || {};
+  const fields = fileFields(b, res);
+  if (!fields) return;
+  // A new file replaces the old one as a new version; the old stays in the vault.
+  const file = b.file_base64 ? decodeFile(b, UPLOADED) : null;
+  if (file) docs.reviseDocument(row.document_id, file, 'Replaced on Assets', req.user.id);
+  run(
+    `UPDATE asset_files SET title = ?, shelf = ?, owner = ?, notes = ?, tags = ?, updated_by = ?, updated_at = ? WHERE id = ?`,
+    fields.title, fields.shelf, fields.owner, fields.notes, fields.tags, req.user.id, sqlNow(), id
+  );
+  if (file || row.title !== fields.title) run('UPDATE documents SET title = ? WHERE id = ?', fields.title, row.document_id);
+  res.json(fileById(id));
+}));
+
+files.delete('/:id', requireRole('manager'), (req, res) => {
+  const id = Number(req.params.id);
+  if (!fileById(id)) return res.status(404).json({ error: 'Not found' });
+  run('DELETE FROM asset_files WHERE id = ?', id);
+  res.json({ ok: true });
+});
+
+module.exports = { domains, links, files };

@@ -19,7 +19,7 @@ import Equipment from './pages/Equipment.jsx';
 import Users from './pages/Users.jsx';
 import Brand from './pages/Brand.jsx';
 import Documents from './pages/Documents.jsx';
-import Locker from './pages/Locker.jsx';
+import Assets from './pages/Assets.jsx';
 import Website from './pages/Website.jsx';
 import Ads from './pages/Ads.jsx';
 import Help from './pages/Help.jsx';
@@ -42,7 +42,8 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route element={<Protected />}>
           <Route path="/" element={<Dashboard />} />
-          <Route path="/locker" element={<Locker />} />
+          <Route path="/assets" element={<Assets />} />
+          <Route path="/locker" element={<Navigate to="/assets" replace />} />
           <Route path="/help" element={<Help />} />
           <Route path="/stock" element={<Stock />} />
           <Route path="/minerals" element={<Minerals />} />

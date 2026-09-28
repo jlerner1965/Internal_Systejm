@@ -286,3 +286,5 @@ router.post('/:id/void', requireRole('manager'), async (c) => {
 });
 
 export default router;
+// The Assets page takes a file the same way (routes/locker.js).
+export { decodeFile, UPLOADED };

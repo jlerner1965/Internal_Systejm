@@ -57,7 +57,7 @@ npm run dev:client    # UI on :5173 (proxies /api to :4000)
 
 **The menu** — the system is the sales and marketing hub, and the menu says
 so: *Sales & marketing* (Customers, Samples, Documents, Invoices, Marketing)
-and *Spend* (Expenses & Budgets). At its foot, below a rule: Domains & links,
+and *Spend* (Expenses & Budgets). At its foot, below a rule: Assets,
 Help & guides, and **Settings** (Products & prices, Brand, and Users & Access
 for admins), closed until someone opens it or is on one of its pages. The
 operations pages — Stock & Movements, Production, Shipments, Equipment, Sites,
@@ -106,8 +106,17 @@ header has **How this page works**, which opens that page's entry. The content
 is one file, `client/src/help.js` — when a button or a rule changes, change it
 there too.
 
-**Domains & links** (the asset locker, in the code and the API) — what the
-company holds outside this system, in one place.
+**Assets** (the asset locker, in the code and the API) — everything the
+company reaches for, in one place. *Files*: the logo files, product photos,
+website images, brochures, certificates — each added on a shelf (Brand,
+Website, Product photos, Sales material, Certifications, or one you name)
+with a name, an owner, tags for search and notes. The bytes go through the
+Documents vault as an uploaded file (versioned, backed up, open from Documents
+too; `asset_files` is the shelf, `POST|PUT|DELETE /api/locker/files`), so
+replacing a file keeps the old one as a version, and taking a file off a shelf
+leaves it in Documents. Images preview on the shelf; **Copy link** gives an
+address any signed-in colleague can open, for a message instead of an
+attachment.
 *Domains*: every domain AragoCor owns, with its registrar, DNS host, expiry
 date, auto-renew and who holds the registrar login. A pasted web address is
 reduced to its domain (`https://www.AragoCorMinerals.com/about` →
@@ -120,7 +129,8 @@ the audit history, shared folders — on free-text category shelves, each with a
 owner and notes. Every entry is clickable, so a link must be http(s): a
 `javascript:` or `data:` link is refused, and so is one with a login embedded
 in it. The locker records who holds a login, never the password. Everyone can
-look; managers add and edit. Files themselves belong in Documents.
+look; anyone adds and edits files and links; deleting, and anything about a
+domain, is a manager's.
 
 **Inventory** — product catalog (**Settings → Products & prices**: bulk /
 super sacks / 50 lb bags / fines, each with price and low-stock threshold),
@@ -306,7 +316,8 @@ items. First-run reconciliation against the hand-built 7/15/2026 sheet:
 | Record movements, production, shipments, maintenance | ✓ | ✓ | ✓ |
 | Log spend, edit own entries, keep own drafts | ✓ | ✓ | ✓ |
 | Create/edit master data, orders, invoices, payments | | ✓ | ✓ |
-| Add, edit & remove domains and links (Domains & links) | | ✓ | ✓ |
+| Add & edit files and links (Assets) | ✓ | ✓ | ✓ |
+| Remove files and links; add, edit & remove domains (Assets) | | ✓ | ✓ |
 | Add & edit website reports, ad campaigns and ad results | ✓ | ✓ | ✓ |
 | Edit or remove anyone's spend, mark it paid | | ✓ | ✓ |
 | Edit plan tables, budgets & payment-schedule exports | | ✓ | ✓ |
@@ -369,7 +380,7 @@ worker/            Cloudflare Workers + D1 port (production) — same rules
 grades auto-approve; ship requires a COA + tracking; closing requires an outcome) · `GET /api/samples/metrics`
 `GET|POST /api/documents` (+ `/upload`, `/:id/submit /approve /reject /revise /void`, manager-only `/:id/number /issue`,
 `/:id/convert`, `GET /:id/file[?version=]`, `GET /:id/files`, `GET /invoice-data/:invoiceId`, `GET /tds-format`; list filters `?type= &status= &customer_id= &from= &to= &q=`) · `GET /api/brand` (+ `POST` admin, `/versions/:v`, `/versions/:v/restore`)
-`GET|POST|PUT|DELETE /api/locker/domains|links` (domains list with `renewal` — `expired`, `check`, `due`, `unknown`, `ok` — and `days_left`)
+`GET|POST|PUT|DELETE /api/locker/domains|links|files` (domains manager-only, with `renewal` — `expired`, `check`, `due`, `unknown`, `ok` — and `days_left`; links and files staff write, manager delete; a file is posted as `file_base64` + `file_format` and lands in the vault)
 `GET|POST|PUT|DELETE /api/marketing/web-reports|campaigns|ad-results` (staff write, manager delete) · `GET /api/marketing/approved-ad-spend`
 `GET /api/dashboard` · `GET|POST|PUT /api/users` (admin)
 
