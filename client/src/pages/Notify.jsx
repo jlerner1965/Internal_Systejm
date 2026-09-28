@@ -94,6 +94,8 @@ export default function Notify() {
   const [editing, setEditing] = useState(null);
   const [figure, setFigure] = useState(null);
   const [testTo, setTestTo] = useState('');
+  const [resendKey, setResendKey] = useState('');
+  const [fromDraft, setFromDraft] = useState(null);
   const [note, setNote] = useState(null);
 
   const labelOf = (key) => (events.data || []).find((e) => e.key === key)?.label || key;
@@ -105,6 +107,29 @@ export default function Notify() {
       settings.reload();
       setFigure(null);
       setNote({ kind: 'ok', text: 'Saved.' });
+    } catch (err) {
+      setNote({ kind: 'error', text: err.message });
+    }
+  };
+
+  // The Resend key is write-only: saved here, never shown again.
+  const saveMail = async (body, done) => {
+    setNote(null);
+    try {
+      await api('/notify/mail', { method: 'PUT', body });
+      settings.reload();
+      done();
+      setNote({ kind: 'ok', text: body.resend_key ? 'Key saved — mail goes out from now on. Send yourself a test to check.' : 'Saved.' });
+    } catch (err) {
+      setNote({ kind: 'error', text: err.message });
+    }
+  };
+  const removeMailKey = async () => {
+    if (!window.confirm('Remove the Resend key? Notifications are logged, not mailed, until a key is saved again.')) return;
+    setNote(null);
+    try {
+      await api('/notify/mail/key', { method: 'DELETE' });
+      settings.reload();
     } catch (err) {
       setNote({ kind: 'error', text: err.message });
     }
@@ -209,11 +234,36 @@ export default function Notify() {
           <div className="card-body">
             {settings.data && !mailOn && (
               <p className="guide-summary">
-                No mail service is connected, so notifications are <strong>logged</strong> below rather than sent. To send them, add a Resend
-                API key to the server’s settings (<code>RESEND_API_KEY</code>) — the log fills in either way, so the flow can be checked first.
+                No mail service is connected, so notifications are <strong>logged</strong> below rather than sent. To send them: at{' '}
+                <a href="https://resend.com/api-keys" target="_blank" rel="noopener noreferrer">resend.com → API Keys</a> — the account the
+                website’s form already sends through — create a key with <strong>Sending access</strong> and paste it here.
               </p>
             )}
             {mailOn && <p className="guide-summary">Notifications go out as email. Send yourself a test to check the address arrives.</p>}
+            {canEdit && settings.data && (
+              <div className="mail-setup">
+                {settings.data.mail_source === 'server' ? (
+                  <div className="dim">The Resend key is set on the server.</div>
+                ) : (
+                  <div className="field-row">
+                    <input className="input" type="password" autoComplete="off" spellCheck={false} style={{ maxWidth: 280 }}
+                      placeholder={settings.data.mail_source === 'app' ? 'Key saved — paste a new one to replace it' : 'Resend key, re_…'}
+                      value={resendKey} onChange={(e) => setResendKey(e.target.value)} />
+                    <button className="btn" disabled={!resendKey.trim()} onClick={() => saveMail({ resend_key: resendKey }, () => setResendKey(''))}>Save key</button>
+                    {settings.data.mail_source === 'app' && <button className="btn ghost" onClick={removeMailKey}>Remove key</button>}
+                  </div>
+                )}
+                <div className="field-row">
+                  <span className="dim">Sent as</span>
+                  <input className="input" style={{ maxWidth: 380 }} disabled={settings.data.notify_from_fixed}
+                    title="Mail is sent as this. It has to be at a domain verified in Resend."
+                    value={fromDraft ?? settings.data.notify_from ?? ''} onChange={(e) => setFromDraft(e.target.value)} />
+                  {!settings.data.notify_from_fixed && (
+                    <button className="btn" disabled={fromDraft === null || !fromDraft.trim()} onClick={() => saveMail({ notify_from: fromDraft }, () => setFromDraft(null))}>Save sender</button>
+                  )}
+                </div>
+              </div>
+            )}
             {canEdit && (
               <div className="field-row">
                 <input className="input" type="email" placeholder="you@aragocorminerals.com" style={{ maxWidth: 280 }}
@@ -231,13 +281,21 @@ export default function Notify() {
           <div className="card-title">The website form</div>
           <div className="card-body">
             <p className="guide-summary">
-              Point the website’s contact form here and every submission becomes a lead on <strong>Leads &amp; customers</strong>, with what
-              they wrote on its timeline, and whoever ticked <strong>A new lead arrives</strong> gets an email. Any form tool that can
-              send a web request works — Wix automations, Webflow, WordPress, Zapier — as JSON or a plain form post.
+              Every submission to the website’s contact form becomes a lead on <strong>Leads &amp; customers</strong>, with what they
+              wrote on its timeline, and whoever ticked <strong>A new lead arrives</strong> gets an email. aragocorminerals.com sends
+              here once this key is its <code>INTERNAL_LEADS_KEY</code> (Vercel → the site’s project → Settings → Environment
+              Variables, then redeploy). Any other form tool that can send a web request works too, as JSON or a plain form post.
             </p>
             <dl className="kv">
               <dt>Post to</dt><dd><code>{inbound.data.url}</code></dd>
-              <dt>Key</dt><dd><code>{inbound.data.key}</code> <span className="dim">— as the header <code>X-Inbound-Key</code>, or <code>?key=</code> on the address</span></dd>
+              <dt>Key</dt>
+              <dd>
+                <code>{inbound.data.key}</code>{' '}
+                <button className="btn small ghost" onClick={async () => {
+                  try { await navigator.clipboard.writeText(inbound.data.key); setNote({ kind: 'ok', text: 'Key copied.' }); } catch { setNote({ kind: 'error', text: 'Could not copy — select the key and copy it instead.' }); }
+                }}>Copy</button>
+                <span className="dim"> — as the header <code>X-Inbound-Key</code>, or <code>?key=</code> on the address</span>
+              </dd>
               <dt>Fields</dt><dd style={{ fontWeight: 400 }}><code>company</code>, <code>name</code>, <code>email</code>, <code>phone</code>, <code>message</code>, <code>segment</code>, <code>website</code> — any it has; a company name, an email or a person’s name is enough.</dd>
             </dl>
             <div className="field-row">

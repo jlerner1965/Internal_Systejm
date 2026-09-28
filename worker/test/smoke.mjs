@@ -1085,7 +1085,7 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.equal((await call('PUT', '/api/marketing/ga/settings', { cookie: shane, body: { property_id: '555000' } })).data.property_id, '555000');
   const noKey = await call('POST', '/api/marketing/ga/sync', { cookie: shane });
   assert.equal(noKey.status, 502);
-  assert.match(noKey.data.message, /No Google service account/);
+  assert.match(noKey.data.message, /No Google key file/);
 
   const { runWithEnv } = await import(path.join(workerDir, 'src/db.js'));
   const ga4 = await import(path.join(workerDir, 'src/ga4.js'));
@@ -1103,6 +1103,45 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   const topW = (await call('GET', '/api/marketing/ga/pages', { cookie: andrew })).data;
   assert.equal(topW[0].path, '/');
   assert.equal(topW[1].key_events, 2);
+}
+
+// ---- Keys set in the app: the Google key file, the Resend key -------------------
+{
+  const nodeCrypto = await import('node:crypto');
+  const { privateKey } = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const keyJson = JSON.stringify({ type: 'service_account', client_email: 'uploaded@test.iam.gserviceaccount.com', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) });
+  assert.equal((await call('PUT', '/api/marketing/ga/key', { cookie: andrew, body: { key_json: keyJson } })).status, 403, 'staff cannot upload the key');
+  assert.equal((await call('PUT', '/api/marketing/ga/key', { cookie: shane, body: { key_json: '{}' } })).status, 400);
+  const upW = await call('PUT', '/api/marketing/ga/key', { cookie: shane, body: { key_json: keyJson } });
+  assert.equal(upW.status, 200, JSON.stringify(upW.data));
+  assert.equal(upW.data.account_email, 'uploaded@test.iam.gserviceaccount.com');
+  assert.equal(upW.data.key_source, 'app');
+  assert.ok(!JSON.stringify(upW.data).includes('PRIVATE KEY'), 'the key is never sent back');
+  assert.equal((await call('DELETE', '/api/marketing/ga/key', { cookie: shane })).data.account_email, null);
+
+  assert.equal((await call('PUT', '/api/notify/mail', { cookie: andrew, body: { resend_key: 're_1234567890' } })).status, 403);
+  assert.equal((await call('PUT', '/api/notify/mail', { cookie: shane, body: { resend_key: 'nope' } })).status, 400);
+  const mailW = await call('PUT', '/api/notify/mail', { cookie: shane, body: { resend_key: 're_SmokeKey_123456', notify_from: 'AragoCor <x@aragocorminerals.com>' } });
+  assert.equal(mailW.status, 200, JSON.stringify(mailW.data));
+  assert.equal(mailW.data.mail_source, 'app');
+  assert.ok(!JSON.stringify((await call('GET', '/api/notify/settings', { cookie: andrew })).data).includes('re_SmokeKey'));
+  const realFetch = globalThis.fetch;
+  const sentW = [];
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes('api.resend.com')) {
+      sentW.push(opts);
+      return new Response('{"id":"x"}', { status: 200 });
+    }
+    return realFetch(url, opts);
+  };
+  try {
+    assert.equal((await call('POST', '/api/notify/test', { cookie: shane, body: { email: 'me@example.com' } })).data.status, 'sent');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.equal(sentW[0].headers.Authorization, 'Bearer re_SmokeKey_123456');
+  assert.equal(JSON.parse(sentW[0].body).from, 'AragoCor <x@aragocorminerals.com>');
+  assert.equal((await call('DELETE', '/api/notify/mail/key', { cookie: shane })).data.mail_configured, false);
 }
 
 // ---- Backup: every table, in an order that restores -------------------------

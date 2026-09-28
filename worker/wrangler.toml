@@ -31,15 +31,20 @@ bucket_name = "aragocor-documents"
 [triggers]
 crons = ["0 15 * * *"]
 
+# Where the app lives, for the links in notification mails. Not a secret.
+[vars]
+APP_URL = "https://aragocor.jameslerner7.workers.dev"
+
 # Secrets (set with `wrangler secret put`):
 #   JWT_SECRET      — session signing key (required)
+# The keys for outside services are normally set in the app by a manager —
+# the Resend key and sender on Settings → Notify, the Google key file on
+# Marketing → Website (src/keys.js). A secret of the same name overrides the
+# app's value, for whoever prefers it there:
 #   RESEND_API_KEY  — notifications go out as mail through resend.com; without
-#                     it they are only logged (Settings → Notify shows which)
+#                     a key they are only logged (Settings → Notify shows which)
 #   NOTIFY_FROM     — the From address, e.g. "AragoCor System <system@aragocorminerals.com>"
-#                     (a domain verified in Resend); optional
-#   APP_URL         — https://aragocor.jameslerner7.workers.dev, for the links
-#                     in notification mails; optional
+#                     (a domain verified in Resend)
 #   GA_SERVICE_ACCOUNT_JSON — a Google Cloud service account key (the whole
 #                     JSON file), given Viewer on the GA4 property; with it the
 #                     morning cron pulls the website figures (src/ga4.js).
-#                     The property id itself is set on Marketing → Website.

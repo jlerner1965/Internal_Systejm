@@ -60,10 +60,12 @@ npx wrangler deploy
 # 3. Session signing secret (auto-redeploys)
 openssl rand -hex 32 | npx wrangler secret put JWT_SECRET
 
-# Notifications (Settings → Notify) go out as mail through resend.com once
-# this is set; until then they are logged in the app, not sent. NOTIFY_FROM
-# and APP_URL are optional (see wrangler.toml).
-npx wrangler secret put RESEND_API_KEY
+# Notifications (Settings → Notify) go out as mail through resend.com once a
+# key is set. A manager normally pastes it on that page (Mail service), with
+# the address to send as; a secret set here wins over the page. Until either
+# exists, notifications are logged in the app, not sent. APP_URL, for the
+# links in each mail, is a var in wrangler.toml.
+npx wrangler secret put RESEND_API_KEY   # optional — the page is the usual way
 
 # Google Analytics (Marketing → Website) fills itself in each morning once a
 # service account key is set. In Google Cloud (console.cloud.google.com):
@@ -74,11 +76,12 @@ npx wrangler secret put RESEND_API_KEY
 #      is disabled, an organization admin has to lift the policy
 #      iam.disableServiceAccountKeyCreation for this project.
 # In Google Analytics → Admin → Property access management, add the account's
-# email (…@….iam.gserviceaccount.com) as Viewer. Then paste the whole file in
-# here — or in the Cloudflare dashboard, Workers → aragocor → Settings →
-# Variables and secrets, as type Secret — and type the property id
-# (Admin → Property details, AragoCor's is 555034543) into the page.
-npx wrangler secret put GA_SERVICE_ACCOUNT_JSON < service-account.json
+# email (…@….iam.gserviceaccount.com) as Viewer. Then upload the file on
+# Marketing → Website (Upload the key file) — or, to keep it out of the
+# database, set it here, which wins over the page. The property id
+# (Admin → Property details, AragoCor's is 555034543) is preset by
+# patches/live.sql and editable on the page.
+npx wrangler secret put GA_SERVICE_ACCOUNT_JSON < service-account.json   # optional
 
 # 4. Verify
 curl https://aragocor.<subdomain>.workers.dev/api/health

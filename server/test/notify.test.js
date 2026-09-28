@@ -180,3 +180,41 @@ test('a mail problem never fails the request that raised it', async () => {
   assert.equal(notify.EVENTS.length, 11);
   assert.ok(get('SELECT value FROM settings WHERE key = ?', 'spend_review_amount'));
 });
+
+test('a manager connects mail from the page: the key is kept but never shown, mail goes out with it, the sender is editable', async () => {
+  assert.equal((await andrew('PUT', '/notify/mail', { resend_key: 're_1234567890abc' })).status, 403);
+  assert.equal((await shane('PUT', '/notify/mail', {})).status, 400);
+  assert.equal((await shane('PUT', '/notify/mail', { resend_key: 'sk_live_not_resend' })).status, 400);
+  assert.equal((await shane('PUT', '/notify/mail', { notify_from: 'not an address' })).status, 400);
+  assert.equal((await shane('GET', '/notify/settings')).body.notify_from, 'AragoCor System <system@aragocorminerals.com>', 'the default sender');
+
+  const saved = await shane('PUT', '/notify/mail', { resend_key: ' re_TestKey_123456 ', notify_from: 'AragoCor Team <team@aragocorminerals.com>' });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal(saved.body.mail_configured, true);
+  assert.equal(saved.body.mail_source, 'app');
+  assert.equal(saved.body.notify_from, 'AragoCor Team <team@aragocorminerals.com>');
+  assert.doesNotMatch(JSON.stringify((await andrew('GET', '/notify/settings')).body), /re_TestKey/, 'never shown back');
+
+  const realFetch = global.fetch;
+  const sent = [];
+  global.fetch = async (url, opts) => {
+    if (String(url).includes('api.resend.com')) {
+      sent.push({ auth: opts.headers.Authorization, body: JSON.parse(opts.body) });
+      return new Response('{"id":"x"}', { status: 200 });
+    }
+    return realFetch(url, opts);
+  };
+  try {
+    assert.equal((await shane('POST', '/notify/test', { email: 'me@example.com' })).body.status, 'sent');
+  } finally {
+    global.fetch = realFetch;
+  }
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].auth, 'Bearer re_TestKey_123456');
+  assert.equal(sent[0].body.from, 'AragoCor Team <team@aragocorminerals.com>');
+
+  const off = await shane('DELETE', '/notify/mail/key');
+  assert.equal(off.body.mail_configured, false);
+  assert.equal((await shane('POST', '/notify/test', { email: 'me@example.com' })).body.status, 'logged');
+});
+

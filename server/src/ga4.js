@@ -7,9 +7,10 @@
 // each month's top pages into web_pages. Runs on the morning schedule
 // (index.js on Express, the Worker cron), and on demand from the page.
 //
-// Configuration: GA_SERVICE_ACCOUNT_JSON (the key file's contents) or
-// GA_SERVICE_ACCOUNT_FILE (its path) in the environment; the property id is a
-// setting (Marketing → Google Analytics), because it is not a secret.
+// Configuration: the key file, uploaded on Marketing → Website (keys.js) or
+// set on the server as GA_SERVICE_ACCOUNT_JSON (its contents) or
+// GA_SERVICE_ACCOUNT_FILE (its path), which wins; the property id is a
+// setting on the same page, because it is not a secret.
 //
 // The token and report code is shared with worker/src/ga4.js word for word —
 // both runtimes have WebCrypto and fetch — only the database calls differ.
@@ -17,6 +18,7 @@ const fs = require('node:fs');
 const { get, all, run } = require('./db');
 const { today } = require('./validate');
 const { setting, setSetting } = require('./notify');
+const keys = require('./keys');
 
 const SCOPE = 'https://www.googleapis.com/auth/analytics.readonly';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -24,17 +26,42 @@ const DATA_URL = 'https://analyticsdata.googleapis.com/v1beta';
 
 /* ------------------------------------------------ the service account key */
 
-function serviceAccount(env = process.env) {
-  let raw = env.GA_SERVICE_ACCOUNT_JSON;
-  if (!raw && env.GA_SERVICE_ACCOUNT_FILE) {
-    try { raw = fs.readFileSync(env.GA_SERVICE_ACCOUNT_FILE, 'utf8'); } catch { raw = null; }
-  }
-  if (!raw) return null;
+/** A downloaded key file's contents as the account, or null if it is not one. */
+function parseAccount(raw) {
   try {
     const key = JSON.parse(raw);
-    return key.client_email && key.private_key ? key : null;
+    if (!key || typeof key !== 'object') return null;
+    if (key.type !== undefined && key.type !== 'service_account') return null;
+    return typeof key.client_email === 'string' && key.client_email.includes('@')
+      && typeof key.private_key === 'string' && key.private_key.includes('PRIVATE KEY') ? key : null;
   } catch {
     return null;
+  }
+}
+
+function serverKey(env) {
+  if (env.GA_SERVICE_ACCOUNT_JSON) return env.GA_SERVICE_ACCOUNT_JSON;
+  if (env.GA_SERVICE_ACCOUNT_FILE) {
+    try { return fs.readFileSync(env.GA_SERVICE_ACCOUNT_FILE, 'utf8'); } catch { return null; }
+  }
+  return null;
+}
+
+// The server's key wins; otherwise the one uploaded on Marketing → Website.
+function serviceAccount(env = process.env) {
+  const raw = serverKey(env) || keys.stored('ga_service_account');
+  return raw ? parseAccount(raw) : null;
+}
+
+const keySource = (env = process.env) => (serverKey(env) ? 'server' : keys.stored('ga_service_account') ? 'app' : null);
+
+/** Whether the key's private half can actually sign — a pasted or cut-short file cannot. */
+async function canSign(account) {
+  try {
+    await importPrivateKey(account.private_key);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -175,6 +202,7 @@ function status(env = process.env) {
   return {
     configured: !!account && !!setting('ga_property_id'),
     account_email: account ? account.client_email : null,
+    key_source: account ? keySource(env) : null,
     property_id: setting('ga_property_id') || null,
     last_run: last || null,
   };
@@ -189,7 +217,7 @@ async function sync({ env = process.env, fetchImpl = fetch } = {}) {
   const account = serviceAccount(env);
   const propertyId = setting('ga_property_id');
   if (!account || !propertyId) {
-    const message = !account ? 'No Google service account is set (GA_SERVICE_ACCOUNT_JSON)' : 'No GA4 property id is set';
+    const message = !account ? 'No Google key file is set — upload it on Marketing → Website' : 'No GA4 property id is set';
     run(`INSERT INTO sync_runs (source, ok, message) VALUES ('ga4', 0, ?)`, message);
     return { ok: false, message };
   }
@@ -213,4 +241,4 @@ async function sync({ env = process.env, fetchImpl = fetch } = {}) {
 
 const setPropertyId = (id, userId) => setSetting('ga_property_id', String(id || '').trim(), userId);
 
-module.exports = { serviceAccount, accessToken, runReport, tidy, reportsFor, monthsAgo, sourcesLine, status, sync, setPropertyId, storeMonths, storeDaily, storePages };
+module.exports = { parseAccount, canSign, keySource, serviceAccount, accessToken, runReport, tidy, reportsFor, monthsAgo, sourcesLine, status, sync, setPropertyId, storeMonths, storeDaily, storePages };

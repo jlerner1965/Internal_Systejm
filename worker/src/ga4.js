@@ -1,27 +1,45 @@
 // Google Analytics, pulled — the Worker port of server/src/ga4.js. The token
 // and report code is the same word for word (both runtimes have WebCrypto and
-// fetch); only the D1 calls are async, and the key comes from the Worker env
-// (wrangler secret GA_SERVICE_ACCOUNT_JSON).
-import { get, run, currentEnv } from './db.js';
+// fetch); only the D1 calls are async. The key file is the one uploaded on
+// Marketing → Website (keys.js), unless the wrangler secret
+// GA_SERVICE_ACCOUNT_JSON is set, which wins.
+import { get, run } from './db.js';
 import { today } from './validate.js';
 import { setting, setSetting } from './notify.js';
+import * as keys from './keys.js';
 
 const SCOPE = 'https://www.googleapis.com/auth/analytics.readonly';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const DATA_URL = 'https://analyticsdata.googleapis.com/v1beta';
 
-const env = () => { try { return currentEnv(); } catch { return {}; } };
-
 /* ------------------------------------------------ the service account key */
 
-export function serviceAccount(e = env()) {
-  const raw = e.GA_SERVICE_ACCOUNT_JSON;
-  if (!raw) return null;
+/** A downloaded key file's contents as the account, or null if it is not one. */
+export function parseAccount(raw) {
   try {
     const key = JSON.parse(raw);
-    return key.client_email && key.private_key ? key : null;
+    if (!key || typeof key !== 'object') return null;
+    if (key.type !== undefined && key.type !== 'service_account') return null;
+    return typeof key.client_email === 'string' && key.client_email.includes('@')
+      && typeof key.private_key === 'string' && key.private_key.includes('PRIVATE KEY') ? key : null;
   } catch {
     return null;
+  }
+}
+
+// The Worker's secret wins; otherwise the key uploaded on Marketing → Website.
+export async function serviceAccount() {
+  const raw = await keys.keyValue('ga_service_account');
+  return raw ? parseAccount(raw) : null;
+}
+
+/** Whether the key's private half can actually sign — a pasted or cut-short file cannot. */
+export async function canSign(account) {
+  try {
+    await importPrivateKey(account.private_key);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -158,12 +176,13 @@ export async function storePages(rows) {
 /* ------------------------------------------------------------- the sync */
 
 export async function status() {
-  const account = serviceAccount();
+  const account = await serviceAccount();
   const propertyId = await setting('ga_property_id');
   const last = await get(`SELECT * FROM sync_runs WHERE source = 'ga4' ORDER BY id DESC LIMIT 1`);
   return {
     configured: !!account && !!propertyId,
     account_email: account ? account.client_email : null,
+    key_source: account ? await keys.keySource('ga_service_account') : null,
     property_id: propertyId || null,
     last_run: last || null,
   };
@@ -175,10 +194,10 @@ export async function status() {
  * a broken morning.
  */
 export async function sync({ fetchImpl = fetch } = {}) {
-  const account = serviceAccount();
+  const account = await serviceAccount();
   const propertyId = await setting('ga_property_id');
   if (!account || !propertyId) {
-    const message = !account ? 'No Google service account is set (GA_SERVICE_ACCOUNT_JSON)' : 'No GA4 property id is set';
+    const message = !account ? 'No Google key file is set — upload it on Marketing → Website' : 'No GA4 property id is set';
     await run(`INSERT INTO sync_runs (source, ok, message) VALUES ('ga4', 0, ?)`, message);
     return { ok: false, message };
   }

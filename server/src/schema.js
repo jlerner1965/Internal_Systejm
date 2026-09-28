@@ -753,6 +753,17 @@ CREATE TABLE IF NOT EXISTS sync_runs (
   message TEXT
 );
 
+-- Keys for the outside services — the Resend key that sends mail, the Google
+-- service-account key that reads Analytics — when a manager sets them in the
+-- app rather than on the server (keys.js). Written and read by the code that
+-- uses them; never sent back to a browser and never in a backup.
+CREATE TABLE IF NOT EXISTS connection_keys (
+  name TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- Assets: the files the team reaches for — logos, product photos, website
 -- images, brochures, certificates — each one an 'uploaded' row in the
 -- Documents vault, shelved here so it is found by shelf and name rather than by

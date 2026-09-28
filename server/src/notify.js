@@ -4,14 +4,16 @@
 // asked to hear about — a sample request, a quote sent or accepted, spend over
 // the agreed figure, a domain about to lapse — the people who ticked that
 // event on Settings → Notify get an email, and the dashboard's Needs you shows
-// it too. Mail goes out through Resend (https://resend.com) when RESEND_API_KEY
-// is set; without it, every notification is still written to the log with
-// status 'logged', so the flow can be watched before a mail account exists.
+// it too. Mail goes out through Resend (https://resend.com) once a key is set —
+// pasted on Settings → Notify, or RESEND_API_KEY on the server (keys.js);
+// without one, every notification is still written to the log with status
+// 'logged', so the flow can be watched before a mail account exists.
 //
 // The same module exists for the Worker (worker/src/notify.js); keep the
 // EVENTS list and the wording the same in both.
 const { get, all, run } = require('./db');
 const { today, addDays } = require('./validate');
+const keys = require('./keys');
 
 // Every event the system can raise, in the order Settings → Notify lists them.
 // `default` is ticked for a new recipient.
@@ -31,7 +33,9 @@ const EVENTS = [
 const EVENT_KEYS = EVENTS.map((e) => e.key);
 
 // ---- settings -----------------------------------------------------------------
-const SETTING_DEFAULTS = { spend_review_amount: '2500' };
+// The sender has to be at a domain verified in Resend — the website sends from
+// aragocorminerals.com through the same account.
+const SETTING_DEFAULTS = { spend_review_amount: '2500', notify_from: 'AragoCor System <system@aragocorminerals.com>' };
 
 function setting(key) {
   const row = get('SELECT value FROM settings WHERE key = ?', key);
@@ -74,9 +78,9 @@ const link = (path) => (appUrl() ? `${appUrl()}${path}` : path);
 
 // Resend's REST API: one POST per notification, every recipient on it.
 async function sendMail({ to, subject, text }) {
-  const key = process.env.RESEND_API_KEY;
+  const key = keys.keyValue('resend_api_key');
   if (!key) return { status: 'logged' };
-  const from = process.env.NOTIFY_FROM || 'AragoCor System <system@aragocorminerals.com>';
+  const from = process.env.NOTIFY_FROM || setting('notify_from');
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -88,6 +92,16 @@ async function sendMail({ to, subject, text }) {
   } catch (err) {
     return { status: 'failed', error: err.message };
   }
+}
+
+/** What Settings → Notify shows about mail — never the key itself. */
+function mailStatus() {
+  return {
+    mail_configured: !!keys.keyValue('resend_api_key'),
+    mail_source: keys.keySource('resend_api_key'),
+    notify_from: process.env.NOTIFY_FROM || setting('notify_from'),
+    notify_from_fixed: !!process.env.NOTIFY_FROM,
+  };
 }
 
 /**
@@ -202,7 +216,7 @@ async function sweep(nowMs = Date.now()) {
 
 module.exports = {
   EVENTS, EVENT_KEYS, SETTING_DEFAULTS,
-  setting, setSetting, spendReviewAmount,
+  setting, setSetting, spendReviewAmount, mailStatus,
   recipients, recipientsFor, parseEvents,
   notify, raise, sweep, link,
 };
