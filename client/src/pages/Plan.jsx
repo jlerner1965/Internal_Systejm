@@ -391,21 +391,25 @@ export default function Plan() {
   return (
     <>
       <PageHeader
-        title="Plan"
-        sub="Site inputs, markets, equipment schedule, FOB obligation — money is approved in Expenses; books are in QuickBooks; scenarios stay in Excel"
+        title="Plan & payment schedule"
+        sub={`Each site’s agreed planning numbers, and the monthly payment schedule${can('manager') ? '' : ', which managers download'} — money is approved in Expenses; books are in QuickBooks; scenarios stay in Excel`}
         actions={
           <>
             {(sites || []).length > 1 && (
               <SelectInput value={site} onChange={setSite} options={(sites || []).map((s) => ({ value: s.code, label: `${s.code} — ${s.name}` }))} />
             )}
-            <input className="input" type="month" value={month} onChange={(e) => setMonth(e.target.value)} style={{ width: 'auto' }} />
+            {/* The month only picks the payment schedule, so it comes with it. */}
             {can('manager') && (
-              <Menu label="Export">
-                <MenuLink href={`/api/plan/${site}/payment-schedule.xlsx?month=${month}`} title="Payment schedule XLSX"
-                  note="Approved expenses by vendor, receipts and the month’s shortfall or surplus, as a spreadsheet" />
-                <MenuLink href={`/api/plan/${site}/payment-schedule.csv?month=${month}`} title="Payment schedule CSV"
-                  note="The same schedule as a CSV file" />
-              </Menu>
+              <>
+                <input className="input" type="month" value={month} onChange={(e) => setMonth(e.target.value)} style={{ width: 'auto' }}
+                  aria-label="Month of the payment schedule" />
+                <Menu label="Payment schedule">
+                  <MenuLink href={`/api/plan/${site}/payment-schedule.xlsx?month=${month}`} title="Payment schedule XLSX"
+                    note="Approved expenses by vendor, receipts and the month’s shortfall or surplus, as a spreadsheet" />
+                  <MenuLink href={`/api/plan/${site}/payment-schedule.csv?month=${month}`} title="Payment schedule CSV"
+                    note="The same schedule as a CSV file" />
+                </Menu>
+              </>
             )}
           </>
         }

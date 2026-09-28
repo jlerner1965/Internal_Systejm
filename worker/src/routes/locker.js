@@ -52,7 +52,7 @@ export const domains = crudRouter({
             FROM domains d CROSS JOIN t LEFT JOIN users u ON u.id = d.updated_by
             ORDER BY d.domain`,
   listParams: () => [today()],
-  conflict: 'That domain is already in the locker',
+  conflict: 'That domain is already listed',
   parse(b, c) {
     if (!isStr(b.domain)) throw badReq('Domain is required');
     const domain = normalizeDomain(b.domain);
@@ -88,7 +88,7 @@ export const links = crudRouter({
     if (!url) throw badReq('Link must be a web address, starting https://');
     // The locker says who holds a login; it never holds one.
     if (url.username || url.password) {
-      throw badReq('Take the login out of the link — the locker never stores passwords');
+      throw badReq('Take the login out of the link — passwords are never stored here');
     }
     if (!isStr(b.category)) throw badReq('Category is required');
     return {

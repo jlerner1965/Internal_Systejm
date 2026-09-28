@@ -2,8 +2,8 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { useLoad, PageHeader, Badge, StatusBadge, Icon, RENEWAL_ALERTS, renewalText } from '../components/ui.jsx';
-import NeedsYou from '../components/NeedsYou.jsx';
+import { useLoad, PageHeader, Badge, StatusBadge, Icon } from '../components/ui.jsx';
+import NeedsYou, { loadTasks } from '../components/NeedsYou.jsx';
 import { fmtNum, fmtQty, fmtMoneyCompact, fmtDate, monthLabel, todayISO } from '../format.js';
 
 // Brand teal stepped into the chart-legal lightness/chroma band (validated).
@@ -240,7 +240,8 @@ function greeting() {
   return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 }
 
-// A headline figure. The whole tile opens the page behind it.
+// A headline figure. The whole tile opens the page behind it. `alert` turns it
+// red: only for something late that is the viewer's to act on.
 function Tile({ to, icon, label, value, sub, alert }) {
   return (
     <Link to={to} className={`stat stat-link ${alert ? 'alert' : ''}`}>
@@ -271,10 +272,14 @@ function Panel({ icon, title, hint, link, order, children }) {
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export default function Dashboard() {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const { data, error, loading } = useLoad(() => api('/dashboard'));
   const { data: samples } = useLoad(() => api('/samples/metrics'));
-  const { data: domains } = useLoad(() => api('/locker/domains'));
+  // What is waiting on the viewer. It heads the page, and it is the only thing
+  // that turns a tile red, so red means late and theirs — never just that
+  // something, somewhere in the company, is waiting on someone.
+  const needs = useLoad(() => loadTasks(user, can('manager'), can('admin')), [user?.id]);
+  const lateIn = (area) => (needs.data || []).some((t) => t.area === area && t.late);
 
   if (loading) return <div className="splash">Loading dashboard…</div>;
   if (error) return <div className="banner error">{error}</div>;
@@ -284,27 +289,17 @@ export default function Dashboard() {
   const samplePipeline = samples
     ? samples.pipeline.requested + samples.pipeline.approved + samples.pipeline.pulled + samples.pipeline.shipped
     : 0;
-  // Only domains someone has to act on — a lapsed one takes the website and its
-  // mail down with it. "Expiry not recorded" stays on the locker page.
-  const renewals = (domains || []).filter((d) => RENEWAL_ALERTS.includes(d.renewal));
 
   return (
     <>
       <PageHeader
         title={`${greeting()}, ${firstName}`}
-        sub={`${WEEKDAYS[new Date().getDay()]} ${fmtDate(todayISO())} — the company at a glance`}
+        sub={`${WEEKDAYS[new Date().getDay()]} ${fmtDate(todayISO())}`}
       />
 
-      {renewals.length > 0 && (
-        <div className={`banner ${renewals.some((d) => d.renewal === 'expired') ? 'error' : 'warn'}`}>
-          <strong>{renewals.length === 1 ? 'A domain needs attention' : `${renewals.length} domains need attention`}:</strong>{' '}
-          {renewals.map((d) => `${d.domain} ${renewalText(d)}`).join(' · ')}
-          {' · '}<Link to="/locker">open the Asset Locker</Link>
-        </div>
-      )}
+      <NeedsYou tasks={needs.data} error={needs.error} />
 
-      <NeedsYou />
-
+      <div className="section-label">The company at a glance</div>
       <div className="stat-grid kpis">
         <Tile to="/stock" icon="layers" label="Stock on hand" value={`${fmtNum(kpis.stockTonnage)} t`}
           sub={kpis.bagUnits > 0 ? `+ ${fmtNum(kpis.bagUnits)} bags · all warehouses` : 'across all warehouses'} />
@@ -312,15 +307,16 @@ export default function Dashboard() {
         <Tile to="/production" icon="activity" label="Production this month" value={`${fmtNum(kpis.monthProduction)} t`} sub="all sites" />
         <Tile to="/orders" icon="cart" label="Open orders" value={kpis.openOrders} sub="draft + confirmed" />
         <Tile to="/invoices" icon="invoice" label="Outstanding receivables" value={fmtMoneyCompact(kpis.unpaidAmount)}
-          sub={plural(kpis.unpaidCount, 'open invoice')} alert={kpis.unpaidAmount > 0} />
+          sub={plural(kpis.unpaidCount, 'open invoice') + (kpis.overdueInvoiceCount > 0 ? ` · ${kpis.overdueInvoiceCount} overdue` : '')}
+          alert={lateIn('invoices')} />
         <Tile to="/shipments" icon="truck" label="In transit" value={kpis.inTransit}
           sub={`${kpis.scheduledShipments} scheduled · ${kpis.equipmentDown} equipment down`} />
         {samples && (
-          <Tile to="/samples" icon="beaker" label="Samples in pipeline" value={samplePipeline} alert={samples.overdue.length > 0}
+          <Tile to="/samples" icon="beaker" label="Samples in pipeline" value={samplePipeline} alert={lateIn('samples')}
             sub={`${samples.pipeline.requested} to approve · ${samples.overdue.length} overdue · ${plural(samples.followupsDue.length, 'follow-up')} due`} />
         )}
         <Tile to="/expenses?view=pending" icon="check" label="Expenses awaiting approval" value={kpis.pendingExpenseCount}
-          alert={kpis.pendingExpenseCount > 0}
+          alert={lateIn('expenses')}
           sub={[
             `${fmtMoneyCompact(kpis.pendingExpenseAmount)} pending`,
             kpis.escalatedExpenseCount > 0 && `${kpis.escalatedExpenseCount} escalated`,
@@ -335,27 +331,14 @@ export default function Dashboard() {
             <ProductionChart data={productionByMonth} />
           </Panel>
           {samples && (
-            <Panel order={7} icon="beaker" title="Sample conversion" hint="by month requested">
+            <Panel order={4} icon="beaker" title="Sample conversion" hint="by month requested">
               <FunnelChart data={samples.funnel} />
             </Panel>
           )}
-          <Panel order={8} icon="layers" title="Recent stock movements" link={{ to: '/stock', label: 'All movements' }}>
-            <ul className="mini-list">
-              {recentMovements.slice(0, 6).map((m) => (
-                <li key={m.id}>
-                  <div className="who">
-                    <div className="t">
-                      <Badge kind={MOVE_KIND[m.type]}>{MOVE_LABEL[m.type]}</Badge>{' '}{m.mineral}
-                    </div>
-                    <div className="s">{m.warehouse} · {fmtDate(m.date)}{m.reference ? ` · ${m.reference}` : ''}</div>
-                  </div>
-                  <span className="num">{m.type === 'out' ? '−' : m.quantity < 0 ? '' : '+'}{fmtNum(m.quantity)} t</span>
-                </li>
-              ))}
-            </ul>
-          </Panel>
         </div>
 
+        {/* Late sample steps, follow-ups and samples to close are in Needs you,
+            for whoever has to act on them, and all together on Samples. */}
         <div className="dash-col">
           <Panel order={1} icon="box" title="Low stock" link={{ to: '/stock', label: 'View stock' }}>
             {lowStock.length === 0 ? (
@@ -394,61 +377,21 @@ export default function Dashboard() {
               </ul>
             )}
           </Panel>
-          {samples && (
-            <>
-              <Panel order={4} icon="alert" title="Overdue sample steps" link={{ to: '/samples?overdue=1', label: 'View overdue' }}>
-                {samples.overdue.length === 0 ? (
-                  <p className="all-clear"><Icon name="check" size={15} /> Every sample is inside its stage window.</p>
-                ) : (
-                  <ul className="mini-list">
-                    {samples.overdue.map((s) => (
-                      <li key={s.id}>
-                        <div className="who">
-                          <div className="t">{s.customer_name}</div>
-                          <div className="s">{s.sample_no} · {s.quantity_lb} lb</div>
-                          <div className="s late-reason">{s.overdueReason}</div>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </Panel>
-              <Panel order={5} icon="users" title="Follow-ups this week" link={{ to: '/samples?status=shipped', label: 'All shipped' }}>
-                {samples.followupsDue.length === 0 ? (
-                  <p className="all-clear"><Icon name="check" size={15} /> No follow-ups due this week.</p>
-                ) : (
-                  <ul className="mini-list">
-                    {samples.followupsDue.map((s) => (
-                      <li key={s.id}>
-                        <div className="who">
-                          <div className="t">{s.customer_name}</div>
-                          <div className="s">{s.sample_no} · {s.mineral_name}</div>
-                        </div>
-                        <Badge kind={s.overdue ? 'danger' : 'info'}>{fmtDate(s.next_followup_at)}</Badge>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </Panel>
-              <Panel order={6} icon="clock" title="Shipped, no outcome" hint="30+ days">
-                {samples.staleShipped.length === 0 ? (
-                  <p className="all-clear"><Icon name="check" size={15} /> No sample waiting on an outcome past 30 days.</p>
-                ) : (
-                  <ul className="mini-list">
-                    {samples.staleShipped.map((s) => (
-                      <li key={s.id}>
-                        <div className="who">
-                          <div className="t">{s.customer_name}</div>
-                          <div className="s">{s.sample_no} · shipped {fmtDate(s.shipped_at)} — close it with a result</div>
-                        </div>
-                        <Badge kind="danger">{s.days_shipped} days</Badge>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </Panel>
-            </>
-          )}
+          <Panel order={5} icon="layers" title="Recent stock movements" link={{ to: '/stock', label: 'All movements' }}>
+            <ul className="mini-list">
+              {recentMovements.slice(0, 6).map((m) => (
+                <li key={m.id}>
+                  <div className="who">
+                    <div className="t">
+                      <Badge kind={MOVE_KIND[m.type]}>{MOVE_LABEL[m.type]}</Badge>{' '}{m.mineral}
+                    </div>
+                    <div className="s">{m.warehouse} · {fmtDate(m.date)}{m.reference ? ` · ${m.reference}` : ''}</div>
+                  </div>
+                  <span className="num">{m.type === 'out' ? '−' : m.quantity < 0 ? '' : '+'}{fmtNum(m.quantity)} t</span>
+                </li>
+              ))}
+            </ul>
+          </Panel>
         </div>
       </div>
     </>

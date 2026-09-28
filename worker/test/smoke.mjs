@@ -579,7 +579,7 @@ assert.equal(domain.status, 201, JSON.stringify(domain.data));
 assert.equal(domain.data.domain, 'aragocorminerals.com', 'a pasted address reduces to its domain');
 const repeat = await call('POST', '/api/locker/domains', { cookie: nick, body: { domain: 'ARAGOCORMINERALS.COM' } });
 assert.equal(repeat.status, 409);
-assert.equal(repeat.data.error, 'That domain is already in the locker');
+assert.equal(repeat.data.error, 'That domain is already listed');
 await call('POST', '/api/locker/domains', { cookie: shane, body: { domain: 'lapsed.example', expires_on: inDays(-2), auto_renew: true } });
 const lockerDomains = Object.fromEntries(
   (await call('GET', '/api/locker/domains', { cookie: andrew })).data.map((d) => [d.domain, d])
@@ -851,6 +851,21 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
 
     const dash = (await call('GET', '/api/dashboard', { cookie: lead })).data;
     assert.equal(dash.productionByMonth.at(-1).month, '2031-02', 'the dashboard months end at the California month');
+
+    // Overdue on the dashboard is exactly the invoice list's flag.
+    for (const [due_date, overdue] of [['2031-02-28', false], ['2031-02-27', true]]) {
+      const due = await call('POST', '/api/invoices', { cookie: lead, body: {
+        customer_id: geo.id, issue_date: '2031-02-01', due_date,
+        items: [{ description: `Due ${due_date}`, quantity: 1, unit_price: 10 }],
+      } });
+      assert.equal(due.status, 201, JSON.stringify(due.data));
+      assert.equal(due.data.overdue, overdue, `an invoice due ${due_date} is ${overdue ? '' : 'not '}overdue tonight`);
+    }
+    const flagged = (await call('GET', '/api/invoices', { cookie: lead })).data.filter((i) => i.overdue);
+    const owing = (await call('GET', '/api/dashboard', { cookie: lead })).data.kpis;
+    assert.ok(flagged.length > 0);
+    assert.equal(owing.overdueInvoiceCount, flagged.length, 'the dashboard counts overdue invoices as the list flags them');
+    assert.ok(Math.abs(owing.overdueInvoiceAmount - flagged.reduce((sum, i) => sum + i.total - i.paid, 0)) < 0.005);
 
     const { sampleFlags } = await import(path.join(workerDir, 'src/services.js'));
     assert.equal(sampleFlags({ status: 'shipped', shipped_at: '2031-02-20', next_followup_at: '2031-03-01' }, clock).overdue, false,

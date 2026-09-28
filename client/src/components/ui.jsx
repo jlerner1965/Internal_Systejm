@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { guideFor } from '../help.js';
 
 // ---- tiny icon set (16px stroke icons) --------------------------------------
@@ -38,6 +38,7 @@ const ICON_PATHS = {
   arrowRight: 'M5 12h14M13 6l6 6-6 6',
   chevronDown: 'M6 9l6 6 6-6',
   check: 'M20 6 9 17l-5-5',
+  sliders: 'M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4',
 };
 
 export function Icon({ name, size = 16 }) {
@@ -169,7 +170,7 @@ const RENEWAL_HINT = {
   check: 'Auto-renew is on, but the recorded expiry date has passed. A declined card is how '
     + 'auto-renew fails: confirm it renewed at the registrar, then record the new date.',
   due: 'Auto-renew is off — someone has to renew this at the registrar.',
-  unknown: 'Record the expiry date so the locker can warn before it lapses.',
+  unknown: 'Record the expiry date so the dashboard can warn before it lapses.',
 };
 
 export function RenewalBadge({ domain: d }) {
@@ -340,6 +341,23 @@ export function PageHeader({ title, sub, actions }) {
     </div>
   );
 }
+
+// Tabs that are pages of their own, each at its own address, so a link from
+// the dashboard or a bookmark opens the right one, and each keeps its own
+// "How this page works".
+export function PageTabs({ label, tabs }) {
+  return (
+    <nav className="tabs" aria-label={label}>
+      {tabs.map((t) => <NavLink key={t.to} to={t.to}>{t.label}</NavLink>)}
+    </nav>
+  );
+}
+
+// Website analytics and Google Ads are the two tabs of one Marketing page.
+export const MARKETING_TABS = [
+  { to: '/marketing/website', label: 'Website analytics' },
+  { to: '/marketing/ads', label: 'Google Ads' },
+];
 
 export function EmptyState({ children }) {
   return <div className="empty">{children}</div>;

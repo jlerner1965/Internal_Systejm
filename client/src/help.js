@@ -17,7 +17,8 @@ export const ROLE_STARTS = [
       'Change your password: the key icon at the bottom of the sidebar.',
       'Start each day on the **Dashboard**. **Needs you** shows what is waiting on you, and the buttons under it start the everyday jobs.',
       'On any page, **How this page works** (top right) explains it in a minute.',
-      'Looking for a shared link or one of our domains? It is in the **Asset Locker**.',
+      'Looking for a shared link or one of our domains? **Domains & links**, near the foot of the sidebar.',
+      'Pages you set up once and rarely change — products and prices, warehouses, sites, the brand — wait under **Settings**, at the foot of the sidebar.',
     ],
   },
   {
@@ -29,7 +30,7 @@ export const ROLE_STARTS = [
       'Sending a prospect a sample: **Samples → New sample**, then log your follow-ups and close it with the outcome.',
       'Record what happens on site: stock movements, production, shipments and equipment maintenance.',
       'File outside paperwork — a COA, a certificate, a signed contract — with **Documents → Add a file**.',
-      'Looking after marketing? Early each month, add last month’s figures under **Website analytics** and **Google Ads**. The dashboard reminds you.',
+      'Looking after marketing? Early each month, add last month’s figures on **Marketing** — its **Website analytics** and **Google Ads** tabs. The dashboard reminds you.',
     ],
   },
   {
@@ -39,8 +40,8 @@ export const ROLE_STARTS = [
     steps: [
       'Work through **Needs you** on the dashboard: expenses, sample requests and documents waiting for your approval, and samples to pull and ship.',
       'Run a sale end to end: **New order** → **Confirm** → **Fulfill (issue stock)** → **Create invoice** → **Record payment**.',
-      'Keep the catalog, customers, warehouses, budgets and plan numbers current.',
-      'Each month, export the QuickBooks files for the bookkeeper, from Expenses & Budgets and from Invoices.',
+      'Keep customers, budgets and plan numbers current — and products, prices and warehouses, under **Settings**.',
+      'Each month, export the QuickBooks files for the bookkeeper, from Expenses & Budgets and from Invoices, and download the payment schedule from **Plan & payment schedule**.',
     ],
   },
   {
@@ -50,8 +51,8 @@ export const ROLE_STARTS = [
     steps: [
       'Your approval is required on spend over $10,000, on every capital equipment purchase, and on anything over budget.',
       'An expense that has waited 48 hours escalates, and you may then decide it alone — except a capital purchase, which always needs two executives.',
-      'Add people and reset passwords in **Users & Access**, and download a backup there every week.',
-      'Edit the brand, and open a new site with **Sites → New site (full setup)**.',
+      'Add people and reset passwords in **Settings → Users & Access**, and download a backup there every week.',
+      'Edit the brand, and open a new site with **Settings → Sites → New site (full setup)**.',
     ],
   },
 ];
@@ -66,71 +67,35 @@ export const GUIDES = [
     title: 'Dashboard',
     summary: 'Where your day starts: what is waiting on you, then the whole company at a glance.',
     steps: [
-      '**Needs you** lists what is waiting on you — approvals, samples to move, documents to sign off, drafts to finish, the month’s marketing figures. Click a line to go straight to those items.',
+      '**Needs you** lists what is waiting on you — approvals, samples to move, follow-ups and outcomes for your own samples, documents to sign off, drafts to finish, the month’s marketing figures, and for managers invoices past due and domains to renew. Click a line to go straight to those items.',
+      'A line marked **late** is past its deadline. Late lines come first.',
       'The buttons under it start the everyday jobs: submit an expense, request a sample, file a document.',
-      'The tiles cover the whole company: stock, production, orders, money customers owe, shipments, samples and the expense queue. Click a tile to open its page. A red figure needs attention; the small print says why.',
-      'Below them, each chart leads with its headline figure — production so far this month, and how many samples turned into a trial order — and the short lists show low stock, shipments on the way, and samples that are overdue or due a follow-up.',
+      'Below it, **The company at a glance**: stock, production, orders, money customers owe, shipments, samples and the expense queue. Click a tile to open its page.',
+      'Further down, each chart leads with its headline figure — production so far this month, and how many samples turned into a trial order — and the short lists show low stock, shipments on the way and the latest stock movements.',
     ],
     rules: [
-      'A banner at the very top means one of our domains is expiring or has expired — open the Asset Locker.',
+      'A tile turns red only when something late in it is yours to act on — so it is also a late line in **Needs you**. The small print on a tile is the company-wide picture.',
+      'Every late sample, whoever it is waiting on, is listed on Samples under **Overdue**.',
     ],
   },
   {
     id: 'locker', path: '/locker', section: 'Getting around',
-    title: 'Asset Locker',
+    title: 'Domains & links',
     summary: 'Every domain the company owns, and links to where things live — the RFP tracker, the audit history, shared folders.',
     steps: [
       'Click a link to open it in a new tab. The grey line under it shows which website it goes to.',
       'Search finds any domain or link by any word in it.',
       'Managers: **Add link** — a title, the web address and a category. Choose a category that already exists to keep related links together.',
-      'Managers: **Add domain** — the expiry date matters most: it is what makes the dashboard warn before the domain lapses.',
+      'Managers: **Add domain** — the expiry date matters most: it is what puts a domain in managers’ **Needs you** before it lapses.',
     ],
     rules: [
-      'Never put a password in the locker. Record who holds a login; keep the login itself in a password manager.',
+      'Never put a password here. Record who holds a login; keep the login itself in a password manager.',
       'Files — PDFs, scans, contracts — go in **Documents**, not here.',
       'Deleting a domain here only removes the record. Nothing changes at the registrar.',
     ],
   },
   {
-    id: 'stock', path: '/stock', section: 'Inventory',
-    title: 'Stock & Movements',
-    summary: 'How much of each product is in each warehouse, and every movement in and out.',
-    steps: [
-      'The first table is current stock, by product and warehouse.',
-      '**Record movement** — stock in (a delivery), stock out, or an adjustment, for example after a physical count.',
-      '**Transfer** — moves stock from one warehouse to another; both sides are recorded together.',
-      'Production, order fulfillment and sample pulls move stock by themselves — they are not recorded here.',
-    ],
-    rules: [
-      'Stock can never go below zero: a movement that would do that is refused.',
-      'A manager can delete a wrong line; deleting a transfer removes both sides. A movement made by production or an order is fixed on that record instead.',
-    ],
-  },
-  {
-    id: 'minerals', path: '/minerals', section: 'Inventory',
-    title: 'Minerals & Products',
-    summary: 'The product catalog: each grade and pack size, its price, and the stock level that counts as low.',
-    steps: [
-      'Managers: **Add product** — the name, code, unit (tonnes or bags), price per unit and the low-stock level.',
-      'When stock falls below that level, the product shows on the dashboard’s low-stock list.',
-    ],
-    rules: [
-      'A product that has stock movements, order lines or production cannot be deleted.',
-    ],
-  },
-  {
-    id: 'warehouses', path: '/warehouses', section: 'Inventory',
-    title: 'Warehouses',
-    summary: 'The places stock is kept. Stock, orders, production and shipments all point at one.',
-    steps: [
-      'Managers: **Add warehouse** — a name, where it is, and its capacity if known.',
-    ],
-    rules: [
-      'A warehouse that stock, orders, production or shipments use cannot be deleted.',
-    ],
-  },
-  {
-    id: 'customers', path: '/customers', section: 'Sales',
+    id: 'customers', path: '/customers', section: 'Sales & marketing',
     title: 'Customers',
     summary: 'Everyone we sell to or are trying to, with where each stands in the sales pipeline.',
     steps: [
@@ -143,7 +108,7 @@ export const GUIDES = [
     ],
   },
   {
-    id: 'samples', path: '/samples', section: 'Sales', ordered: true,
+    id: 'samples', path: '/samples', section: 'Sales & marketing', ordered: true,
     title: 'Samples',
     summary: 'Trial quantities sent to prospects, from request to outcome — five steps, each with a one-day target.',
     steps: [
@@ -157,11 +122,11 @@ export const GUIDES = [
       'Nobody approves their own request.',
       'No COA, no shipping.',
       'A rejection needs its reason — spec, price, freight, timing or competitor. That market intelligence is what the program is for.',
-      'A late step shows red here and on the dashboard.',
+      'A late step shows red here, and as a late line in **Needs you** for whoever has to take it.',
     ],
   },
   {
-    id: 'orders', path: '/orders', section: 'Sales', ordered: true,
+    id: 'orders', path: '/orders', section: 'Sales & marketing', ordered: true,
     title: 'Sales Orders',
     summary: 'Customer orders, from draft to fulfilled.',
     steps: [
@@ -176,7 +141,7 @@ export const GUIDES = [
     ],
   },
   {
-    id: 'invoices', path: '/invoices', section: 'Sales',
+    id: 'invoices', path: '/invoices', section: 'Sales & marketing',
     title: 'Invoices',
     summary: 'What customers owe us, and what they have paid.',
     steps: [
@@ -190,7 +155,7 @@ export const GUIDES = [
     ],
   },
   {
-    id: 'documents', path: '/documents', section: 'Sales',
+    id: 'documents', path: '/documents', section: 'Sales & marketing',
     title: 'Documents',
     summary: 'Every document the company produces or files: invoices, quotations, data sheets — and outside files such as COAs, certificates and signed contracts.',
     steps: [
@@ -206,9 +171,9 @@ export const GUIDES = [
     ],
   },
   {
-    id: 'website', path: '/marketing/website', section: 'Marketing',
+    id: 'website', path: '/marketing/website', section: 'Sales & marketing',
     title: 'Website analytics',
-    summary: 'How the website did each month — visitors, how they found us, and the enquiries it brought in — copied from Google Analytics.',
+    summary: 'How the website did each month — visitors, how they found us, and the enquiries it brought in — copied from Google Analytics. It is the Website analytics tab of Marketing.',
     steps: [
       'Early each month, **Add a month** and copy last month’s figures from Google Analytics. **Where these numbers are in Google Analytics**, on the page, says where each one is.',
       'Attach the exported report (PDF or CSV) on the same form. It is filed in Documents, so the original is always there to open.',
@@ -222,9 +187,9 @@ export const GUIDES = [
     ],
   },
   {
-    id: 'ads', path: '/marketing/ads', section: 'Marketing', ordered: true,
+    id: 'ads', path: '/marketing/ads', section: 'Sales & marketing', ordered: true,
     title: 'Google Ads',
-    summary: 'Our Google Ads campaigns: what each is for, what it may spend, and what it cost and brought in each month.',
+    summary: 'Our Google Ads campaigns: what each is for, what it may spend, and what it cost and brought in each month. It is the Google Ads tab of Marketing.',
     steps: [
       'Approve the money first: **Expenses & Budgets → Submit expense**, category Marketing, vendor “Google Ads”, dated in the month the ads run. Google charges the card by itself, so this is the only approval the spend gets.',
       '**New campaign** — named as it is in Google Ads, with its goal, the page the ads send people to, and the approved monthly budget.',
@@ -260,12 +225,13 @@ export const GUIDES = [
   },
   {
     id: 'plan', path: '/plan', section: 'Finance',
-    title: 'Plan',
-    summary: 'The agreed planning numbers for each site: run rates, packaging mix, costs, markets, the equipment schedule and the FOB & freight obligation.',
+    title: 'Plan & payment schedule',
+    summary: 'The agreed planning numbers for each site — run rates, packaging mix, costs, markets, the equipment schedule and the FOB & freight obligation — and each month’s payment schedule.',
     steps: [
       'Choose the site at the top. Each card — site inputs, markets, equipment schedule, FOB & freight — has its own **Edit** for managers.',
       'Every number shows how solid it is — **Confirmed**, **Estimate** or **Needs a number** — with a note saying where it came from.',
       '**Plan vs actual** compares the budget with approved and paid spend, by category and month.',
+      'Managers: choose the month at the top, then **Payment schedule** — approved expenses by vendor, receipts and the month’s shortfall or surplus, as **Payment schedule XLSX** or **Payment schedule CSV**.',
     ],
     rules: [
       'If you change a number, say why in its note.',
@@ -273,15 +239,18 @@ export const GUIDES = [
     ],
   },
   {
-    id: 'sites', path: '/sites', section: 'Operations',
-    title: 'Sites',
-    summary: 'Our processing sites and material sources.',
+    id: 'stock', path: '/stock', section: 'Operations',
+    title: 'Stock & Movements',
+    summary: 'How much of each product is in each warehouse, and every movement in and out.',
     steps: [
-      'Each site has a code such as **CA-STK-01**. Every expense, budget and report carries one.',
-      'Admins: **New site (full setup)** opens a site with everything it needs — plan inputs, budgets to fill in, an empty equipment schedule. Expenses can be submitted against it straight away.',
+      'The first table is current stock, by product and warehouse.',
+      '**Record movement** — stock in (a delivery), stock out, or an adjustment, for example after a physical count.',
+      '**Transfer** — moves stock from one warehouse to another; both sides are recorded together.',
+      'Production, order fulfillment and sample pulls move stock by themselves — they are not recorded here.',
     ],
     rules: [
-      'A site with production, equipment or expenses cannot be deleted.',
+      'Stock can never go below zero: a movement that would do that is refused.',
+      'A manager can delete a wrong line; deleting a transfer removes both sides. A movement made by production or an order is fixed on that record instead.',
     ],
   },
   {
@@ -320,6 +289,41 @@ export const GUIDES = [
     ],
   },
   {
+    id: 'minerals', path: '/minerals', section: 'Settings',
+    title: 'Products & prices',
+    summary: 'The product catalog: each grade and pack size, its price, and the stock level that counts as low.',
+    steps: [
+      'Managers: **Add product** — the name, code, unit (tonnes or bags), price per unit and the low-stock level.',
+      'When stock falls below that level, the product shows on the dashboard’s low-stock list.',
+    ],
+    rules: [
+      'A product that has stock movements, order lines or production cannot be deleted.',
+    ],
+  },
+  {
+    id: 'warehouses', path: '/warehouses', section: 'Settings',
+    title: 'Warehouses',
+    summary: 'The places stock is kept. Stock, orders, production and shipments all point at one.',
+    steps: [
+      'Managers: **Add warehouse** — a name, where it is, and its capacity if known.',
+    ],
+    rules: [
+      'A warehouse that stock, orders, production or shipments use cannot be deleted.',
+    ],
+  },
+  {
+    id: 'sites', path: '/sites', section: 'Settings',
+    title: 'Sites',
+    summary: 'Our processing sites and material sources.',
+    steps: [
+      'Each site has a code such as **CA-STK-01**. Every expense, budget and report carries one.',
+      'Admins: **New site (full setup)** opens a site with everything it needs — plan inputs, budgets to fill in, an empty equipment schedule. Expenses can be submitted against it straight away.',
+    ],
+    rules: [
+      'A site with production, equipment or expenses cannot be deleted.',
+    ],
+  },
+  {
     id: 'brand', path: '/brand', section: 'Settings',
     title: 'Brand',
     summary: 'What every generated document looks like: colors, type, logo, company details and legal footers.',
@@ -330,7 +334,7 @@ export const GUIDES = [
     rules: [],
   },
   {
-    id: 'users', path: '/users', section: 'Administration', minRole: 'admin',
+    id: 'users', path: '/users', section: 'Settings', minRole: 'admin',
     title: 'Users & Access',
     summary: 'Accounts, roles, passwords and backups. Admins only.',
     steps: [
@@ -342,7 +346,7 @@ export const GUIDES = [
   },
 ];
 
-export const SECTIONS = ['Getting around', 'Inventory', 'Sales', 'Marketing', 'Finance', 'Operations', 'Settings', 'Administration'];
+export const SECTIONS = ['Getting around', 'Sales & marketing', 'Finance', 'Operations', 'Settings'];
 
 // A trailing slash is the same page: the Express server redirects /brand to
 // /brand/, because public/brand/ also holds the logo files.

@@ -1,5 +1,6 @@
-// The asset locker — every domain AragoCor owns, and links to where things
-// live: the RFP tracker, the audit history, the shared drive.
+// Domains & links (the asset locker, in the code and the API) — every domain
+// AragoCor owns, and links to where things live: the RFP tracker, the audit
+// history, the shared drive.
 //
 // It holds addresses and names, never passwords: a login lives in a password
 // manager, and the locker says who holds it. Files themselves go in Documents.
@@ -228,9 +229,9 @@ export default function Locker() {
   return (
     <>
       <PageHeader
-        title="Asset Locker"
+        title="Domains & links"
         sub="Every domain AragoCor owns, and links to where things live — the RFP tracker, audit history, shared folders"
-        actions={<SearchBox value={q} onChange={setQ} placeholder="Search the locker…" />}
+        actions={<SearchBox value={q} onChange={setQ} placeholder="Search domains and links…" />}
       />
       {error && <div className="banner error">{error}</div>}
 
@@ -265,7 +266,7 @@ export default function Locker() {
                     <button className="btn small ghost" onClick={() => setEditingDomain(d)}>Edit</button>
                     <button className="btn small ghost" onClick={() => remove(
                       `/locker/domains/${d.id}`,
-                      `Remove ${d.domain} from the locker? Only this record goes — nothing changes at the registrar.`,
+                      `Remove ${d.domain} from the list? Only this record goes — nothing changes at the registrar.`,
                       domains.reload
                     )}>Delete</button>
                   </td>
@@ -277,7 +278,7 @@ export default function Locker() {
                 <EmptyState>
                   {needle
                     ? `No domains match “${q.trim()}”.`
-                    : 'No domains recorded yet. Add each one AragoCor holds, with its registrar and expiry date — the date is what lets the locker warn before a domain lapses.'}
+                    : 'No domains recorded yet. Add each one AragoCor holds, with its registrar and expiry date — the date is what lets the dashboard warn before a domain lapses.'}
                 </EmptyState>
               </td></tr>
             )}
@@ -320,7 +321,7 @@ export default function Locker() {
                       <div className="actions">
                         <button className="btn small ghost" onClick={() => setEditingLink(l)}>Edit</button>
                         <button className="btn small ghost" onClick={() => remove(
-                          `/locker/links/${l.id}`, `Remove the link “${l.title}” from the locker?`, links.reload
+                          `/locker/links/${l.id}`, `Remove the link “${l.title}”?`, links.reload
                         )}>Delete</button>
                       </div>
                     )}

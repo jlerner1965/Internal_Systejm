@@ -49,6 +49,8 @@ export default function App() {
           <Route path="/samples" element={<Samples />} />
           <Route path="/orders" element={<Orders />} />
           <Route path="/invoices" element={<Invoices />} />
+          {/* One Marketing page, a tab each; it opens on the website tab. */}
+          <Route path="/marketing" element={<Navigate to="/marketing/website" replace />} />
           <Route path="/marketing/website" element={<Website />} />
           <Route path="/marketing/ads" element={<Ads />} />
           <Route path="/expenses" element={<Expenses />} />

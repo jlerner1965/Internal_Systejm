@@ -75,7 +75,7 @@ test('a pasted address is reduced to the domain it names, and a repeat is caught
   for (const again of ['aragocorminerals.com', 'ARAGOCORMINERALS.COM.', 'http://aragocorminerals.com:8080/']) {
     const dup = await shane('POST', '/locker/domains', { domain: again });
     assert.equal(dup.status, 409, `${again} is the same domain`);
-    assert.equal(dup.body.error, 'That domain is already in the locker');
+    assert.equal(dup.body.error, 'That domain is already listed');
   }
 });
 
@@ -149,7 +149,7 @@ test('renaming a domain onto one already held is a conflict, not an overwrite', 
   const other = await shane('POST', '/locker/domains', { domain: 'aragocor.net' });
   const r = await shane('PUT', `/locker/domains/${other.body.id}`, { domain: 'www.aragocor.com' });
   assert.equal(r.status, 409);
-  assert.equal(r.body.error, 'That domain is already in the locker');
+  assert.equal(r.body.error, 'That domain is already listed');
 });
 
 // ---- links ----------------------------------------------------------------------
@@ -176,7 +176,7 @@ test('a login inside a link is refused — the locker never stores passwords', a
     title: 'RFP tracker', url: 'https://andrew:hunter2@tracker.example.com/', category: 'Sales & bids',
   });
   assert.equal(r.status, 400);
-  assert.match(r.body.error, /never stores passwords/);
+  assert.match(r.body.error, /passwords are never stored/);
 });
 
 test('an address pasted without a scheme is taken as https', async () => {

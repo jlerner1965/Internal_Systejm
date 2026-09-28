@@ -18,12 +18,18 @@ router.get('/', (req, res) => {
   const lowStock = totals.filter((t) => t.min_stock > 0 && t.total < t.min_stock);
 
   const openOrders = get(`SELECT COUNT(*) AS c FROM orders WHERE status IN ('draft','confirmed')`).c;
+  // Overdue as the invoice list flags it: past its due date (a California
+  // date) and not yet paid in full.
   const unpaid = get(
-    `SELECT IFNULL(SUM(t.total - t.paid), 0) AS amount, COUNT(*) AS c FROM (
+    `SELECT IFNULL(SUM(t.total - t.paid), 0) AS amount, COUNT(*) AS c,
+            IFNULL(SUM(CASE WHEN t.overdue THEN t.total - t.paid END), 0) AS overdue_amount,
+            IFNULL(SUM(t.overdue), 0) AS overdue_c FROM (
        SELECT (SELECT IFNULL(SUM(quantity * unit_price), 0) FROM invoice_items WHERE invoice_id = i.id) AS total,
-              (SELECT IFNULL(SUM(amount), 0) FROM payments WHERE invoice_id = i.id) AS paid
+              (SELECT IFNULL(SUM(amount), 0) FROM payments WHERE invoice_id = i.id) AS paid,
+              (IFNULL(i.due_date, '') <> '' AND i.due_date < ?) AS overdue
        FROM invoices i WHERE i.status IN ('unpaid','partial')
-     ) t`
+     ) t`,
+    today()
   );
   const inTransit = get(`SELECT COUNT(*) AS c FROM shipments WHERE status = 'in_transit'`).c;
   const scheduledShipments = get(`SELECT COUNT(*) AS c FROM shipments WHERE status = 'scheduled'`).c;
@@ -84,6 +90,8 @@ router.get('/', (req, res) => {
       openOrders,
       unpaidAmount: unpaid.amount,
       unpaidCount: unpaid.c,
+      overdueInvoiceAmount: unpaid.overdue_amount,
+      overdueInvoiceCount: unpaid.overdue_c,
       inTransit,
       scheduledShipments,
       equipmentDown,

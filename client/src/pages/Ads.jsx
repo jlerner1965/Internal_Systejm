@@ -1,14 +1,15 @@
-// Google Ads — each campaign, with what it is for and what it may spend, and
-// each month's results copied in from Google Ads (schema.js says why they are
-// typed, not fetched). The money is approved in Expenses like any other spend.
-// Google charges the card by itself, though, so this page sets each month's
-// spend against what Expenses approved for it, and says when the two part.
+// Marketing → Google Ads — each campaign, with what it is for and what it may
+// spend, and each month's results copied in from Google Ads (schema.js says
+// why they are typed, not fetched). The money is approved in Expenses like any
+// other spend. Google charges the card by itself, though, so this page sets
+// each month's spend against what Expenses approved for it, and says when the
+// two part.
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import {
-  useLoad, PageHeader, Modal, Field, SelectInput, StatusBadge, EmptyState, Delta, SpendMeter, num,
+  useLoad, PageHeader, PageTabs, MARKETING_TABS, Modal, Field, SelectInput, StatusBadge, EmptyState, Delta, SpendMeter, num,
 } from '../components/ui.jsx';
 import { fmtCount, fmtCountShort, fmtDate, fmtMoney, fmtMonth, fmtNum, monthLabel, prevMonth, todayISO } from '../format.js';
 
@@ -339,8 +340,8 @@ export default function Ads() {
   return (
     <>
       <PageHeader
-        title="Google Ads"
-        sub="Our campaigns, what they cost and what they bring in — the money itself is approved in Expenses"
+        title="Marketing"
+        sub="Our Google Ads campaigns, what they cost and what they bring in — the money itself is approved in Expenses"
         actions={
           <>
             <button className="btn" onClick={() => setEditingCampaign({})}>New campaign</button>
@@ -351,6 +352,7 @@ export default function Ads() {
           </>
         }
       />
+      <PageTabs label="Marketing" tabs={MARKETING_TABS} />
       {error && <div className="banner error">{error}</div>}
 
       {unapproved > 0.005 && (

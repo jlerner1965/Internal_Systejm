@@ -1,11 +1,12 @@
-// Website analytics — the site's month, copied from Google Analytics, with the
-// exported report filed in Documents so the original can be opened again.
-// One report per month; the newest leads, set against the month before it.
+// Marketing → Website analytics — the site's month, copied from Google
+// Analytics, with the exported report filed in Documents so the original can
+// be opened again. One report per month; the newest leads, set against the
+// month before it.
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { useLoad, PageHeader, Modal, Field, EmptyState, Delta, num } from '../components/ui.jsx';
+import { useLoad, PageHeader, PageTabs, MARKETING_TABS, Modal, Field, EmptyState, Delta, num } from '../components/ui.jsx';
 import { toBase64 } from '../components/Attachments.jsx';
 import { fmtCount, fmtCountShort, fmtDate, fmtMonth, monthLabel, prevMonth, todayISO } from '../format.js';
 
@@ -185,10 +186,11 @@ export default function Website() {
   return (
     <>
       <PageHeader
-        title="Website analytics"
+        title="Marketing"
         sub="Each month from Google Analytics — who visited, how they found us, and the enquiries the site brought in"
         actions={<button className="btn primary" onClick={() => setEditing({})}>Add a month</button>}
       />
+      <PageTabs label="Marketing" tabs={MARKETING_TABS} />
       {(error || banner) && <div className="banner error">{error || banner}</div>}
 
       {latest && (
