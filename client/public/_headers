@@ -2,3 +2,7 @@
   X-Content-Type-Options: nosniff
   X-Frame-Options: SAMEORIGIN
   Referrer-Policy: strict-origin-when-cross-origin
+
+# The service worker is checked for a new version on every visit.
+/sw.js
+  Cache-Control: no-cache

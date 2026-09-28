@@ -131,8 +131,10 @@ export const GUIDES = [
       'Open it from your name at the foot of the menu.',
       'Add your **email**: it is where @mentions, tasks and the morning summary go. Your phone and title show on the Team board.',
       'Untick **Email me when someone @mentions me** or the **morning email** if you would rather keep to the Inbox.',
+      '**On your phone**: put AragoCor on your home screen — on an iPhone, Safari → Share → **Add to Home Screen**; on Android, Chrome → ⋮ → **Install app**. It opens full screen, like an app.',
     ],
     rules: [
+      'Your email is also where replies come when you send a quote or an invoice to a customer from the system.',
       'Teammates mention you as @ and your username (shown at the top of the page), or @ and your first name.',
       'The morning email comes only on days there is something: tasks due, follow-ups due, things waiting for a manager, or unread items.',
     ],
@@ -347,9 +349,13 @@ export const GUIDES = [
     steps: [
       '**New user** — choose the role. Staff log and record; managers also edit anyone’s entries, sign off documents and set budgets; admins add users and edit the brand.',
       '**Reset password** when someone is locked out. Everyone changes their own with the key icon at the bottom of the sidebar.',
-      '**Download backup** every week, and keep the file somewhere safe.',
+      '**Nightly backups**: a copy of everything is made every night by itself, kept 30 days and the first of each month for a year. Once a month, **Download** the latest and put it in the company Google Drive — then even losing the hosting account would not lose the business.',
+      '**Download backup** makes a copy right now — before a big change, say.',
     ],
-    rules: [],
+    rules: [
+      'A backup never holds the keys for outside services (mail, Google, the website); after a restore they are set again on their pages.',
+      'If the latest nightly backup is more than two days old, the page says so. Download one by hand and tell whoever looks after the system — docs/OPERATIONS.md has the steps.',
+    ],
   },
 ];
 

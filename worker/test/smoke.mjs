@@ -86,7 +86,12 @@ const VAULT = {
       body: new Response(o.bytes).body,
     };
   },
-  delete: async (key) => { objects.delete(key); },
+  delete: async (keys) => { for (const k of [].concat(keys)) objects.delete(k); },
+  list: async ({ prefix = '', limit = 1000 } = {}) => ({
+    objects: [...objects.keys()].filter((k) => k.startsWith(prefix)).sort().slice(0, limit)
+      .map((key) => ({ key, size: objects.get(key).bytes.length })),
+    truncated: false,
+  }),
 };
 
 const env = { DB, VAULT, JWT_SECRET: 'smoke-test-secret' };
@@ -1422,6 +1427,47 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   }
 }
 
+// ---- Nightly backups into R2: a part an hour, a month kept, firsts for a year ----
+{
+  const QUERY_CAP = 45;
+  const backupsMod = await import(path.join(workerDir, 'src/backups.js'));
+  const { runWithEnv } = await import(path.join(workerDir, 'src/db.js'));
+  const { morningJob } = await import(path.join(workerDir, 'src/morning.js'));
+  const { today, addDays } = await import(path.join(workerDir, 'src/validate.js'));
+  const day = today();
+  // Older copies: a month's first and its fifteenth from two months back (the
+  // first stays, the fifteenth goes), and a first from over a year ago (goes).
+  const month = addDays(day, -70).slice(0, 7);
+  const recentFirst = `${month}-01`;
+  const old = `${month}-15`;
+  const ancientFirst = `${addDays(day, -420).slice(0, 7)}-01`;
+  for (const d of [recentFirst, old, ancientFirst]) await VAULT.put(`backups/${d}/part-1-of-${backupsMod.PARTS}.json`, Buffer.from('{}'), {});
+  for (let part = 0; part < backupsMod.PARTS; part++) {
+    queries = 0;
+    await runWithEnv(env, () => morningJob(backupsMod.FIRST_HOUR + part));
+    assert.ok(queries <= QUERY_CAP, `backup part ${part} took ${queries} queries`);
+  }
+  const tonight = [...objects.keys()].filter((k) => k.startsWith(`backups/${day}/`)).sort();
+  assert.equal(tonight.length, backupsMod.PARTS, 'every part landed');
+  const merged = {};
+  for (const k of tonight) Object.assign(merged, JSON.parse(objects.get(k).bytes.toString('utf8')).tables);
+  assert.deepEqual(Object.keys(merged), backupsMod.BACKUP_TABLES, 'the whole export, in order');
+  const kept = new Set([...objects.keys()].filter((k) => k.startsWith('backups/')).map((k) => k.slice(8, 18)));
+  assert.ok(!kept.has(old), 'past a month, and not its first: gone');
+  assert.ok(kept.has(recentFirst), 'the first of a recent month: kept');
+  assert.ok(!kept.has(ancientFirst), 'over a year: gone');
+
+  const stored = await call('GET', '/api/backup/stored', { cookie: adminC });
+  assert.equal(stored.status, 200);
+  assert.equal(stored.data.backups[0].day, day);
+  assert.equal(stored.data.backups[0].complete, true);
+  assert.equal((await call('GET', '/api/backup/stored', { cookie: nick })).status, 403, 'an admin’s');
+  const partRes = await worker.fetch(new Request(`https://aragocor.test/api/backup/stored/${day}/${stored.data.backups[0].files[0].name}`, { headers: { Cookie: adminC } }), env, {});
+  assert.equal(partRes.status, 200);
+  assert.equal((await partRes.json()).format, 'aragocor-backup');
+  assert.equal((await call('GET', `/api/backup/stored/${day}/..%2F..%2Fdocuments%2F1%2Fv1.pdf`, { cookie: adminC })).status, 404, 'only backup parts come out this way');
+}
+
 // ---- Backup: every table, in an order that restores -------------------------
 // The JSON export is the restore path on D1, and for a while it left out the
 // whole document register. So rather than check tables one at a time, check
@@ -1465,6 +1511,25 @@ for (const table of ['brand_config', 'documents', 'document_revisions', 'documen
   assert.ok(backup.data.tables[table].length > 0, `${table} has rows in the backup`);
 }
 assert.equal((await call('GET', '/api/backup?part=0', { cookie: nick })).status, 403, 'only an admin downloads the backup');
+
+// And back again: the backup, as SQL (scripts/backup-to-sql.js), into an empty
+// database built from schema.sql, with foreign keys on — every row returns.
+{
+  const { toSql } = await import(path.join(workerDir, 'scripts/backup-to-sql.js'));
+  const restored = new DatabaseSync(':memory:');
+  restored.exec('PRAGMA foreign_keys = ON');
+  restored.exec(fs.readFileSync(path.join(workerDir, 'schema.sql'), 'utf8'));
+  // schema.sql primes some tables (document numbering); the backup carries them whole.
+  for (const table of BACKUP_TABLES) restored.exec(`DELETE FROM ${table}`);
+  restored.exec('BEGIN');
+  restored.exec(toSql({ format: 'aragocor-backup', exported_at: new Date().toISOString(), tables: backup.data.tables }));
+  restored.exec('COMMIT');
+  for (const table of BACKUP_TABLES) {
+    assert.equal(restored.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get().c, backup.data.tables[table].length, `${table} restores whole`);
+  }
+  assert.deepEqual(restored.prepare('PRAGMA foreign_key_check').all(), [], 'and every reference holds');
+  restored.close();
+}
 
 console.log('WORKER SMOKE TEST PASSED');
 for (const s of ['', '-wal', '-shm']) fs.rmSync(dbPath + s, { force: true });

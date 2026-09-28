@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { useLoad, PageHeader, Modal, Field, SelectInput, Badge, EmptyState } from '../components/ui.jsx';
-import { fmtDate } from '../format.js';
+import { useLoad, PageHeader, Modal, Field, SelectInput, Badge, EmptyState, Icon } from '../components/ui.jsx';
+import { fmtDate, todayISO } from '../format.js';
 
 const ROLE_OPTIONS = [
   { value: 'admin', label: 'Admin — full access, user management, expense overrides' },
@@ -130,14 +130,88 @@ async function downloadBackup() {
     if (!dump) dump = { format: piece.format, version: piece.version, exported_at: piece.exported_at, tables: {} };
     Object.assign(dump.tables, piece.tables);
   }
+  saveJson(dump, `aragocor-backup-${dump.exported_at.slice(0, 10)}.json`);
+}
+
+// The nightly copies (server/src/backups.js, worker/src/backups.js). On the
+// Worker a day comes in parts, put together here into one file.
+function saveJson(dump, name) {
   const blob = new Blob([JSON.stringify(dump, null, 1)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `aragocor-backup-${dump.exported_at.slice(0, 10)}.json`;
+  a.download = name;
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+async function downloadStored(kind, b) {
+  if (kind === 'file') {
+    window.location.href = `/api/backup/stored/${b.day}/${encodeURIComponent(b.files[0].name)}`;
+    return;
+  }
+  let dump = null;
+  for (const f of b.files) {
+    const piece = await api(`/backup/stored/${b.day}/${encodeURIComponent(f.name)}`);
+    if (!dump) dump = { format: piece.format, version: piece.version, exported_at: piece.exported_at, tables: {} };
+    Object.assign(dump.tables, piece.tables);
+  }
+  saveJson(dump, `aragocor-backup-${b.day}.json`);
+}
+
+const size = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+function NightlyBackups() {
+  const { data, error } = useLoad(() => api('/backup/stored'));
+  const [busy, setBusy] = useState(null);
+  const [problem, setProblem] = useState(null);
+  if (error) return <div className="banner error">{error}</div>;
+  if (!data) return null;
+  const latest = data.backups[0];
+  const daysOld = latest ? Math.round((Date.parse(`${todayISO()}T00:00:00Z`) - Date.parse(`${latest.day}T00:00:00Z`)) / 864e5) : null;
+  const download = async (b) => {
+    setProblem(null);
+    setBusy(b.day);
+    try { await downloadStored(data.kind, b); } catch (err) { setProblem(err.message); }
+    setBusy(null);
+  };
+  return (
+    <section className="card nightly-backups">
+      <div className="card-title">
+        <span className="card-title-main"><Icon name="lock" size={15} />Nightly backups</span>
+        <span className="hint">kept {data.keep.days} days, and the first of each month for {data.keep.months} months</span>
+      </div>
+      <div className="card-body">
+        <p className="guide-summary">
+          A copy of everything is made every night by itself{data.kind === 'json-parts' ? ', into the Cloudflare storage beside the documents' : ', next to the database'} —
+          the same as <strong>Download backup</strong> above. Keep one somewhere else too: once a month, download the latest and put it in the company’s Google Drive.
+        </p>
+        {daysOld != null && daysOld > 2 && (
+          <div className="banner warn">The latest nightly backup is from {fmtDate(latest.day)} — {daysOld} days ago. The nightly job may have stopped; download one now with <strong>Download backup</strong>.</div>
+        )}
+        {problem && <div className="banner error">{problem}</div>}
+        {!latest && <p className="dim">None yet — the first is made tonight.</p>}
+        {latest && (
+          <table className="table">
+            <thead><tr><th>Night of</th><th className="num">Size</th><th /><th /></tr></thead>
+            <tbody>
+              {data.backups.slice(0, 12).map((b) => (
+                <tr key={b.day}>
+                  <td className="strong nowrap">{fmtDate(b.day)}</td>
+                  <td className="num">{size(b.size)}</td>
+                  <td>{b.complete ? <Badge kind="ok">complete</Badge> : <Badge kind="warn" title="Not every part was written that night">partial</Badge>}</td>
+                  <td className="row-actions">
+                    <button className="btn small ghost" disabled={busy === b.day} onClick={() => download(b)}>{busy === b.day ? 'Preparing…' : 'Download'}</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </section>
+  );
 }
 
 export default function Users() {
@@ -192,6 +266,7 @@ export default function Users() {
           </tbody>
         </table>
       </div>
+      <NightlyBackups />
       {editing && <UserForm initial={editing} profile={editing.id ? profileOf(editing.id) : null} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); reloadPeople(); }} />}
       {resetting && <ResetPasswordModal user={resetting} onClose={() => setResetting(null)} />}
     </>

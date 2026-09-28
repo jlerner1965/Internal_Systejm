@@ -3,55 +3,14 @@ import { all } from '../db.js';
 import { requireRole } from '../auth.js';
 import { today } from '../validate.js';
 import * as svc from '../services.js';
+import * as backups from '../backups.js';
 
-// On D1 there is no database file to download, so the backup is a JSON export
-// of every table, listed so that each comes after the tables it references: a
-// restore can replay it row for row with foreign keys on. Cloudflare's own D1
-// Time Travel additionally keeps 30 days of point-in-time restore server-side.
-export const BACKUP_TABLES = [
-  'users', 'minerals', 'warehouses', 'mine_sites', 'customers', 'equipment',
-  'maintenance_logs', 'stock_movements', 'production_records', 'orders',
-  'order_items', 'invoices', 'invoice_items', 'payments', 'shipments',
-  'expenses', 'expense_approvals', 'budgets',
-  'site_inputs', 'site_markets', 'equipment_schedule', 'site_obligations',
-  'contacts', 'samples', 'sample_followups',
-  // The documents module. Its files are not in the database at all — they live
-  // in R2 — so what a restore needs from here is document_files, the index of
-  // where every version of every file is kept.
-  'brand_config', 'doc_sequences', 'documents', 'document_revisions',
-  'document_approvals', 'document_files', 'document_emails',
-  'domains', 'asset_links', 'asset_files',
-  'web_reports', 'ad_campaigns', 'ad_results',
-  'notify_recipients', 'settings',
-  'lead_details', 'customer_activities', 'quote_outcomes', 'lead_attribution',
-  'user_profiles', 'comments', 'tasks',
-  // Google Ads: what was reported back, which campaign each lead's click came
-  // from, and the days behind the Ads page. Google keeps clicks for 90 days
-  // and the script sends the last 30, so these cannot be fetched again.
-  'ads_conversions', 'ads_clicks', 'ads_daily',
-];
-
-// Left out on purpose. These hold file bytes inside the row (receipt photos,
-// sample COAs), and D1 hands a BLOB back as an array of numbers, which would
-// turn every stored scan into megabytes of JSON; Time Travel covers them.
-// worker/test/smoke.mjs fails on any table in neither list, so a new table
-// cannot go missing from the export the way the documents module did.
-// login_attempts is a 15-minute sign-in back-off, nothing worth restoring;
-// notifications is the log of mails already sent; web_daily, web_pages and
-// sync_runs are what the Google Analytics pull fills in again every morning;
-// ads_search_terms is replaced by every Google Ads sync; lead_nudges only
-// spaces out the going-cold reminders; connection_keys
-// holds the keys for outside services, which never leave in a download
-// (keys.js).
-export const NOT_IN_BACKUP = ['attachments', 'sample_documents', 'login_attempts', 'notifications', 'web_daily', 'web_pages', 'sync_runs', 'connection_keys', 'inbox_items', 'ads_search_terms', 'lead_nudges'];
+// The table lists live with the nightly backups (backups.js); they are named
+// here too because the smoke test checks them from this module.
+export { BACKUP_TABLES, NOT_IN_BACKUP, PART_SIZE, PARTS } from '../backups.js';
+import { PARTS, BACKUP_TABLES } from '../backups.js';
 
 const router = new Hono();
-
-// The export comes in parts of at most PART_SIZE tables — one query per
-// table, and D1 allows 50 per request on the Free plan. The Users page fetches
-// every part and saves them as one file, in the same format as before.
-export const PART_SIZE = 30;
-export const PARTS = Math.ceil(BACKUP_TABLES.length / PART_SIZE);
 
 router.get('/info', requireRole('admin'), (c) => c.json({ kind: 'json-parts', parts: PARTS, tables: BACKUP_TABLES.length }));
 
@@ -62,16 +21,29 @@ router.get('/', requireRole('admin'), async (c) => {
   }
   const part = Number(q ?? 0);
   if (!Number.isInteger(part) || part < 0 || part >= PARTS) return c.json({ error: `Part must be 0 to ${PARTS - 1}` }, 400);
-  const dump = { format: 'aragocor-backup', version: 1, exported_at: new Date().toISOString(), part, parts: PARTS, tables: {} };
-  for (const table of BACKUP_TABLES.slice(part * PART_SIZE, (part + 1) * PART_SIZE)) {
-    dump.tables[table] = await all(`SELECT * FROM ${table}`);
-  }
+  const dump = await backups.dumpPart(part);
   const stamp = today();
   return new Response(JSON.stringify(dump, null, 1), {
     headers: {
       'Content-Type': 'application/json',
       'Content-Disposition': `attachment; filename="aragocor-backup-${stamp}${PARTS > 1 ? `-part${part + 1}` : ''}.json"`,
     },
+  });
+});
+
+// The nightly copies in the R2 bucket (backups.js): the list, and each part.
+router.get('/stored', requireRole('admin'), async (c) => c.json({
+  kind: 'json-parts', parts: PARTS, keep: { days: backups.KEEP_DAYS, months: backups.KEEP_MONTHS },
+  backups: await backups.listStored(),
+}));
+
+router.get('/stored/:day/:name', requireRole('admin'), async (c) => {
+  const day = c.req.param('day');
+  const name = c.req.param('name');
+  const obj = await backups.readStored(day, name);
+  if (!obj) return c.json({ error: 'No such backup' }, 404);
+  return new Response(obj.body, {
+    headers: { 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="aragocor-backup-${day}-${name}"` },
   });
 });
 
