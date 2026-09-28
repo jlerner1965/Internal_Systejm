@@ -21,7 +21,7 @@ const NAV = [
   {
     section: 'Sales & marketing',
     items: [
-      { to: '/customers', label: 'Customers', icon: 'users' },
+      { to: '/customers', label: 'Leads & customers', icon: 'users' },
       { to: '/samples', label: 'Samples', icon: 'beaker' },
       { to: '/documents', label: 'Documents', icon: 'folder' },
       { to: '/invoices', label: 'Invoices', icon: 'invoice' },

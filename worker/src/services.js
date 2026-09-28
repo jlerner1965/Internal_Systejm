@@ -4,6 +4,7 @@
 // writes would corrupt state.
 import { get, all, run, batch, N } from './db.js';
 import { today, businessDate, startOfBusinessDay } from './validate.js';
+import * as leads from './leads.js';
 
 export class ApiError extends Error {
   constructor(status, message) {
@@ -920,6 +921,10 @@ export const SAMPLE_STATUSES = ['requested', 'approved', 'rejected', 'pulled', '
 export const SAMPLE_OUTCOMES = ['spec_approved', 'trial_order', 'rejected', 'no_response'];
 export const SAMPLE_REJECTION_REASONS = ['spec', 'price', 'freight', 'timing', 'competitor', 'other'];
 export const SAMPLE_SEGMENTS = ['aquaculture', 'ag_poultry', 'oilfield', 'water_treatment', 'filler', 'cement', 'other'];
+const SEGMENT_LABELS = {
+  aquaculture: 'Aquaculture / reef', ag_poultry: 'Ag & poultry', oilfield: 'Oilfield',
+  water_treatment: 'Water treatment', filler: 'Fillers / industrial', cement: 'Cement', other: 'Other',
+};
 export const SAMPLE_FOLLOWUP_METHODS = ['call', 'email', 'visit', 'other'];
 export const SAMPLE_AUTO_APPROVE_MAX_LB = 50;
 // Follow-ups run at +7/+14/+30 days after ship; the first is auto-scheduled,
@@ -1007,6 +1012,7 @@ export async function createSample(s, userId) {
         a.name, N(a.contact_name), N(a.email), N(a.phone), N(a.country), N(a.notes)
       );
       customerId = createdCustomer = Number(r.lastInsertRowid);
+      await leads.upsertLead(customerId, { source: 'sample_request', segment: SEGMENT_LABELS[s.segment] || null, owner_id: userId, ask: s.purpose || null }, userId);
     }
     let contactId = s.contact_id || null;
     if (!contactId && s.new_contact) {
@@ -1032,6 +1038,8 @@ export async function createSample(s, userId) {
       return Number(r.lastInsertRowid);
     });
     await bumpPipelineStage(customerId, 'sampling');
+    const made = await get('SELECT sample_no FROM samples WHERE id = ?', id);
+    await leads.addActivity(customerId, { kind: 'system', summary: `Sample ${made.sample_no} requested: ${s.quantity_lb} lb of ${mineral.name}` }, userId);
     return id;
   } catch (err) {
     if (createdContact) await run('DELETE FROM contacts WHERE id = ?', createdContact); // compensate

@@ -128,10 +128,30 @@ warehouses (**Settings → Warehouses**), current stock by warehouse, and a full
 movement ledger (receipts, issues, adjustments, transfers). Stock
 can never go negative — every issue is validated against the ledger.
 
-**Sales** — customers, sales orders (draft → confirmed → fulfilled;
-fulfillment issues stock automatically), invoices (created from orders or
-standalone), payments with automatic unpaid/partial/paid status and overdue
-flags.
+**Leads & customers** — every company the sales work runs through, from
+first contact to customer, on one list. A lead is a company at its first
+stage with what makes it qualified: where it came from (the website form, a
+sample request, a trade show, a referral, outreach, ads), what it asked for,
+who owns it and what happens next, with a date that shows in the owner's
+**Needs you**. The stage moves by itself — a sample request makes it
+Sampling, a spec approval or a trial order moves it on — and **Not a fit**
+closes it with the reason, keeping the history. Each company has a
+timeline: calls, emails, meetings and notes anyone logs, website forms as
+they arrive, and the system's own moves. Anyone adds a company; managers
+delete. The lead fields live beside the customers table (`lead_details`,
+`customer_activities`) so the live table needed no rebuild.
+
+**The website form** — `POST /api/inbound/lead` with the key shown on
+Settings → Notify (header `X-Inbound-Key` or `?key=`), as JSON or a plain
+form post: `company`, `name`, `email`, `phone`, `message`, `segment`,
+`website`. It creates the lead (or matches an existing company by name or
+email), files what they wrote on its timeline, sets "reply to their enquiry"
+as the next step, and emails whoever ticked *a new lead arrives*. Any form
+tool that can send a web request works. The key can be rotated on the page.
+
+**Sales** — invoices (created from an accepted quote or standalone), payments
+with automatic unpaid/partial/paid status and overdue flags. Sales orders are
+switched off with the operations pages.
 
 **Samples** — the sample program (Andrew), per
 [docs/sample-program.md](docs/sample-program.md): trial quantities to

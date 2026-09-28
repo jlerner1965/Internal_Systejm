@@ -926,6 +926,76 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   await worker.scheduled({}, env, { waitUntil: (p) => p });
 }
 
+// ---- Leads: one list from first contact to customer ----------------------------
+{
+  const list = (await call('GET', '/api/customers', { cookie: andrew })).data;
+  const western = list.find((c) => c.name === 'Western Landscape Supply');
+  assert.equal(western.source, 'website', 'the demo lead carries where it came from');
+  assert.ok(western.owner_name && western.next_step, 'and who owns it, and what happens next');
+  const owners = (await call('GET', '/api/customers/owners', { cookie: andrew })).data;
+  const andrewId = owners.find((u) => u.full_name.startsWith('Andrew')).id;
+  const made = await call('POST', '/api/customers', { cookie: andrew, body: {
+    name: 'Blue Reef Aquatics', email: 'mia@bluereef.example', source: 'trade_show', segment: 'Aquaculture / reef', owner_id: andrewId,
+    ask: 'Reef-safe substrate', next_step: 'Send the TDS', next_step_at: '2031-01-10',
+  } });
+  assert.equal(made.status, 201, JSON.stringify(made.data));
+  let view = (await call('GET', `/api/customers/${made.data.id}`, { cookie: andrew })).data;
+  assert.equal(view.source, 'trade_show');
+  assert.equal(view.owner_id, andrewId);
+  assert.deepEqual(view.activities, []);
+  const note = await call('POST', `/api/customers/${made.data.id}/activities`, { cookie: andrew, body: { kind: 'call', summary: 'Wants a bag first', next_step: 'Ship a bag', next_step_at: '2031-01-15' } });
+  assert.equal(note.status, 201, JSON.stringify(note.data));
+  view = (await call('GET', `/api/customers/${made.data.id}`, { cookie: andrew })).data;
+  assert.equal(view.next_step, 'Ship a bag');
+  assert.equal(view.activities[0].kind, 'call');
+  assert.equal((await call('DELETE', `/api/customers/${made.data.id}/activities/${note.data.id}`, { cookie: nick })).status, 200, 'a manager removes any entry');
+  const closed = await call('POST', `/api/customers/${made.data.id}/close`, { cookie: andrew, body: { reason: 'Freight makes it uneconomic' } });
+  assert.equal(closed.data.closed_reason, 'Freight makes it uneconomic');
+  assert.equal(closed.data.next_step, null);
+  assert.equal((await call('POST', `/api/customers/${made.data.id}/reopen`, { cookie: andrew, body: {} })).data.closed_reason, null);
+
+  // A sample request against a new account is a lead from the request.
+  const sLead = await call('POST', '/api/samples', { cookie: andrew, body: {
+    new_account: { name: 'Delta Hydroponics' }, mineral_id: bulk.id, quantity_lb: 20, purpose: 'pH buffering', segment: 'aquaculture',
+  } });
+  assert.equal(sLead.status, 201, JSON.stringify(sLead.data));
+  const delta = (await call('GET', '/api/customers', { cookie: andrew })).data.find((c) => c.name === 'Delta Hydroponics');
+  assert.equal(delta.source, 'sample_request');
+  assert.equal(delta.pipeline_stage, 'sampling');
+  const deltaView = (await call('GET', `/api/customers/${delta.id}`, { cookie: andrew })).data;
+  assert.match(deltaView.activities[0].summary, /Sample SMP-.* requested: 20 lb/);
+
+  // The website's way in: key required; creates the lead, logs the message, tells the team.
+  const { key } = (await call('GET', '/api/notify/inbound', { cookie: shane })).data;
+  assert.equal((await call('GET', '/api/notify/inbound', { cookie: andrew })).status, 403);
+  const inbound = (body, headers = {}) => worker.fetch(new Request('https://aragocor.test/api/inbound/lead', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'cross-site', ...headers }, body: JSON.stringify(body),
+  }), env, {});
+  assert.equal((await inbound({ company: 'Nope Inc' })).status, 401, 'no key, no lead');
+  const first = await inbound({ company: 'Coastal Cement Co', name: 'Lee Park', email: 'lee@coastalcement.example', segment: 'Cement', message: 'Spec and pricing per ton?' }, { 'X-Inbound-Key': key });
+  const firstText = await first.text();
+  assert.equal(first.status, 201, firstText);
+  const madeLead = JSON.parse(firstText);
+  const coastal = (await call('GET', `/api/customers/${madeLead.id}`, { cookie: andrew })).data;
+  assert.equal(coastal.source, 'website');
+  assert.equal(coastal.next_step, 'Reply to their enquiry');
+  assert.equal(coastal.contacts[0].name, 'Lee Park');
+  assert.equal(coastal.activities[0].kind, 'form');
+  const leadRaised = (await call('GET', '/api/notify/log', { cookie: andrew })).data.find((n) => n.event === 'lead.new' && n.ref_id === madeLead.id);
+  assert.ok(leadRaised, 'the team is told');
+  const again = await inbound({ company: 'coastal cement co', message: 'Following up' }, { 'X-Inbound-Key': key });
+  assert.equal(again.status, 200, 'the same company again is not a duplicate');
+  const asForm = await worker.fetch(new Request(`https://aragocor.test/api/inbound/lead?key=${encodeURIComponent(key)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Sec-Fetch-Site': 'cross-site' },
+    body: new URLSearchParams({ email: 'lee@coastalcement.example', name: 'Lee Park', message: 'Any update?' }).toString(),
+  }), env, {});
+  assert.equal(asForm.status, 200, `form post → ${asForm.status}`);
+  assert.equal((await call('GET', `/api/customers/${madeLead.id}`, { cookie: andrew })).data.activities.length, 3, 'a plain form post, matched by email');
+  const rotated = (await call('POST', '/api/notify/inbound/rotate', { cookie: shane, body: {} })).data;
+  assert.equal((await inbound({ company: 'X' }, { 'X-Inbound-Key': key })).status, 401, 'the old key is retired');
+  assert.equal((await inbound({ company: 'Rotated Co' }, { 'X-Inbound-Key': rotated.key })).status, 201);
+}
+
 // ---- Backup: every table, in an order that restores -------------------------
 // The JSON export is the restore path on D1, and for a while it left out the
 // whole document register. So rather than check tables one at a time, check

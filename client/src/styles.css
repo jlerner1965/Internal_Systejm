@@ -491,6 +491,24 @@ textarea.input { resize: vertical; min-height: 58px; }
 .locker-links .actions { display: flex; flex: none; }
 .form-note { font-size: 12px; color: var(--ink-3); margin: 0 0 10px; }
 
+/* ---- Leads & customers ------------------------------------------------------ */
+.tabs .count { font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); margin-left: 4px; font-weight: 500; }
+.late-text { color: var(--danger-ink) !important; font-weight: 600; }
+.company-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 13px; }
+.company-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 4px 0 12px; font-size: 13px; }
+.note-form { margin-bottom: 12px; }
+.timeline { list-style: none; margin: 0; padding: 0; }
+.timeline li { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.timeline li:last-child { border-bottom: none; }
+.tl-icon { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); margin-top: 1px; }
+.timeline li.form .tl-icon { background: var(--info-bg); color: var(--info-ink); }
+.timeline li.system .tl-icon { background: var(--muted-bg); color: var(--muted-ink); }
+.tl-body { flex: 1; min-width: 0; }
+.tl-head { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.tl-kind { font-weight: 650; }
+.tl-remove { margin-left: auto; padding: 0 6px; min-height: 22px; }
+.tl-text { white-space: pre-wrap; font-size: 13px; margin-top: 2px; line-height: 1.45; }
+
 /* ---- Settings → Notify ------------------------------------------------------ */
 .banner.ok { background: var(--ok-bg); color: var(--ok-ink); border: 1px solid #cfdcc4; border-left: 4px solid var(--ok-ink); }
 .notify-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }

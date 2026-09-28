@@ -1,6 +1,7 @@
 const crypto = require('node:crypto');
 const { get, all, run, tx, N } = require('./db');
 const { today, businessDate, startOfBusinessDay } = require('./validate');
+const leads = require('./leads');
 
 class ApiError extends Error {
   constructor(status, message) {
@@ -798,6 +799,10 @@ const SAMPLE_STATUSES = ['requested', 'approved', 'rejected', 'pulled', 'shipped
 const SAMPLE_OUTCOMES = ['spec_approved', 'trial_order', 'rejected', 'no_response'];
 const SAMPLE_REJECTION_REASONS = ['spec', 'price', 'freight', 'timing', 'competitor', 'other'];
 const SAMPLE_SEGMENTS = ['aquaculture', 'ag_poultry', 'oilfield', 'water_treatment', 'filler', 'cement', 'other'];
+const SEGMENT_LABELS = {
+  aquaculture: 'Aquaculture / reef', ag_poultry: 'Ag & poultry', oilfield: 'Oilfield',
+  water_treatment: 'Water treatment', filler: 'Fillers / industrial', cement: 'Cement', other: 'Other',
+};
 const SAMPLE_FOLLOWUP_METHODS = ['call', 'email', 'visit', 'other'];
 const SAMPLE_AUTO_APPROVE_MAX_LB = 50;
 // Follow-ups run at +7/+14/+30 days after ship; the first is auto-scheduled,
@@ -884,6 +889,7 @@ function createSample(s, userId) {
         a.name, N(a.contact_name), N(a.email), N(a.phone), N(a.country), N(a.notes)
       );
       customerId = Number(r.lastInsertRowid);
+      leads.upsertLead(customerId, { source: 'sample_request', segment: SEGMENT_LABELS[s.segment] || null, owner_id: userId, ask: s.purpose || null }, userId);
     }
     let contactId = s.contact_id || null;
     if (!contactId && s.new_contact) {
@@ -906,6 +912,7 @@ function createSample(s, userId) {
       N(s.notes), userId
     );
     bumpPipelineStage(customerId, 'sampling');
+    leads.addActivity(customerId, { kind: 'system', summary: `Sample ${number} requested: ${s.quantity_lb} lb of ${mineral.name}` }, userId);
     return Number(r.lastInsertRowid);
   });
 }

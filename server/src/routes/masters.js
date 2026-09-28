@@ -192,8 +192,21 @@ sites.post('/bootstrap', requireRole('admin'), (req, res) => {
 });
 
 // ---- customers --------------------------------------------------------------
+// The lead fields a company form may carry, saved beside the row (leads.js).
+const leadFields = (b) => {
+  const out = {};
+  for (const k of ['source', 'segment', 'owner_id', 'ask', 'website', 'next_step', 'next_step_at']) if (k in b) out[k] = b[k] === '' ? null : b[k];
+  return out;
+};
+const leads = require('../leads');
 const customers = crudRouter({
   table: 'customers',
+  // Every company with its lead details and what has happened with it.
+  listSql: `SELECT * FROM (${leads.LIST_SQL}) ORDER BY name COLLATE NOCASE`,
+  // Adding a company is a sales step: anyone. Managers delete.
+  writeRole: 'staff',
+  deleteRole: 'manager',
+  after: (row, req) => leads.upsertLead(row.id, { ...(get('SELECT * FROM lead_details WHERE customer_id = ?', row.id) || {}), ...leadFields(req.body || {}) }, req.user.id),
   parse(b, res) {
     if (!isStr(b.name)) return bad(res, 'Name is required');
     return {

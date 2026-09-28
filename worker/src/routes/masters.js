@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { get, all, run, N } from '../db.js';
 import { requireRole } from '../auth.js';
 import { badReq, isStr, isNum, isNonNeg, isDate, isId, readBody } from '../validate.js';
+import * as leads from '../leads.js';
 
 // Generic CRUD router for master-data entities, mirroring the Express factory.
 // Reads are open to all roles; writes require manager unless `writeRole` says
@@ -193,8 +194,17 @@ sites.post('/bootstrap', requireRole('admin'), async (c) => {
 });
 
 // ---- customers --------------------------------------------------------------
+const leadFields = (b) => {
+  const out = {};
+  for (const k of ['source', 'segment', 'owner_id', 'ask', 'website', 'next_step', 'next_step_at']) if (k in b) out[k] = b[k] === '' ? null : b[k];
+  return out;
+};
 export const customers = crudRouter({
   table: 'customers',
+  listSql: `SELECT * FROM (${leads.LIST_SQL}) ORDER BY name COLLATE NOCASE`,
+  writeRole: 'staff',
+  deleteRole: 'manager',
+  after: async (row, c) => leads.upsertLead(row.id, { ...((await get('SELECT * FROM lead_details WHERE customer_id = ?', row.id)) || {}), ...leadFields(await readBody(c)) }, c.get('user').id),
   parse(b) {
     if (!isStr(b.name)) throw badReq('Name is required');
     return {

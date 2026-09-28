@@ -85,15 +85,16 @@ function RecipientForm({ initial, events, onClose, onSaved }) {
 
 export default function Notify() {
   const { user, can } = useAuth();
+  const canEdit = can('manager');
   const events = useLoad(() => api('/notify/events'));
   const people = useLoad(() => api('/notify/recipients'));
   const settings = useLoad(() => api('/notify/settings'));
   const log = useLoad(() => api('/notify/log'));
+  const inbound = useLoad(() => (can('manager') ? api('/notify/inbound') : Promise.resolve(null)), []);
   const [editing, setEditing] = useState(null);
   const [figure, setFigure] = useState(null);
   const [testTo, setTestTo] = useState('');
   const [note, setNote] = useState(null);
-  const canEdit = can('manager');
 
   const labelOf = (key) => (events.data || []).find((e) => e.key === key)?.label || key;
 
@@ -224,6 +225,31 @@ export default function Notify() {
           </div>
         </section>
       </div>
+
+      {canEdit && inbound.data && (
+        <section className="card" style={{ marginTop: 12 }}>
+          <div className="card-title">The website form</div>
+          <div className="card-body">
+            <p className="guide-summary">
+              Point the website’s contact form here and every submission becomes a lead on <strong>Leads &amp; customers</strong>, with what
+              they wrote on its timeline, and whoever ticked <strong>A new lead arrives</strong> gets an email. Any form tool that can
+              send a web request works — Wix automations, Webflow, WordPress, Zapier — as JSON or a plain form post.
+            </p>
+            <dl className="kv">
+              <dt>Post to</dt><dd><code>{inbound.data.url}</code></dd>
+              <dt>Key</dt><dd><code>{inbound.data.key}</code> <span className="dim">— as the header <code>X-Inbound-Key</code>, or <code>?key=</code> on the address</span></dd>
+              <dt>Fields</dt><dd style={{ fontWeight: 400 }}><code>company</code>, <code>name</code>, <code>email</code>, <code>phone</code>, <code>message</code>, <code>segment</code>, <code>website</code> — any it has; a company name, an email or a person’s name is enough.</dd>
+            </dl>
+            <div className="field-row">
+              <button className="btn ghost" onClick={async () => {
+                if (!window.confirm('Make a new key? The website’s form has to be updated with it, or its submissions stop arriving.')) return;
+                await api('/notify/inbound/rotate', { method: 'POST', body: {} });
+                inbound.reload();
+              }}>New key</button>
+            </div>
+          </div>
+        </section>
+      )}
 
       <div className="locker-head"><h2>Recent notifications <span className="count">{log.data?.length ?? ''}</span></h2></div>
       <div className="card table-wrap">

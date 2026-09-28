@@ -33,6 +33,8 @@ app.use((req, res, next) => {
 });
 app.use('/api', (req, res, next) => {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  // The website's form posts from another origin, with its own key (routes/inbound.js).
+  if (req.path.startsWith('/inbound/')) return next();
   const site = req.get('Sec-Fetch-Site');
   if (site && site !== 'same-origin' && site !== 'none') {
     return res.status(403).json({ error: 'Requests from other sites are refused' });
@@ -46,11 +48,13 @@ app.use('/api', (req, res, next) => {
 app.use(express.json({ limit: '40mb' })); // base64 document uploads (25 MB inflates by a third)
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
+app.use('/api/inbound', require('./routes/inbound'));
 app.use('/api/auth', require('./routes/auth-routes'));
 app.use('/api/users', authRequired, require('./routes/users'));
 app.use('/api/minerals', authRequired, masters.minerals);
 app.use('/api/warehouses', authRequired, masters.warehouses);
 app.use('/api/sites', authRequired, masters.sites);
+app.use('/api/customers', authRequired, require('./routes/leads'));
 app.use('/api/customers', authRequired, masters.customers);
 app.use('/api/equipment', authRequired, masters.equipment);
 app.use('/api/locker/domains', authRequired, locker.domains);

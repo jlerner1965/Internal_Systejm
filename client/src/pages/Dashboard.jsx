@@ -294,7 +294,7 @@ export default function Dashboard() {
     : 0;
 
   // Accounts by stage; a quote is "out" while it is issued and not yet an invoice.
-  const stage = (s) => (customers || []).filter((c) => c.pipeline_stage === s).length;
+  const stage = (s) => (customers || []).filter((c) => !c.closed_reason && (c.pipeline_stage || 'prospect') === s).length;
   const quotesOut = (quotes || []).filter((q) => q.status === 'issued' && !q.converted_to_number);
   const quotesWon = (quotes || []).filter((q) => q.converted_to_number).length;
 
@@ -328,8 +328,8 @@ export default function Dashboard() {
 
       <div className="section-label">The company at a glance</div>
       <div className="stat-grid kpis">
-        <Tile to="/customers" icon="users" label="Accounts" value={(customers || []).length}
-          sub={`${stage('prospect')} prospects · ${stage('sampling')} sampling · ${stage('spec_approved')} spec approved · ${stage('customer')} customers`} />
+        <Tile to="/customers" icon="users" label="Leads & customers" value={(customers || []).filter((c) => !c.closed_reason).length} alert={lateIn('leads')}
+          sub={`${stage('prospect')} leads · ${stage('sampling')} sampling · ${stage('spec_approved')} spec approved · ${stage('customer')} customers`} />
         {samples && (
           <Tile to="/samples" icon="beaker" label="Samples in pipeline" value={samplePipeline} alert={lateIn('samples')}
             sub={`${samples.pipeline.requested} to approve · ${samples.overdue.length} overdue · ${plural(samples.followupsDue.length, 'follow-up')} due`} />

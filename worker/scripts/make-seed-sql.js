@@ -72,6 +72,7 @@ const TABLES = [
   'brand_config', 'doc_sequences', 'documents', 'document_revisions',
   'domains', 'asset_links',
   'web_reports', 'ad_campaigns', 'ad_results',
+  'lead_details', 'customer_activities',
 ];
 
 function sqlValue(v) {

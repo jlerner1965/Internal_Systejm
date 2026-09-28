@@ -675,6 +675,41 @@ CREATE TABLE IF NOT EXISTS notifications (
 CREATE INDEX IF NOT EXISTS idx_notifications_ref ON notifications(event, ref_type, ref_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(created_at);
 
+-- ---- Leads (leads.js) ---------------------------------------------------------
+-- A lead is a company on the customers table at its first stage, with what
+-- makes it qualified: where it came from, what it asked for, who owns it and
+-- what happens next. Kept beside customers rather than in it so the live
+-- table needs no rebuild: one row per company, made when a lead arrives or
+-- someone fills these in. closed_reason set = "not a fit", whatever the stage.
+CREATE TABLE IF NOT EXISTS lead_details (
+  customer_id INTEGER PRIMARY KEY REFERENCES customers(id) ON DELETE CASCADE,
+  source TEXT CHECK (source IN ('website','sample_request','trade_show','referral','outreach','ads','other')),
+  segment TEXT,
+  owner_id INTEGER REFERENCES users(id),
+  ask TEXT,
+  website TEXT,
+  next_step TEXT,
+  next_step_at TEXT,
+  closed_reason TEXT,
+  closed_at TEXT,
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- What happened with a company: calls, emails, meetings, notes, a website
+-- form that came in, and the system's own moves (a sample requested, a quote
+-- sent). One timeline per company, newest first.
+CREATE TABLE IF NOT EXISTS customer_activities (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('call','email','meeting','note','form','system')),
+  summary TEXT NOT NULL,
+  happened_at TEXT NOT NULL,
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_customer_activities ON customer_activities(customer_id, happened_at);
+
 -- Small editable numbers the system reads at run time — the spend figure that
 -- earns an email, for one. Key/value, edited on Settings → Notify.
 CREATE TABLE IF NOT EXISTS settings (

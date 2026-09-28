@@ -23,7 +23,7 @@ const SEGMENT_LABELS = {
   aquaculture: 'Aquaculture / reef', ag_poultry: 'Ag & poultry', oilfield: 'Oilfield',
   water_treatment: 'Water treatment', filler: 'Fillers / industrial', cement: 'Cement', other: 'Other',
 };
-const STAGE_LABELS = { prospect: 'Prospect', sampling: 'Sampling', spec_approved: 'Spec approved', customer: 'Customer' };
+const STAGE_LABELS = { prospect: 'Lead', sampling: 'Sampling', spec_approved: 'Spec approved', customer: 'Customer' };
 
 const lbToUnit = (unit, lb) => {
   if (unit !== 'bag') return `${Math.round((lb / 2204.62) * 10000) / 10000} t`;

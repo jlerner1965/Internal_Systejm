@@ -94,6 +94,14 @@ router.post('/test', requireRole('manager'), async (req, res) => {
   res.json(n || { status: 'failed', error: 'Could not raise the test' });
 });
 
+// The website's way in: the address and key the form posts to (leads.js).
+router.get('/inbound', requireRole('manager'), (req, res) => {
+  res.json({ url: notify.link('/api/inbound/lead'), key: require('../leads').inboundKey() });
+});
+router.post('/inbound/rotate', requireRole('manager'), (req, res) => {
+  res.json({ url: notify.link('/api/inbound/lead'), key: require('../leads').rotateInboundKey(req.user.id) });
+});
+
 // Run the time-based checks now (they also run on a schedule).
 router.post('/sweep', requireRole('manager'), async (req, res) => {
   res.json(await notify.sweep());

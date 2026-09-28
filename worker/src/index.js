@@ -22,6 +22,8 @@ import attachmentsRoutes from './routes/attachments.js';
 import backupRoutes from './routes/backup.js';
 import dashboardRoutes from './routes/dashboard.js';
 import notifyRoutes from './routes/notify.js';
+import leadsRoutes from './routes/leads.js';
+import inboundRoutes from './routes/inbound.js';
 import { sweep } from './notify.js';
 
 const app = new Hono();
@@ -55,7 +57,8 @@ app.use('/api/*', async (c, next) => {
 // send those as Content-Length: 0, which the runtime may hand over as an
 // empty body stream rather than none, so the label is what is checked.
 app.use('/api/*', async (c, next) => {
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
+  // The website's form posts from another origin, with its own key (routes/inbound.js).
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) && !new URL(c.req.url).pathname.startsWith('/api/inbound/')) {
     const site = c.req.header('Sec-Fetch-Site');
     if (site && site !== 'same-origin' && site !== 'none') {
       return c.json({ error: 'Requests from other sites are refused' }, 403);
@@ -70,6 +73,7 @@ app.use('/api/*', async (c, next) => {
 
 app.get('/api/health', (c) => c.json({ ok: true }));
 app.route('/api/auth', authRoutes);
+app.route('/api/inbound', inboundRoutes);
 
 // Everything below requires a session.
 app.use('/api/*', authRequired);
@@ -77,6 +81,7 @@ app.route('/api/users', usersRoutes);
 app.route('/api/minerals', minerals);
 app.route('/api/warehouses', warehouses);
 app.route('/api/sites', sites);
+app.route('/api/customers', leadsRoutes);
 app.route('/api/customers', customers);
 app.route('/api/equipment', equipment);
 app.route('/api/locker/domains', domains);

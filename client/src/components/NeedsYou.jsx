@@ -44,8 +44,8 @@ const preview = (items, describe) =>
   items.slice(0, 2).map(describe).join(' · ') + (items.length > 2 ? ` · and ${items.length - 2} more` : '');
 
 export async function loadTasks(user, isManager, isAdmin) {
-  const [pending, drafts, samples, docs, webReports, campaigns, adResults, invoices, domains] = await Promise.all([
-    [],
+  const [companies, drafts, samples, docs, webReports, campaigns, adResults, invoices, domains] = await Promise.all([
+    api('/customers'),
     api('/expenses?status=draft'),
     api('/samples'),
     isManager ? api('/documents?status=pending_approval') : [],
@@ -110,6 +110,22 @@ export async function loadTasks(user, isManager, isAdmin) {
     add('domains', renewals, 'domain needs attention', 'domains need attention', '/locker', {
       detail: preview(renewals, (d) => `${d.domain} ${renewalText(d)}`),
       late: renewals.some((d) => d.renewal === 'expired'),
+    });
+  }
+
+  // Your leads: a next step due this week, or already past.
+  const steps = companies.filter((c) => !c.closed_reason && c.owner_id === user.id && c.next_step && c.next_step_at && c.next_step_at <= weekEnd);
+  add('lead-steps', steps, 'lead to follow up this week', 'leads to follow up this week', '/customers?stage=prospect', {
+    area: 'leads',
+    detail: preview(steps, (c) => `${c.name} · ${c.next_step}`),
+    late: steps.some((c) => c.next_step_at < today),
+  });
+  // Leads nobody owns yet — a website form waiting for someone to pick it up.
+  if (isManager) {
+    const unowned = companies.filter((c) => !c.closed_reason && !c.owner_id && (c.pipeline_stage || 'prospect') === 'prospect' && c.source);
+    add('lead-unowned', unowned, 'new lead with no owner', 'new leads with no owner', '/customers?stage=prospect', {
+      area: 'leads',
+      detail: preview(unowned, (c) => c.name),
     });
   }
 

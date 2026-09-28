@@ -87,6 +87,7 @@ const STATUS_KIND = {
   pending: 'warn', approved: 'ok', rejected: 'danger',
   requested: 'warn', pulled: 'info', shipped: 'info',
   planned: 'info', ended: 'muted',
+  sent: 'info', accepted: 'ok', declined: 'danger', expired: 'muted', issued: 'info', pending_approval: 'warn', logged: 'muted',
 };
 
 export function Badge({ kind = 'muted', title, children }) {

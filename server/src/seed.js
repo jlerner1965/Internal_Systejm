@@ -199,8 +199,26 @@ function seedDemoData() {
     'Soil amendment blender — waiting on OMRI listing.');
   const cWater = addCustomer('ClearFlow Water Treatment', 'Priya Raman', 'supply@clearflow.example', '+1 916 555 0173', 'USA — CA',
     'Water treatment media — super sack buyer.');
-  addCustomer('Western Landscape Supply', 'Tom Berg', 'purchasing@westernls.example', '+1 415 555 0129', 'USA — CA',
+  const cWesternLead = addCustomer('Western Landscape Supply', 'Tom Berg', 'purchasing@westernls.example', '+1 415 555 0129', 'USA — CA',
     'Landscape/hardscape yards — prospective 50 lb bag channel.');
+  // Leads: where each came from, who owns it, what happens next.
+  const lead = (customerId, fields) => run(
+    `INSERT INTO lead_details (customer_id, source, segment, owner_id, ask, website, next_step, next_step_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    customerId, fields.source, N(fields.segment), N(fields.owner_id), N(fields.ask), N(fields.website), N(fields.next_step), N(fields.next_step_at)
+  );
+  const activity = (customerId, kind, summary, ago, by) => run(
+    'INSERT INTO customer_activities (customer_id, kind, summary, happened_at, created_by) VALUES (?, ?, ?, ?, ?)',
+    customerId, kind, summary, daysAgo(ago), N(by)
+  );
+  lead(cWesternLead, { source: 'website', segment: 'Landscape / hardscape', owner_id: uAndrew.id, website: 'westernls.example',
+    ask: 'Pricing on 50 lb bags by the pallet for six yards in the Bay Area', next_step: 'Send pallet pricing and the bag TDS', next_step_at: daysAgo(-2) });
+  activity(cWesternLead, 'form', 'Tom Berg <purchasing@westernls.example>, +1 415 555 0129\nSegment: Landscape / hardscape\nWe run six landscape supply yards and are looking at aragonite for water-feature and reef-safe hardscape lines. Pallet pricing on 50 lb bags?', 12, null);
+  activity(cWesternLead, 'call', 'Spoke with Tom — six yards, wants a pallet to trial at two of them first. Sending pricing.', 9, uAndrew.id);
+  lead(cOrganics, { source: 'trade_show', segment: 'Ag & poultry', owner_id: uAndrew.id,
+    ask: 'Soil amendment blend once OMRI listing is through', next_step: 'Check OMRI status and call Ray', next_step_at: daysAgo(1) });
+  activity(cOrganics, 'meeting', 'Met Ray at the organic growers expo — interested once the fines are OMRI listed.', 40, uAndrew.id);
+  lead(cWater, { source: 'referral', segment: 'Water treatment', owner_id: uShane.id, ask: 'Super sacks for filtration media' });
+  lead(cAqua, { source: 'outreach', segment: 'Aquaculture / reef', owner_id: uAndrew.id, ask: '50 lb bags for reef substrate' });
 
   // ---- equipment ------------------------------------------------------------
   const addEquipment = (name, type, plate, siteId, status, notes) =>
