@@ -4,8 +4,15 @@ import { useAuth } from '../auth.jsx';
 import { api } from '../api.js';
 import { Icon, Modal, Field } from './ui.jsx';
 
-// The pages people work in, grouped by the part of the business they serve.
-// Help.jsx groups its guides the same way (`section` in help.js).
+// The pages people work in. The system is the sales and marketing hub:
+// leads, samples, quotes, documents and the marketing feeds. Help.jsx groups
+// its guides the same way (`section` in help.js).
+//
+// Switched off, not removed: the operations pages (Stock & Movements,
+// Production, Shipments, Equipment, Sites, Warehouses), Plan & payment
+// schedule and Sales Orders still answer at their old addresses (App.jsx)
+// with their data intact, but are off the menu, the dashboard and the guide.
+// To bring one back, add its line here and its guide section in help.js.
 const NAV = [
   {
     section: null,
@@ -16,29 +23,15 @@ const NAV = [
     items: [
       { to: '/customers', label: 'Customers', icon: 'users' },
       { to: '/samples', label: 'Samples', icon: 'beaker' },
-      { to: '/orders', label: 'Sales Orders', icon: 'cart' },
-      { to: '/invoices', label: 'Invoices', icon: 'invoice' },
       { to: '/documents', label: 'Documents', icon: 'folder' },
-      // Website analytics and Google Ads, a tab each, copied in monthly. The ad
-      // money itself is approved in Expenses, like any other spend.
+      { to: '/invoices', label: 'Invoices', icon: 'invoice' },
+      // Website analytics and Google Ads, a tab each.
       { to: '/marketing', label: 'Marketing', icon: 'megaphone' },
     ],
   },
   {
-    section: 'Finance',
-    items: [
-      { to: '/expenses', label: 'Expenses & Budgets', icon: 'dollar' },
-      { to: '/plan', label: 'Plan & payment schedule', icon: 'compass' },
-    ],
-  },
-  {
-    section: 'Operations',
-    items: [
-      { to: '/stock', label: 'Stock & Movements', icon: 'layers' },
-      { to: '/production', label: 'Production', icon: 'activity' },
-      { to: '/shipments', label: 'Shipments', icon: 'truck' },
-      { to: '/equipment', label: 'Equipment', icon: 'wrench' },
-    ],
+    section: 'Spend',
+    items: [{ to: '/expenses', label: 'Expenses & Budgets', icon: 'dollar' }],
   },
 ];
 
@@ -53,8 +46,6 @@ const LOOKUP = [
 // here for everyone to see, though only executives may change it (spec §7).
 const SETTINGS = [
   { to: '/minerals', label: 'Products & prices', icon: 'box' },
-  { to: '/warehouses', label: 'Warehouses', icon: 'warehouse' },
-  { to: '/sites', label: 'Sites', icon: 'mountain' },
   { to: '/brand', label: 'Brand', icon: 'palette' },
   { to: '/users', label: 'Users & Access', icon: 'shield', minRole: 'admin' },
 ];

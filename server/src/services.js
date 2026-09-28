@@ -937,19 +937,15 @@ function pullSample(id, { warehouse_id, lot_no, date }, userId) {
   if (!isNonEmpty(lot_no)) {
     throw new ApiError(400, 'A lot number is required when pulling a sample — it goes on the COA');
   }
+  // The pull records the lot (it goes on the COA) and the list price at the
+  // time, which values the sample as marketing spend in the QuickBooks export.
+  // It moves no stock: the stock ledger is not kept day to day, so a pull must
+  // never be refused for want of a recorded balance.
   const mineral = get('SELECT * FROM minerals WHERE id = ?', sample.mineral_id);
-  const qty = sampleDeduction(mineral, sample.quantity_lb);
-  return tx(() => {
-    createMovement({
-      mineral_id: sample.mineral_id, warehouse_id, type: 'out', quantity: qty, date,
-      source: 'sample', reference: sample.sample_no,
-      notes: `Lot ${String(lot_no).trim()} — ${sample.quantity_lb} lb sample`,
-    }, userId);
-    run(
-      `UPDATE samples SET status = 'pulled', warehouse_id = ?, lot_no = ?, unit_value = ?, pulled_by = ?, pulled_at = ? WHERE id = ?`,
-      warehouse_id, String(lot_no).trim(), mineral.price_per_unit, userId, date, id
-    );
-  });
+  run(
+    `UPDATE samples SET status = 'pulled', warehouse_id = ?, lot_no = ?, unit_value = ?, pulled_by = ?, pulled_at = ? WHERE id = ?`,
+    warehouse_id ?? null, String(lot_no).trim(), mineral.price_per_unit, userId, date, id
+  );
 }
 
 function shipSample(id, { ship_to, carrier, tracking_number, date }, userId) {

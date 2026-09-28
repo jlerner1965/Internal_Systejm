@@ -93,7 +93,7 @@ export async function loadTasks(user, isManager, isAdmin) {
     });
 
     const toPull = samples.filter((s) => s.status === 'approved');
-    add('sample-pull', toPull, 'sample to pull from stock', 'samples to pull from stock', '/samples?status=approved', {
+    add('sample-pull', toPull, 'sample to pull', 'samples to pull', '/samples?status=approved', {
       area: 'samples',
       detail: preview(toPull, (s) => `${s.sample_no} · ${s.customer_name}`),
       late: toPull.some((s) => s.overdue),

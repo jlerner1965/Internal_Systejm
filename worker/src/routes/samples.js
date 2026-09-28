@@ -342,9 +342,10 @@ router.post('/:id/reject', requireRole('manager'), async (c) => {
 router.post('/:id/pull', requireRole('manager'), async (c) => {
   const id = Number(c.req.param('id'));
   const b = await readBody(c);
-  if (!isId(b.warehouse_id) || !(await get('SELECT id FROM warehouses WHERE id = ?', b.warehouse_id))) throw badReq('Unknown warehouse');
+  // The warehouse is optional — a note of where it came from, nothing more.
+  if (b.warehouse_id != null && (!isId(b.warehouse_id) || !(await get('SELECT id FROM warehouses WHERE id = ?', b.warehouse_id)))) throw badReq('Unknown warehouse');
   if (b.date != null && !isDate(b.date)) throw badReq('Date must be YYYY-MM-DD');
-  await svc.pullSample(id, { warehouse_id: b.warehouse_id, lot_no: b.lot_no, date: b.date || today() }, c.get('user').id);
+  await svc.pullSample(id, { warehouse_id: b.warehouse_id ?? null, lot_no: b.lot_no, date: b.date || today() }, c.get('user').id);
   return c.json(await detail(id));
 });
 
@@ -410,7 +411,7 @@ router.delete('/:id', requireRole('admin'), async (c) => {
   const sample = await get('SELECT * FROM samples WHERE id = ?', id);
   if (!sample) return c.json({ error: 'Sample not found' }, 404);
   if (['pulled', 'shipped', 'closed'].includes(sample.status)) {
-    return c.json({ error: 'The pull already moved stock — close the sample with an outcome instead of deleting it' }, 409);
+    return c.json({ error: 'A pulled sample is part of the record — close it with an outcome instead of deleting it' }, 409);
   }
   await run('DELETE FROM samples WHERE id = ?', id); // documents & follow-ups cascade
   return c.json({ ok: true });

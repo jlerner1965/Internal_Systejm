@@ -151,21 +151,21 @@ assert.equal((await call('POST', `/api/samples/${s3.data.id}/reject`, { cookie: 
 const rej = await call('POST', `/api/samples/${s3.data.id}/reject`, { cookie: nick, body: { reason: 'Hold for next cargo' } });
 assert.equal(rej.data.status, 'rejected');
 
-// pull: staff blocked; lot required; deducts tagged stock
+// pull: staff blocked; lot required; values the material; stock untouched
 assert.equal((await call('POST', `/api/samples/${s1.data.id}/pull`, { cookie: andrew, body: { warehouse_id: plant.id, lot_no: 'L1' } })).status, 403);
 assert.equal((await call('POST', `/api/samples/${s1.data.id}/pull`, { cookie: shane, body: { warehouse_id: plant.id } })).status, 400);
 const stockBefore = raw.prepare(
   `SELECT IFNULL(SUM(CASE type WHEN 'in' THEN quantity WHEN 'out' THEN -quantity ELSE quantity END),0) s FROM stock_movements WHERE mineral_id=? AND warehouse_id=?`
 ).get(bulk.id, plant.id).s;
-const pulled = await call('POST', `/api/samples/${s1.data.id}/pull`, { cookie: shane, body: { warehouse_id: plant.id, lot_no: 'LOT-81', date: '2026-08-20' } });
+const pulled = await call('POST', `/api/samples/${s1.data.id}/pull`, { cookie: shane, body: { lot_no: 'LOT-81', date: '2026-08-20' } });
 assert.equal(pulled.status, 200, JSON.stringify(pulled.data));
 assert.equal(pulled.data.status, 'pulled');
+assert.equal(pulled.data.unit_value, bulk.price_per_unit, 'value snapshot taken at pull');
 const stockAfter = raw.prepare(
   `SELECT IFNULL(SUM(CASE type WHEN 'in' THEN quantity WHEN 'out' THEN -quantity ELSE quantity END),0) s FROM stock_movements WHERE mineral_id=? AND warehouse_id=?`
 ).get(bulk.id, plant.id).s;
-assert.equal(Math.round((stockBefore - stockAfter) * 1e4) / 1e4, 0.0227);
-const mv = raw.prepare(`SELECT * FROM stock_movements WHERE source='sample' AND reference=?`).get(s1.data.sample_no);
-assert.ok(mv && mv.type === 'out');
+assert.equal(stockAfter, stockBefore, 'a pull moves no stock');
+assert.ok(!raw.prepare(`SELECT id FROM stock_movements WHERE source='sample' AND reference=?`).get(s1.data.sample_no), 'no movement written');
 
 // ship: tracking + COA gates, +7 day follow-up
 assert.equal((await call('POST', `/api/samples/${s1.data.id}/ship`, { cookie: shane, body: {} })).status, 400);
@@ -230,7 +230,7 @@ assert.ok(metrics.data.overdue.some((s) => s.sample_no === 'SMP-CA-STK-01-0003')
 assert.ok(metrics.data.staleShipped.some((s) => s.sample_no === 'SMP-CA-STK-01-0001'));
 assert.ok(metrics.data.followupsDue.some((s) => s.sample_no === 'SMP-CA-STK-01-0002'));
 
-// QuickBooks export: the pulled sample becomes a Marketing line; its movement is protected
+// QuickBooks export: the pulled sample becomes a Marketing line, valued from the sample itself
 const sQb = await call('POST', '/api/samples', { cookie: andrew, body: { customer_id: geo.id, mineral_id: bulk.id, quantity_lb: 50, purpose: 'QB export check' } });
 assert.equal(sQb.status, 201);
 await call('POST', `/api/samples/${sQb.data.id}/pull`, { cookie: shane, body: { warehouse_id: plant.id, lot_no: 'LOT-QB', date: '2026-03-15' } });
@@ -240,9 +240,6 @@ const csvText = await csvRes.text();
 assert.ok(csvText.includes(`${sQb.data.sample_no},Sample program,Marketing,5.90`), csvText);
 const bankText = await (await worker.fetch(new Request('https://aragocor.test/api/backup/quickbooks/bank.csv?month=2026-03', { headers: { Cookie: nick } }), env, {})).text();
 assert.ok(!bankText.includes(sQb.data.sample_no), 'non-cash lines stay out of the bank feed');
-const mvQb = raw.prepare(`SELECT id FROM stock_movements WHERE source='sample' AND reference=?`).get(sQb.data.sample_no);
-const delMv = await call('DELETE', `/api/inventory/movements/${mvQb.id}`, { cookie: shane });
-assert.equal(delMv.status, 409);
 
 // ---- documents module: the invoice flow, same rules as the Express side ----
 // A stand-in for what @react-pdf/renderer produces in the browser.

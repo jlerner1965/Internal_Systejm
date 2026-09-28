@@ -55,16 +55,18 @@ npm run dev:client    # UI on :5173 (proxies /api to :4000)
 
 ## Modules
 
-**The menu** — the pages people work in, grouped by the part of the business
-they serve: *Sales & marketing* (Customers, Samples, Sales Orders, Invoices,
-Documents, Marketing), *Finance* (Expenses & Budgets, Plan & payment
-schedule) and *Operations* (Stock & Movements, Production, Shipments,
-Equipment). At its foot, below a rule: Domains & links, Help & guides, and
-**Settings** — the pages set up once and rarely changed (Products & prices,
-Warehouses, Sites, Brand, and Users & Access for admins), closed until someone
-opens it or is on one of its pages. Page addresses kept their old names, so
-bookmarks still work: Products & prices is `/minerals`, Domains & links is
-`/locker`.
+**The menu** — the system is the sales and marketing hub, and the menu says
+so: *Sales & marketing* (Customers, Samples, Documents, Invoices, Marketing)
+and *Spend* (Expenses & Budgets). At its foot, below a rule: Domains & links,
+Help & guides, and **Settings** (Products & prices, Brand, and Users & Access
+for admins), closed until someone opens it or is on one of its pages. The
+operations pages — Stock & Movements, Production, Shipments, Equipment, Sites,
+Warehouses — and Plan & payment schedule and Sales Orders are switched off,
+not removed: they still answer at their old addresses with their data intact,
+and one line in `client/src/components/Layout.jsx` brings any of them back. A
+sample pull no longer moves stock; it records the lot and values the material
+at list price for the QuickBooks export, so a pull is never refused for want
+of a stock count.
 
 **Dashboard** — opens on **Needs you**: what is waiting on whoever is signed
 in — expenses and documents awaiting their vote, sample requests to approve,

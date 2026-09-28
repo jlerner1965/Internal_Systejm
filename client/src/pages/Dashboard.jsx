@@ -2,9 +2,9 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { useLoad, PageHeader, Badge, StatusBadge, Icon } from '../components/ui.jsx';
+import { useLoad, PageHeader, Icon } from '../components/ui.jsx';
 import NeedsYou, { loadTasks } from '../components/NeedsYou.jsx';
-import { fmtNum, fmtQty, fmtMoneyCompact, fmtDate, monthLabel, todayISO } from '../format.js';
+import { fmtNum, fmtCountShort, fmtMoneyCompact, fmtDate, monthLabel, prevMonth, todayISO } from '../format.js';
 
 // Brand teal stepped into the chart-legal lightness/chroma band (validated).
 const BAR = '#0e87a8';
@@ -20,7 +20,8 @@ function niceStep(rough) {
 
 // Single-series column chart: ≤24px bars, 4px rounded data-end, square baseline,
 // hairline gridlines, per-bar hover tooltip, direct label on the current month only.
-function ProductionChart({ data }) {
+// `data` is [{ month, quantity }]; `fmt` prints a value; `what` names it.
+function ColumnChart({ data, fmt = fmtNum, what, ariaLabel }) {
   const wrapRef = useRef(null);
   const [width, setWidth] = useState(560);
   const [hover, setHover] = useState(null);
@@ -61,13 +62,13 @@ function ProductionChart({ data }) {
   return (
     <div className="chart-wrap" ref={wrapRef}>
       <div className="chart-headline">
-        <span className="big">{fmtQty(current.quantity)}</span>
+        <span className="big">{fmt(current.quantity)}</span>
         <span className="note">
           {running ? 'so far in' : 'in'} {monthLabel(current.month)}
-          {previous && ` · ${fmtQty(previous.quantity)} in ${monthLabel(previous.month)}`}
+          {previous && ` · ${fmt(previous.quantity)} in ${monthLabel(previous.month)}`}
         </span>
       </div>
-      <svg width={width} height={height} role="img" aria-label="Production by month, tonnes">
+      <svg width={width} height={height} role="img" aria-label={ariaLabel}>
         {ticks.map((t) => (
           <g key={t}>
             <line x1={pad.left} x2={width - pad.right} y1={y(t)} y2={y(t)} stroke={t === 0 ? 'var(--border-strong)' : 'var(--border)'} strokeWidth="1" />
@@ -92,7 +93,7 @@ function ProductionChart({ data }) {
               </text>
               <rect
                 x={pad.left + band * i} y={pad.top} width={band} height={plotH} fill="transparent"
-                tabIndex={0} aria-label={`${monthLabel(d.month)}: ${fmtQty(d.quantity)}`}
+                tabIndex={0} aria-label={`${monthLabel(d.month)}: ${fmt(d.quantity)}`}
                 onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}
                 onFocus={() => setHover(i)} onBlur={() => setHover(null)}
               />
@@ -102,8 +103,8 @@ function ProductionChart({ data }) {
       </svg>
       {hover !== null && (
         <div className="chart-tip" style={{ left: pad.left + band * hover + band / 2, top: y(data[hover].quantity) }}>
-          <div className="v">{fmtQty(data[hover].quantity)}</div>
-          <div className="l">{monthLabel(data[hover].month)} production</div>
+          <div className="v">{fmt(data[hover].quantity)}</div>
+          <div className="l">{monthLabel(data[hover].month)} {what}</div>
         </div>
       )}
     </div>
@@ -230,9 +231,6 @@ function FunnelChart({ data }) {
   );
 }
 
-const MOVE_LABEL = { in: 'IN', out: 'OUT', adjust: 'ADJ' };
-const MOVE_KIND = { in: 'ok', out: 'accent', adjust: 'muted' };
-
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 function greeting() {
@@ -256,7 +254,7 @@ function Tile({ to, icon, label, value, sub, alert }) {
 }
 
 // A dashboard card. `order` places it on a phone, where the two columns
-// become one: the short lists that need action come before the charts.
+// become one.
 function Panel({ icon, title, hint, link, order, children }) {
   return (
     <section className="card" style={{ order }}>
@@ -275,6 +273,11 @@ export default function Dashboard() {
   const { user, can } = useAuth();
   const { data, error, loading } = useLoad(() => api('/dashboard'));
   const { data: samples } = useLoad(() => api('/samples/metrics'));
+  const { data: customers } = useLoad(() => api('/customers'));
+  const { data: quotes } = useLoad(() => api('/documents?type=quote'));
+  const { data: webReports } = useLoad(() => api('/marketing/web-reports'));
+  const { data: adResults } = useLoad(() => api('/marketing/ad-results'));
+  const { data: monthExpenses } = useLoad(() => api(`/expenses?month=${todayISO().slice(0, 7)}`));
   // What is waiting on the viewer. It heads the page, and it is the only thing
   // that turns a tile red, so red means late and theirs — never just that
   // something, somewhere in the company, is waiting on someone.
@@ -284,11 +287,35 @@ export default function Dashboard() {
   if (loading) return <div className="splash">Loading dashboard…</div>;
   if (error) return <div className="banner error">{error}</div>;
 
-  const { kpis, lowStock, productionByMonth, recentMovements, upcomingShipments } = data;
+  const { kpis } = data;
   const firstName = (user?.full_name || '').split(' ')[0];
   const samplePipeline = samples
     ? samples.pipeline.requested + samples.pipeline.approved + samples.pipeline.pulled + samples.pipeline.shipped
     : 0;
+
+  // Accounts by stage; a quote is "out" while it is issued and not yet an invoice.
+  const stage = (s) => (customers || []).filter((c) => c.pipeline_stage === s).length;
+  const quotesOut = (quotes || []).filter((q) => q.status === 'issued' && !q.converted_to_number);
+  const quotesWon = (quotes || []).filter((q) => q.converted_to_number).length;
+
+  // Last month's marketing, and the month before it for the comparison.
+  const lastMonth = prevMonth(todayISO().slice(0, 7));
+  const web = (webReports || []).find((r) => r.month === lastMonth);
+  const webBefore = (webReports || []).find((r) => r.month === prevMonth(lastMonth));
+  const adSpend = (adResults || []).filter((r) => r.month === lastMonth).reduce((sum, r) => sum + (r.cost || 0), 0);
+  const adConv = (adResults || []).filter((r) => r.month === lastMonth).reduce((sum, r) => sum + (r.conversions || 0), 0);
+  const spent = (monthExpenses || []).filter((e) => e.status === 'approved').reduce((sum, e) => sum + e.amount, 0);
+  const pendingSpend = (monthExpenses || []).filter((e) => e.status === 'pending').reduce((sum, e) => sum + e.amount, 0);
+
+  // Website visitors by month: the six months to last month, zero where no
+  // report was entered.
+  const months = [];
+  for (let i = 5; i >= 0; i--) {
+    let m = lastMonth;
+    for (let k = 0; k < i; k++) m = prevMonth(m);
+    months.push(m);
+  }
+  const visitors = months.map((m) => ({ month: m, quantity: (webReports || []).find((r) => r.month === m)?.users || 0 }));
 
   return (
     <>
@@ -301,97 +328,46 @@ export default function Dashboard() {
 
       <div className="section-label">The company at a glance</div>
       <div className="stat-grid kpis">
-        <Tile to="/stock" icon="layers" label="Stock on hand" value={`${fmtNum(kpis.stockTonnage)} t`}
-          sub={kpis.bagUnits > 0 ? `+ ${fmtNum(kpis.bagUnits)} bags · all warehouses` : 'across all warehouses'} />
-        <Tile to="/stock" icon="dollar" label="Stock value" value={fmtMoneyCompact(kpis.stockValue)} sub="at current price list" />
-        <Tile to="/production" icon="activity" label="Production this month" value={`${fmtNum(kpis.monthProduction)} t`} sub="all sites" />
-        <Tile to="/orders" icon="cart" label="Open orders" value={kpis.openOrders} sub="draft + confirmed" />
-        <Tile to="/invoices" icon="invoice" label="Outstanding receivables" value={fmtMoneyCompact(kpis.unpaidAmount)}
-          sub={plural(kpis.unpaidCount, 'open invoice') + (kpis.overdueInvoiceCount > 0 ? ` · ${kpis.overdueInvoiceCount} overdue` : '')}
-          alert={lateIn('invoices')} />
-        <Tile to="/shipments" icon="truck" label="In transit" value={kpis.inTransit}
-          sub={`${kpis.scheduledShipments} scheduled · ${kpis.equipmentDown} equipment down`} />
+        <Tile to="/customers" icon="users" label="Accounts" value={(customers || []).length}
+          sub={`${stage('prospect')} prospects · ${stage('sampling')} sampling · ${stage('spec_approved')} spec approved · ${stage('customer')} customers`} />
         {samples && (
           <Tile to="/samples" icon="beaker" label="Samples in pipeline" value={samplePipeline} alert={lateIn('samples')}
             sub={`${samples.pipeline.requested} to approve · ${samples.overdue.length} overdue · ${plural(samples.followupsDue.length, 'follow-up')} due`} />
         )}
-        <Tile to="/expenses?view=pending" icon="check" label="Expenses awaiting approval" value={kpis.pendingExpenseCount}
-          alert={lateIn('expenses')}
+        <Tile to="/documents?type=quote" icon="folder" label="Quotes out" value={quotesOut.length}
+          sub={`${fmtMoneyCompact(quotesOut.reduce((sum, q) => sum + (q.amount || 0), 0))} waiting on an answer · ${quotesWon} became invoices`} />
+        <Tile to="/invoices" icon="invoice" label="Outstanding receivables" value={fmtMoneyCompact(kpis.unpaidAmount)}
+          sub={plural(kpis.unpaidCount, 'open invoice') + (kpis.overdueInvoiceCount > 0 ? ` · ${kpis.overdueInvoiceCount} overdue` : '')}
+          alert={lateIn('invoices')} />
+        <Tile to="/marketing/website" icon="globe" label={`Website, ${monthLabel(lastMonth)}`}
+          value={web ? fmtCountShort(web.users) : '—'}
+          sub={web ? `${plural(web.key_events ?? 0, 'enquiry', 'enquiries')}${webBefore ? ` · ${fmtCountShort(webBefore.users)} users in ${monthLabel(webBefore.month)}` : ''}` : 'no report entered yet'} />
+        <Tile to="/marketing/ads" icon="megaphone" label={`Google Ads, ${monthLabel(lastMonth)}`}
+          value={adResults ? fmtMoneyCompact(adSpend) : '—'}
+          sub={adSpend > 0 ? `${fmtNum(adConv)} conversions · ${adConv > 0 ? `${fmtMoneyCompact(adSpend / adConv)} each` : 'none yet'}` : 'no results entered for the month'} />
+        <Tile to="/expenses" icon="dollar" label="Spend this month" value={fmtMoneyCompact(spent)} alert={lateIn('expenses')}
           sub={[
-            `${fmtMoneyCompact(kpis.pendingExpenseAmount)} pending`,
-            kpis.escalatedExpenseCount > 0 && `${kpis.escalatedExpenseCount} escalated`,
-            kpis.lateExpenseCount > 0 && `${kpis.lateExpenseCount} late`,
+            pendingSpend > 0 && `${fmtMoneyCompact(pendingSpend)} pending`,
             kpis.draftExpenseCount > 0 && plural(kpis.draftExpenseCount, 'draft'),
-          ].filter(Boolean).join(' · ')} />
+          ].filter(Boolean).join(' · ') || 'approved so far'} />
+        <Tile to="/documents?status=pending_approval" icon="check" label="Documents to sign off" value={(quotes || []).filter((q) => q.status === 'pending_approval').length}
+          sub="quotes waiting for approval" />
       </div>
 
       <div className="dash-columns">
         <div className="dash-col">
-          <Panel order={3} icon="activity" title="Production by month" hint="tonnes, last 6 months">
-            <ProductionChart data={productionByMonth} />
+          <Panel order={1} icon="globe" title="Website visitors by month" hint="users, last 6 months" link={{ to: '/marketing/website', label: 'Website analytics' }}>
+            {(webReports || []).length === 0
+              ? <div className="empty">No website reports yet — add last month’s on Marketing.</div>
+              : <ColumnChart data={visitors} fmt={fmtCountShort} what="visitors" ariaLabel="Website visitors by month" />}
           </Panel>
+        </div>
+        <div className="dash-col">
           {samples && (
-            <Panel order={4} icon="beaker" title="Sample conversion" hint="by month requested">
+            <Panel order={2} icon="beaker" title="Sample conversion" hint="by month requested">
               <FunnelChart data={samples.funnel} />
             </Panel>
           )}
-        </div>
-
-        {/* Late sample steps, follow-ups and samples to close are in Needs you,
-            for whoever has to act on them, and all together on Samples. */}
-        <div className="dash-col">
-          <Panel order={1} icon="box" title="Low stock" link={{ to: '/stock', label: 'View stock' }}>
-            {lowStock.length === 0 ? (
-              <p className="all-clear"><Icon name="check" size={15} /> Every product is above its minimum.</p>
-            ) : (
-              <ul className="mini-list">
-                {lowStock.map((m) => (
-                  <li key={m.id}>
-                    <div className="who">
-                      <div className="t">{m.name}</div>
-                      <div className="s">minimum {fmtQty(m.min_stock, m.unit)}</div>
-                    </div>
-                    <div style={{ textAlign: 'right' }}>
-                      <div className="num">{fmtQty(m.total, m.unit)}</div>
-                      <Badge kind="danger">low</Badge>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Panel>
-          <Panel order={2} icon="truck" title="Active shipments" link={{ to: '/shipments', label: 'All shipments' }}>
-            {upcomingShipments.length === 0 ? (
-              <p className="all-clear"><Icon name="check" size={15} /> Nothing scheduled or on the road.</p>
-            ) : (
-              <ul className="mini-list">
-                {upcomingShipments.map((s) => (
-                  <li key={s.id}>
-                    <div className="who">
-                      <div className="t">{s.shipment_number} · {s.customer || s.destination}</div>
-                      <div className="s">{fmtDate(s.scheduled_date)}{s.tonnage ? ` · ${fmtNum(s.tonnage)} t` : ''}</div>
-                    </div>
-                    <StatusBadge status={s.status} />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Panel>
-          <Panel order={5} icon="layers" title="Recent stock movements" link={{ to: '/stock', label: 'All movements' }}>
-            <ul className="mini-list">
-              {recentMovements.slice(0, 6).map((m) => (
-                <li key={m.id}>
-                  <div className="who">
-                    <div className="t">
-                      <Badge kind={MOVE_KIND[m.type]}>{MOVE_LABEL[m.type]}</Badge>{' '}{m.mineral}
-                    </div>
-                    <div className="s">{m.warehouse} · {fmtDate(m.date)}{m.reference ? ` · ${m.reference}` : ''}</div>
-                  </div>
-                  <span className="num">{m.type === 'out' ? '−' : m.quantity < 0 ? '' : '+'}{fmtNum(m.quantity)} t</span>
-                </li>
-              ))}
-            </ul>
-          </Panel>
         </div>
       </div>
     </>

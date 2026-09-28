@@ -144,7 +144,7 @@ test('rejecting requires a reason and is terminal', async () => {
 
 // ---- pull -------------------------------------------------------------------
 
-test('pull: manager-only, approved-only, lot required, stock-checked, tagged as sample', async () => {
+test('pull: manager-only, approved-only, lot required, values the material, never touches stock', async () => {
   const andrew = await login('andrew');
   const shane = await login('shane');
   const bulk = mineralByCode('ARG-B');
@@ -163,22 +163,24 @@ test('pull: manager-only, approved-only, lot required, stock-checked, tagged as 
   assert.equal(noLot.status, 400);
   assert.match(noLot.data.error, /lot number/i);
 
-  const noStock = await shane('POST', `/samples/${sample.id}/pull`, { warehouse_id: pad.id, lot_no: 'LOT-1' });
-  assert.equal(noStock.status, 409, 'no bulk product on the pad');
-  assert.match(noStock.data.error, /Insufficient stock/);
-
+  // Stock is not kept day to day, so a pull is never refused for want of a
+  // recorded balance: the pad holds no bulk product, and the pull goes through.
   const before = stockOf(bulk.id, plant.id);
-  const pulled = await shane('POST', `/samples/${sample.id}/pull`, { warehouse_id: plant.id, lot_no: 'LOT-2026-081', date: '2026-08-20' });
-  assert.equal(pulled.status, 200);
+  const pulled = await shane('POST', `/samples/${sample.id}/pull`, { warehouse_id: pad.id, lot_no: 'LOT-2026-081', date: '2026-08-20' });
+  assert.equal(pulled.status, 200, JSON.stringify(pulled.data));
   assert.equal(pulled.data.status, 'pulled');
   assert.equal(pulled.data.lot_no, 'LOT-2026-081');
   assert.equal(pulled.data.unit_value, bulk.price_per_unit, 'value snapshot taken at pull');
-  const after = stockOf(bulk.id, plant.id);
-  assert.equal(Math.round((before - after) * 10000) / 10000, 0.0227, '50 lb ≈ 0.0227 t deducted');
-  const movement = get(`SELECT * FROM stock_movements WHERE source = 'sample' AND reference = ?`, sample.sample_no);
-  assert.ok(movement, 'movement tagged source=sample, referenced by sample number');
-  assert.equal(movement.type, 'out');
-  assert.match(movement.notes, /LOT-2026-081/);
+  assert.equal(stockOf(bulk.id, plant.id), before, 'stock untouched');
+  assert.equal(get(`SELECT COUNT(*) AS c FROM stock_movements WHERE source = 'sample' AND reference = ?`, sample.sample_no).c, 0, 'no movement written');
+
+  // The warehouse is optional — a note, not a ledger account.
+  const bare = (await andrew('POST', '/samples', newSampleBody())).data;
+  const noWarehouse = await shane('POST', `/samples/${bare.id}/pull`, { lot_no: 'LOT-NW' });
+  assert.equal(noWarehouse.status, 200, JSON.stringify(noWarehouse.data));
+  assert.equal(noWarehouse.data.warehouse_id, null);
+  const unknown = await shane('POST', `/samples/${(await andrew('POST', '/samples', newSampleBody())).data.id}/pull`, { warehouse_id: 99999, lot_no: 'LOT-X' });
+  assert.equal(unknown.status, 400);
 });
 
 // ---- ship -------------------------------------------------------------------
@@ -455,7 +457,7 @@ test('deleting: admin-only, and never after stock moved', async () => {
   await shane('POST', `/samples/${pulled.id}/pull`, { warehouse_id: plant.id, lot_no: 'LOT-6' });
   const blocked = await admin('DELETE', `/samples/${pulled.id}`);
   assert.equal(blocked.status, 409);
-  assert.match(blocked.data.error, /moved stock/);
+  assert.match(blocked.data.error, /part of the record/);
 
   const fresh = (await andrew('POST', '/samples', newSampleBody({ quantity_lb: 800 }))).data;
   const notAdmin = await shane('DELETE', `/samples/${fresh.id}`);
@@ -465,7 +467,7 @@ test('deleting: admin-only, and never after stock moved', async () => {
   assert.equal(get('SELECT COUNT(*) AS c FROM samples WHERE id = ?', fresh.id).c, 0);
 });
 
-test('QuickBooks: pulled samples export as Marketing lines; their movements are protected', async () => {
+test('QuickBooks: pulled samples export as Marketing lines, valued from the sample itself', async () => {
   const andrew = await login('andrew');
   const shane = await login('shane');
   const nick = await login('nick');
@@ -495,11 +497,6 @@ test('QuickBooks: pulled samples export as Marketing lines; their movements are 
 
   const bank = await (await fetch(`${base}/api/backup/quickbooks/bank.csv?month=2026-03`, { headers: { Cookie: nick.cookie } })).text();
   assert.ok(!bank.includes(sample.sample_no), 'non-cash sample lines stay out of the bank feed');
-
-  const movement = get(`SELECT id FROM stock_movements WHERE source = 'sample' AND reference = ?`, sample.sample_no);
-  const del = await shane('DELETE', `/inventory/movements/${movement.id}`);
-  assert.equal(del.status, 409);
-  assert.match(del.data.error, /marketing-expense line/);
 });
 
 test('metrics: pipeline, attention lists, and the cohort funnel', async () => {
