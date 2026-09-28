@@ -9,6 +9,8 @@ import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, Modal, Field, SearchBox, Badge, EmptyState, useUrlSearch, useOpenParam } from '../components/ui.jsx';
 import { DocumentDetail } from './Documents.jsx';
+import EmailDocument from '../components/EmailDocument.jsx';
+import { WinLoss } from '../components/SalesInsights.jsx';
 import { fmtDate, fmtMoney, todayISO } from '../format.js';
 
 const QuoteBuilder = lazy(() => import('../components/QuoteBuilder.jsx'));
@@ -104,6 +106,7 @@ export default function Quotes() {
   const [quoting, setQuoting] = useState(searchParams.get('new') === '1' ? true : false); // false | true | id
   const [declining, setDeclining] = useState(null);
   const [converting, setConverting] = useState(null);
+  const [emailing, setEmailing] = useState(null);
   const [banner, setBanner] = useState(null);
   const [openId, setOpenId, closeOpen] = useOpenParam(searchParams, setSearchParams);
 
@@ -161,6 +164,8 @@ export default function Quotes() {
       />
       {(error || banner) && <div className="banner error">{error || banner}</div>}
 
+      <WinLoss />
+
       <div className="tabs">
         {TABS.map((t) => (
           <button key={t.key} className={tab === t.key ? 'active' : ''} onClick={() => setTab(t.key)}>
@@ -197,6 +202,9 @@ export default function Quotes() {
                     {x.state === 'draft' && <button className="btn small" onClick={() => setQuoting(x.id)}>Open</button>}
                     {x.state !== 'draft' && <button className="btn small ghost" onClick={() => setOpenId(x.id)} title="The quote, its conversation and tasks">Open</button>}
                     {x.file_key && <a className="btn small ghost" href={`/api/documents/${x.id}/file?download=1`} download>PDF</a>}
+                    {x.file_key && x.state !== 'draft' && x.state !== 'void' && (
+                      <button className="btn small ghost" onClick={() => setEmailing(x)} title="Send it to the customer, from you, with the PDF attached">Email</button>
+                    )}
                     {(x.state === 'waiting' || x.state === 'expired') && (
                       <>
                         <button className="btn small" onClick={() => act(`/documents/${x.id}/outcome`, 'POST', { outcome: 'accepted' })}>Accepted</button>
@@ -223,6 +231,7 @@ export default function Quotes() {
       {openId && <DocumentDetail id={openId} onClose={closeOpen} onChanged={reload} />}
       {declining && <DeclineDialog quote={declining} onClose={() => setDeclining(null)} onDone={() => { setDeclining(null); reload(); }} />}
       {converting && <ConvertDialog quote={converting} onClose={() => { setConverting(null); reload(); }} onDone={reload} />}
+      {emailing && <EmailDocument doc={emailing} onClose={() => setEmailing(null)} onSent={reload} />}
       {quoting && (
         <Suspense fallback={null}>
           <QuoteBuilder documentId={quoting === true ? undefined : quoting} onClose={closeBuilder} onIssued={reload} />

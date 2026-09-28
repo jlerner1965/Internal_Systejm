@@ -153,6 +153,10 @@ router.get('/:id', async (c) => c.json(await docs.getDocument(Number(c.req.param
 // Every version held for a document, newest first — the vault's history.
 router.get('/:id/files', async (c) => c.json(await docs.listFiles(Number(c.req.param('id')))));
 
+// Sending an issued document to the customer (documents.js emailDocument).
+router.get('/:id/email', async (c) => c.json(await docs.emailContext(Number(c.req.param('id')), c.get('user'))));
+router.post('/:id/email', async (c) => c.json(await docs.emailDocument(Number(c.req.param('id')), (await readBody(c)) || {}, c.get('user'))));
+
 // The current file, or ?version=N for an earlier one. A superseded version
 // keeps its own object, so an old link still returns what it always did.
 router.get('/:id/file', async (c) => {

@@ -17,6 +17,7 @@ export const EVENTS = [
   { key: 'quote.unanswered', group: 'Quotes', label: 'A quote has had no answer for a week', default: true },
   { key: 'spend.over', group: 'Spend', label: 'Spend is logged over the review figure', hint: 'The figure is set below', default: true },
   { key: 'ads.over_budget', group: 'Spend', label: 'Google Ads spend passes what was budgeted for the month', default: true },
+  { key: 'ads.stopped', group: 'Spend', label: 'The Google Ads connection stops syncing', hint: 'Its script has not run for two days, so won business is not reaching Google', default: true },
   { key: 'invoice.overdue', group: 'Money in', label: 'An invoice goes past its due date', default: false },
   { key: 'domain.expiring', group: 'Website', label: 'A domain is about to lapse, or has', default: true },
 ];
@@ -66,15 +67,25 @@ const env = () => { try { return currentEnv(); } catch { return {}; } };
 const appUrl = () => String(env().APP_URL || '').replace(/\/$/, '');
 export const link = (path) => (appUrl() ? `${appUrl()}${path}` : path);
 
-async function sendMail({ to, subject, text }) {
+// A document to a customer (documents.js) goes from the sender's name at the
+// configured address, with replies to the sender and the file attached.
+const senderAddress = (from) => (String(from).match(/<([^>]+)>/) || [null, String(from).trim()])[1];
+
+export async function sendMail({ to, subject, text, cc, replyTo, fromName, attachments }) {
   const key = await keys.keyValue('resend_api_key');
   if (!key) return { status: 'logged' };
-  const from = env().NOTIFY_FROM || (await setting('notify_from'));
+  const configured = env().NOTIFY_FROM || (await setting('notify_from'));
+  // Characters that mean something in an address header are dropped from the name.
+  const from = fromName ? `${String(fromName).replace(/[<>"(),;:@\\[\]]/g, '').trim()} <${senderAddress(configured)}>` : configured;
+  const message = { from, to, subject, text };
+  if (cc?.length) message.cc = cc;
+  if (replyTo) message.reply_to = replyTo;
+  if (attachments?.length) message.attachments = attachments;
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to, subject, text }),
+      body: JSON.stringify(message),
     });
     if (!res.ok) return { status: 'failed', error: `Mail service answered ${res.status}: ${(await res.text()).slice(0, 300)}` };
     return { status: 'sent' };
@@ -283,6 +294,17 @@ export async function sweep(nowMs = Date.now()) {
       once: true, ref: { type: 'domain', id: d.id },
       subject: `Domain ${d.domain} needs attention`,
       body: `${d.domain} ${why}. A lapsed domain takes the website and its mail down with it.\n\nOpen it: ${link('/assets')}`,
+    });
+    if (n) raised.push(n);
+  }
+
+  // The Google Ads script gone quiet for two days — once for each time it stops.
+  const lastAds = await get(`SELECT id, ran_at FROM sync_runs WHERE source = 'google_ads' ORDER BY id DESC LIMIT 1`);
+  if (lastAds && raised.length < MAX_PER_SWEEP && nowMs - Date.parse(`${String(lastAds.ran_at).replace(' ', 'T')}Z`) > 48 * 3600000) {
+    const n = await notify('ads.stopped', {
+      once: true, ref: { type: 'sync_run', id: lastAds.id },
+      subject: 'Google Ads has stopped syncing',
+      body: `The script in the Google Ads account last ran ${String(lastAds.ran_at).slice(0, 16)} UTC. Until it runs again, won business does not reach Google and the Ads page stands still. In Google Ads, Tools → Bulk actions → Scripts shows why — often an authorization that has lapsed.\n\nOpen it: ${link('/marketing/ads')}`,
     });
     if (n) raised.push(n);
   }

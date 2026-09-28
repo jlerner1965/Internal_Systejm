@@ -25,11 +25,12 @@ database_id = "7184b950-dcb3-44c0-85a7-a594fb997d21"
 binding = "VAULT"
 bucket_name = "aragocor-documents"
 
-# Hourly: the Worker gives each morning job its own hour (src/index.js
+# Hourly: the Worker gives each morning job its own hour (src/morning.js
 # morningJob), since D1 allows 50 queries per invocation on the Free plan —
 # 13:00 UTC the notifications sweep, 14:00 the Google Analytics pull, 15:00
-# the morning digest (8am in California, 7am in winter), 21:00 the sweep
-# again. The other hours do nothing. One trigger, not several.
+# the morning digest (8am in California, 7am in winter), 16:00 the
+# going-cold nudges, 21:00 the sweep again. The other hours do nothing. One
+# trigger, not several.
 [triggers]
 crons = ["0 * * * *"]
 

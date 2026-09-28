@@ -205,6 +205,56 @@ async function taskDone(task, actor) {
   });
 }
 
+/* ------------------------------------------------------------ going cold */
+
+// Open leads gone quiet: an owner, not a customer yet, not closed, no call,
+// email, meeting, note or form for COLD_DAYS, and no next step still ahead.
+const COLD_DAYS = 14;
+const MAX_NUDGES = 15;
+const COLD_SQL = `
+  SELECT c.id, c.name, l.owner_id, l.next_step, l.next_step_at,
+         COALESCE((SELECT MAX(a.happened_at) FROM customer_activities a WHERE a.customer_id = c.id AND a.kind != 'system'),
+                  substr(c.created_at, 1, 10)) AS last_touch
+    FROM customers c JOIN lead_details l ON l.customer_id = c.id
+   WHERE l.owner_id IS NOT NULL AND l.closed_reason IS NULL AND IFNULL(c.pipeline_stage, 'prospect') != 'customer'
+     AND (l.next_step_at IS NULL OR l.next_step_at < ?)
+     AND COALESCE((SELECT MAX(a.happened_at) FROM customer_activities a WHERE a.customer_id = c.id AND a.kind != 'system'),
+                  substr(c.created_at, 1, 10)) <= ?`;
+// All of a run's nudges in two statements, however many (the Worker's D1).
+const NUDGE_SQL = `
+  INSERT INTO inbox_items (user_id, kind, title, body, link, entity_type, entity_id)
+  SELECT json_extract(value, '$.user_id'), 'lead', json_extract(value, '$.title'), json_extract(value, '$.body'),
+         json_extract(value, '$.link'), 'customer', json_extract(value, '$.id')
+    FROM json_each(?)`;
+const NUDGED_SQL = `
+  INSERT INTO lead_nudges (customer_id, nudged_at) SELECT value, datetime('now') FROM json_each(?) WHERE true
+  ON CONFLICT (customer_id) DO UPDATE SET nudged_at = excluded.nudged_at`;
+const daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${String(from).slice(0, 10)}T00:00:00Z`)) / 864e5);
+
+const coldWords = (c, day) => `No call, email or note for ${daysBetween(c.last_touch, day)} days${
+  c.next_step_at ? `, and “${c.next_step}” was due ${c.next_step_at}` : ', and no next step planned'}.`;
+
+/**
+ * Leads going cold: each owner finds, in their inbox, the open leads of
+ * theirs gone quiet — once a fortnight per lead, at most MAX_NUDGES a run
+ * (the quietest first). No mail: the morning digest carries them too.
+ */
+function goingCold(day = today()) {
+  const cold = all(
+    `${COLD_SQL} AND NOT EXISTS (SELECT 1 FROM lead_nudges n WHERE n.customer_id = c.id AND n.nudged_at >= datetime('now', '-${COLD_DAYS} days'))
+     ORDER BY last_touch, c.name LIMIT ${MAX_NUDGES}`,
+    day, addDays(day, -COLD_DAYS)
+  );
+  if (!cold.length) return [];
+  const items = cold.map((c) => ({
+    user_id: c.owner_id, id: c.id, link: `/customers?open=${c.id}`, title: `Going cold: ${c.name}`,
+    body: `${coldWords(c, day)} A quick call — or a dated next step — keeps it warm.`,
+  }));
+  run(NUDGE_SQL, JSON.stringify(items));
+  run(NUDGED_SQL, JSON.stringify(items.map((i) => i.id)));
+  return items;
+}
+
 /* ------------------------------------------------------- the morning digest */
 
 // Everything the digest needs for the whole team in a few queries — the same
@@ -220,6 +270,8 @@ function digestData(day) {
     ),
     unread: all(`SELECT user_id, title FROM (SELECT user_id, title, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY id DESC) AS n FROM inbox_items WHERE read_at IS NULL) WHERE n <= 5`),
     unreadCounts: new Map(all(`SELECT user_id, COUNT(*) AS c FROM inbox_items WHERE read_at IS NULL GROUP BY user_id`).map((r) => [r.user_id, r.c])),
+    // Quiet leads with no date at all — those with a date overdue are follow-ups above.
+    cold: all(`${COLD_SQL} AND l.next_step_at IS NULL ORDER BY last_touch, c.name`, day, addDays(day, -COLD_DAYS)),
     toApprove: get(`SELECT COUNT(*) AS c FROM samples WHERE status = 'requested'`).c,
     toIssue: get(`SELECT COUNT(*) AS c FROM documents WHERE doc_type = 'quote' AND status = 'draft'`).c,
   };
@@ -228,12 +280,13 @@ function digestData(day) {
 function composeDigest(p, day, data) {
   const tasks = data.tasks.filter((t) => t.assignee_id === p.id);
   const followUps = data.followUps.filter((f) => f.owner_id === p.id);
+  const cold = data.cold.filter((c) => c.owner_id === p.id);
   const unread = data.unread.filter((u) => u.user_id === p.id);
   const unreadCount = data.unreadCounts.get(p.id) || 0;
   const manager = p.role === 'manager' || p.role === 'admin';
   const toApprove = manager ? data.toApprove : 0;
   const toIssue = manager ? data.toIssue : 0;
-  if (!tasks.length && !followUps.length && !unreadCount && !toApprove && !toIssue) return null;
+  if (!tasks.length && !followUps.length && !cold.length && !unreadCount && !toApprove && !toIssue) return null;
 
   const lines = [`Good morning ${String(p.full_name).split(/\s+/)[0]} — here is what is yours today.`, ''];
   if (tasks.length) {
@@ -244,6 +297,12 @@ function composeDigest(p, day, data) {
   if (followUps.length) {
     lines.push(`Follow-ups due (${followUps.length}):`);
     for (const f of followUps) lines.push(`  • ${f.name}: ${f.next_step}${f.next_step_at < day ? ` (was due ${f.next_step_at})` : ''} — ${notify.link(`/customers?open=${f.id}`)}`);
+    lines.push('');
+  }
+  if (cold.length) {
+    lines.push(`Going cold (${cold.length}) — no contact for two weeks and nothing planned:`);
+    for (const c of cold.slice(0, 8)) lines.push(`  • ${c.name}: ${daysBetween(c.last_touch, day)} days quiet — ${notify.link(`/customers?open=${c.id}`)}`);
+    if (cold.length > 8) lines.push(`  …and ${cold.length - 8} more — ${notify.link('/customers')}`);
     lines.push('');
   }
   if (toApprove) lines.push(`${toApprove} sample request${toApprove === 1 ? '' : 's'} waiting for a manager — ${notify.link('/samples?status=requested')}`);
@@ -258,6 +317,7 @@ function composeDigest(p, day, data) {
   const counts = [
     tasks.length && `${tasks.length} task${tasks.length === 1 ? '' : 's'}`,
     followUps.length && `${followUps.length} follow-up${followUps.length === 1 ? '' : 's'}`,
+    cold.length && `${cold.length} going cold`,
     unreadCount && `${unreadCount} unread`,
   ].filter(Boolean);
   return { subject: `Your AragoCor day${counts.length ? `: ${counts.join(', ')}` : ''}`, body: lines.join('\n') };
@@ -290,5 +350,5 @@ async function digests() {
 
 module.exports = {
   people, person, mentionedIn, saveProfile, RECORDS, recordRef, ownersOf,
-  deliver, conversationPosted, timelineNoted, taskAssigned, taskDone, digestData, composeDigest, digestFor, digests, excerpt,
+  deliver, conversationPosted, timelineNoted, taskAssigned, taskDone, goingCold, digestData, composeDigest, digestFor, digests, excerpt,
 };

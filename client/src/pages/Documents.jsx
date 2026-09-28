@@ -16,6 +16,7 @@ import {
  useUrlSearch, useOpenParam,
 } from '../components/ui.jsx';
 import { Collaboration } from '../components/hub.jsx';
+import EmailDocument from '../components/EmailDocument.jsx';
 import { fmtDate, todayISO } from '../format.js';
 import { prepareFile, toBase64 } from '../components/Attachments.jsx';
 
@@ -235,9 +236,12 @@ export function DocumentDetail({ id, onClose, onChanged }) {
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(null);
   const [actionError, setActionError] = useState(null);
+  const [emailing, setEmailing] = useState(false);
 
   if (error) return <Modal title="Document" onClose={onClose}><div className="banner error">{error}</div></Modal>;
   if (!data) return <Modal title="Document" onClose={onClose}><p className="muted">Loading…</p></Modal>;
+  // In place of the detail, not over it: one window, one Escape.
+  if (emailing) return <EmailDocument doc={data} onClose={() => setEmailing(false)} onSent={() => onChanged?.()} />;
 
   // An approver has to be able to act from the register — it is where they will
   // find the document, not in the modal whoever drafted it happened to have open.
@@ -270,6 +274,9 @@ export function DocumentDetail({ id, onClose, onChanged }) {
       size="lg"
       footer={
         <>
+          {data.status === 'issued' && data.file_key && data.doc_type !== 'uploaded' && (
+            <button className="btn" onClick={() => setEmailing(true)} title="Send it to the customer, from you, with the file attached">Email to customer</button>
+          )}
           {data.file_key && (
             <a className="btn" href={`/api/documents/${data.id}/file?download=1`} download>Download</a>
           )}

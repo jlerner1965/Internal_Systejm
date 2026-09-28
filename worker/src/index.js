@@ -140,8 +140,8 @@ export default {
   fetch: (request, env, ctx) => runWithEnv(env, () => app.fetch(request, env, ctx)),
   // The hourly cron (wrangler.toml) gives each morning job an hour of its
   // own, because D1 allows 50 queries per invocation on the Free plan: the
-  // notifications sweep, the Google Analytics pull, then the digest, which
-  // lands at 8am in California (7am in winter). The sweep runs again in the
-  // afternoon for anything that came due since.
+  // notifications sweep, the Google Analytics pull, the digest, which lands
+  // at 8am in California (7am in winter), then the going-cold nudges. The
+  // sweep runs again in the afternoon for anything that came due since.
   scheduled: (event, env, ctx) => ctx.waitUntil(runWithEnv(env, () => morningJob(new Date(event.scheduledTime).getUTCHours()))),
 };

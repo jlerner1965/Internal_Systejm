@@ -12,6 +12,9 @@ const KIND_WORDS = { call: 'call', email: 'email', meeting: 'meeting', note: 'no
 
 router.get('/sources', (req, res) => res.json(leads.LEAD_SOURCES));
 
+// What turns into business: win / loss, loss reasons, sources that convert.
+router.get('/insights', (req, res) => res.json(leads.salesInsights(req.query.days)));
+
 // Who can own a lead: every active person, for the owner picker.
 router.get('/owners', (req, res) => res.json(require('../db').all('SELECT id, full_name, role FROM users WHERE active = 1 ORDER BY full_name')));
 

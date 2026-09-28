@@ -172,6 +172,19 @@ router.get('/:id', (req, res) => handle(res, () => docs.getDocument(Number(req.p
 // Every version held for a document, newest first — the vault's history.
 router.get('/:id/files', (req, res) => res.json(docs.listFiles(Number(req.params.id))));
 
+// Sending an issued document to the customer: who it can go to and what went
+// before, then the send itself (documents.js emailDocument). Anyone signed in —
+// it is a sales step; the document itself was issued by a manager.
+router.get('/:id/email', (req, res) => handle(res, () => docs.emailContext(Number(req.params.id), req.user)));
+router.post('/:id/email', async (req, res, next) => {
+  try {
+    res.json(await docs.emailDocument(Number(req.params.id), req.body || {}, req.user));
+  } catch (err) {
+    if (err instanceof docs.DocError) return res.status(err.status).json({ error: err.message });
+    next(err); // Express 4 does not catch a rejected handler by itself
+  }
+});
+
 // The current file, or ?version=N for an earlier one. A superseded version
 // keeps its own object, so an old link still returns what it always did.
 router.get('/:id/file', (req, res) => {

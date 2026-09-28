@@ -91,15 +91,17 @@ app.use('/api/inbox', authRequired, require('./routes/inbox'));
 app.use('/api/people', authRequired, require('./routes/people'));
 app.use('/api/ads', authRequired, require('./routes/ads').router);
 
-// The time-based work: the notifications sweep (notify.js) and the Google
-// Analytics pull (ga4.js) — shortly after boot, then every six hours. Skipped
-// under test, where the tests call them directly.
+// The time-based work: the notifications sweep (notify.js), the Google
+// Analytics pull (ga4.js), the going-cold nudges and the digest (hub.js) —
+// shortly after boot, then every six hours; each is once a day or once per
+// thing by itself. Skipped under test, where the tests call them directly.
 if (process.env.NODE_ENV !== 'test' && !process.env.NOTIFY_NO_SWEEP) {
   const { sweep } = require('./notify');
   const ga4 = require('./ga4');
   const morning = async () => {
     await sweep().catch((err) => console.error('notification sweep failed:', err));
     if (ga4.serviceAccount()) await ga4.sync();
+    try { require('./hub').goingCold(); } catch (err) { console.error('going-cold nudges failed:', err); }
     await require('./hub').digests().catch((err) => console.error('morning digest failed:', err));
   };
   setTimeout(morning, 5000).unref();

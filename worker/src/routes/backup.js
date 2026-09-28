@@ -19,7 +19,7 @@ export const BACKUP_TABLES = [
   // in R2 — so what a restore needs from here is document_files, the index of
   // where every version of every file is kept.
   'brand_config', 'doc_sequences', 'documents', 'document_revisions',
-  'document_approvals', 'document_files',
+  'document_approvals', 'document_files', 'document_emails',
   'domains', 'asset_links', 'asset_files',
   'web_reports', 'ad_campaigns', 'ad_results',
   'notify_recipients', 'settings',
@@ -39,10 +39,11 @@ export const BACKUP_TABLES = [
 // login_attempts is a 15-minute sign-in back-off, nothing worth restoring;
 // notifications is the log of mails already sent; web_daily, web_pages and
 // sync_runs are what the Google Analytics pull fills in again every morning;
-// ads_search_terms is replaced by every Google Ads sync; connection_keys
+// ads_search_terms is replaced by every Google Ads sync; lead_nudges only
+// spaces out the going-cold reminders; connection_keys
 // holds the keys for outside services, which never leave in a download
 // (keys.js).
-export const NOT_IN_BACKUP = ['attachments', 'sample_documents', 'login_attempts', 'notifications', 'web_daily', 'web_pages', 'sync_runs', 'connection_keys', 'inbox_items', 'ads_search_terms'];
+export const NOT_IN_BACKUP = ['attachments', 'sample_documents', 'login_attempts', 'notifications', 'web_daily', 'web_pages', 'sync_runs', 'connection_keys', 'inbox_items', 'ads_search_terms', 'lead_nudges'];
 
 const router = new Hono();
 
