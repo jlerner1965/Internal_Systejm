@@ -26,6 +26,8 @@ export default function GlobalSearch() {
   const [busy, setBusy] = useState(false);
   const inputRef = useRef(null);
   const boxRef = useRef(null);
+  // A phone has no room for the long hint.
+  const narrow = typeof window !== 'undefined' && window.innerWidth < 640;
 
   // Ask the server a beat after the last keystroke, never for one letter.
   useEffect(() => {
@@ -84,7 +86,7 @@ export default function GlobalSearch() {
     <div className={`gsearch${showing ? ' open' : ''}`} ref={boxRef}>
       <Icon name="search" size={15} />
       <input
-        ref={inputRef} className="input" value={q} placeholder="Search everything — a company, a quote, a file…"
+        ref={inputRef} className="input" value={q} placeholder={narrow ? 'Search everything…' : 'Search everything — a company, a quote, a file…'}
         aria-label="Search everything" aria-expanded={showing}
         onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onKeyDown={onKeyDown}
       />
