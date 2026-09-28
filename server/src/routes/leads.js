@@ -8,6 +8,8 @@ const leads = require('../leads');
 
 const router = express.Router();
 
+const KIND_WORDS = { call: 'call', email: 'email', meeting: 'meeting', note: 'note' };
+
 router.get('/sources', (req, res) => res.json(leads.LEAD_SOURCES));
 
 // Who can own a lead: every active person, for the owner picker.
@@ -19,7 +21,7 @@ router.get('/:id(\\d+)', (req, res) => {
   res.json(view);
 });
 
-router.post('/:id(\\d+)/activities', (req, res) => {
+router.post('/:id(\\d+)/activities', async (req, res) => {
   const id = Number(req.params.id);
   if (!get('SELECT id FROM customers WHERE id = ?', id)) return res.status(404).json({ error: 'Company not found' });
   const b = req.body || {};
@@ -33,6 +35,7 @@ router.post('/:id(\\d+)/activities', (req, res) => {
     const current = get('SELECT * FROM lead_details WHERE customer_id = ?', id) || {};
     leads.upsertLead(id, { ...current, next_step: b.next_step.trim(), next_step_at: b.next_step_at || null }, req.user.id);
   }
+  await require('../hub').timelineNoted({ customerId: id, text: made.summary, kind: KIND_WORDS[b.kind], author: req.user });
   res.status(201).json(made);
 });
 

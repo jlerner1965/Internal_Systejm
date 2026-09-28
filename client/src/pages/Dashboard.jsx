@@ -4,6 +4,7 @@ import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, Icon } from '../components/ui.jsx';
 import NeedsYou, { loadTasks } from '../components/NeedsYou.jsx';
 import { ColumnChart, FunnelChart } from '../components/Charts.jsx';
+import { MentionText, timeAgo } from '../components/hub.jsx';
 import { fmtNum, fmtCountShort, fmtMoneyCompact, fmtDate, monthLabel, prevMonth, todayISO } from '../format.js';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -80,6 +81,7 @@ export default function Dashboard() {
   const { data: adResults } = useLoad(() => api('/marketing/ad-results'));
   const { data: monthExpenses } = useLoad(() => api(`/expenses?month=${todayISO().slice(0, 7)}`));
   const { data: feed } = useLoad(() => api('/dashboard/feed'));
+  const { data: posts } = useLoad(() => api('/comments?entity_type=team&entity_id=0'));
   // What is waiting on the viewer. It heads the page, and it is the only thing
   // that turns a tile red, so red means late and theirs — never just that
   // something, somewhere in the company, is waiting on someone.
@@ -163,15 +165,32 @@ export default function Dashboard() {
               ? <div className="empty">No website reports yet — add last month’s on Marketing.</div>
               : <ColumnChart data={visitors} fmt={fmtCountShort} what="visitors" ariaLabel="Website visitors by month" />}
           </Panel>
-        </div>
-        <div className="dash-col">
-          <Panel order={2} icon="activity" title="What’s happening" hint="across the company" link={{ to: '/customers', label: 'Leads & customers' }}>
+          <Panel order={3} icon="activity" title="What’s happening" hint="across the company" link={{ to: '/customers', label: 'Leads & customers' }}>
             {!feed || feed.length === 0
               ? <div className="empty">Nothing logged yet — a lead, a sample request, a quote or a call shows here as it happens.</div>
-              : <Feed items={feed.slice(0, 12)} />}
+              : <Feed items={feed.slice(0, 8)} />}
+          </Panel>
+        </div>
+        <div className="dash-col">
+          <Panel order={2} icon="message" title="Team board" hint="updates for everyone" link={{ to: '/team', label: 'Post an update' }}>
+            {!posts || posts.length === 0
+              ? <div className="empty">No updates yet — the team board is where news, wins and questions go.</div>
+              : (
+                <ul className="feed">
+                  {posts.slice(0, 3).map((p) => (
+                    <li key={p.id}>
+                      <span className="when">{timeAgo(p.created_at)}</span>
+                      <span className="what">
+                        <Link to={`/team?post=${p.id}`}>{p.author_name.split(' ')[0]}</Link> — <MentionText text={p.body.length > 180 ? `${p.body.slice(0, 179)}…` : p.body} />
+                        {p.reply_count > 0 && <span className="by"> · {p.reply_count} repl{p.reply_count === 1 ? 'y' : 'ies'}</span>}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
           </Panel>
           {samples && (
-            <Panel order={3} icon="beaker" title="Sample conversion" hint="by month requested">
+            <Panel order={4} icon="beaker" title="Sample conversion" hint="by month requested">
               <FunnelChart data={samples.funnel} />
             </Panel>
           )}

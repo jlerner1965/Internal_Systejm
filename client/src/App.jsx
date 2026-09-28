@@ -25,6 +25,10 @@ import Ads from './pages/Ads.jsx';
 import Help from './pages/Help.jsx';
 import Notify from './pages/Notify.jsx';
 import Quotes from './pages/Quotes.jsx';
+import Inbox from './pages/Inbox.jsx';
+import Tasks from './pages/Tasks.jsx';
+import Team from './pages/Team.jsx';
+import Profile from './pages/Profile.jsx';
 
 function Protected() {
   const { user, loading } = useAuth();
@@ -45,6 +49,10 @@ export default function App() {
           <Route path="/assets" element={<Assets />} />
           <Route path="/locker" element={<Navigate to="/assets" replace />} />
           <Route path="/help" element={<Help />} />
+          <Route path="/inbox" element={<Inbox />} />
+          <Route path="/tasks" element={<Tasks />} />
+          <Route path="/team" element={<Team />} />
+          <Route path="/profile" element={<Profile />} />
           <Route path="/stock" element={<Stock />} />
           <Route path="/minerals" element={<Minerals />} />
           <Route path="/warehouses" element={<Warehouses />} />

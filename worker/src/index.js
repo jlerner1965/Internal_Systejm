@@ -23,10 +23,13 @@ import backupRoutes from './routes/backup.js';
 import dashboardRoutes from './routes/dashboard.js';
 import notifyRoutes from './routes/notify.js';
 import searchRoutes from './routes/search.js';
+import commentsRoutes from './routes/comments.js';
+import tasksRoutes from './routes/tasks.js';
+import inboxRoutes from './routes/inbox.js';
+import peopleRoutes from './routes/people.js';
+import { morningJob } from './morning.js';
 import leadsRoutes from './routes/leads.js';
 import inboundRoutes from './routes/inbound.js';
-import { sweep } from './notify.js';
-import * as ga4 from './ga4.js';
 
 const app = new Hono();
 
@@ -110,6 +113,10 @@ app.route('/api/backup', backupRoutes);
 app.route('/api/dashboard', dashboardRoutes);
 app.route('/api/notify', notifyRoutes);
 app.route('/api/search', searchRoutes);
+app.route('/api/comments', commentsRoutes);
+app.route('/api/tasks', tasksRoutes);
+app.route('/api/inbox', inboxRoutes);
+app.route('/api/people', peopleRoutes);
 app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));
 
 // Non-/api paths are served by Workers Assets (SPA fallback configured in
@@ -125,10 +132,10 @@ app.onError((err, c) => {
 
 export default {
   fetch: (request, env, ctx) => runWithEnv(env, () => app.fetch(request, env, ctx)),
-  // The morning cron (wrangler.toml): the notifications sweep, then the
-  // Google Analytics pull when a service account is set.
-  scheduled: (event, env, ctx) => ctx.waitUntil(runWithEnv(env, async () => {
-    await sweep();
-    if (await ga4.serviceAccount()) await ga4.sync();
-  })),
+  // The hourly cron (wrangler.toml) gives each morning job an hour of its
+  // own, because D1 allows 50 queries per invocation on the Free plan: the
+  // notifications sweep, the Google Analytics pull, then the digest, which
+  // lands at 8am in California (7am in winter). The sweep runs again in the
+  // afternoon for anything that came due since.
+  scheduled: (event, env, ctx) => ctx.waitUntil(runWithEnv(env, () => morningJob(new Date(event.scheduledTime).getUTCHours()))),
 };

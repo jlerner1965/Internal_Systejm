@@ -19,7 +19,7 @@ const pick = async (id) => {
 router.get('/events', (c) => c.json(notify.EVENTS));
 
 // The figure, and whether mail actually goes out (and from where). Never the key.
-const settingsView = async () => ({ spend_review_amount: await notify.spendReviewAmount(), ...(await notify.mailStatus()) });
+const settingsView = async () => ({ spend_review_amount: await notify.spendReviewAmount(), ...(await notify.mailStatus()), ...(await notify.chatStatus()) });
 
 router.get('/settings', async (c) => c.json(await settingsView()));
 
@@ -50,6 +50,37 @@ router.put('/mail', requireRole('manager'), async (c) => {
 router.delete('/mail/key', requireRole('manager'), async (c) => {
   await keys.clearKey('resend_api_key');
   return c.json(await settingsView());
+});
+
+// The team's chat channel: its incoming-webhook address (a key) and which events it hears.
+router.get('/chat/events', (c) => c.json([...notify.EVENTS, ...notify.CHAT_EXTRA]));
+
+router.put('/chat', requireRole('manager'), async (c) => {
+  const b = await readBody(c);
+  const user = c.get('user');
+  const url = typeof b.webhook_url === 'string' ? b.webhook_url.trim() : '';
+  if (url) {
+    if (url.length > 1000 || !notify.chatKind(url)) {
+      throw badReq('Paste the channel’s incoming-webhook address from Slack, Google Chat, Microsoft Teams or Discord (it starts https://)');
+    }
+    await keys.setKey('chat_webhook', url, user.id);
+  }
+  if (Array.isArray(b.events)) {
+    const known = [...notify.EVENT_KEYS, ...notify.CHAT_EXTRA.map((e) => e.key)];
+    await notify.setSetting('chat_events', JSON.stringify(b.events.filter((k) => known.includes(k))), user.id);
+  }
+  return c.json(await settingsView());
+});
+
+router.delete('/chat/webhook', requireRole('manager'), async (c) => {
+  await keys.clearKey('chat_webhook');
+  return c.json(await settingsView());
+});
+
+router.post('/chat/test', requireRole('manager'), async (c) => {
+  const r = await notify.postToChat(`Test from the AragoCor internal system, sent by ${c.get('user').full_name}. Events you ticked on Settings → Notify will arrive here. ${notify.link('/notify')}`);
+  if (r.status === 'off') throw badReq('No chat channel is connected yet');
+  return c.json(r);
 });
 
 router.get('/recipients', async (c) => c.json(await notify.recipients()));

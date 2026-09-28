@@ -11,11 +11,11 @@ const ROLE_OPTIONS = [
 ];
 const ROLE_KIND = { admin: 'accent', manager: 'info', staff: 'muted' };
 
-function UserForm({ initial, onClose, onSaved }) {
+function UserForm({ initial, profile, onClose, onSaved }) {
   const isNew = !initial.id;
   const [form, setForm] = useState({
     username: initial.username || '', full_name: initial.full_name || '',
-    role: initial.role || 'staff', active: initial.active ?? 1, password: '',
+    role: initial.role || 'staff', active: initial.active ?? 1, password: '', email: profile?.email || '',
   });
   const [error, setError] = useState(null);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
@@ -24,16 +24,21 @@ function UserForm({ initial, onClose, onSaved }) {
     e.preventDefault();
     setError(null);
     try {
+      let id = initial.id;
       if (isNew) {
-        await api('/users', {
+        id = (await api('/users', {
           method: 'POST',
           body: { username: form.username, full_name: form.full_name, role: form.role, password: form.password },
-        });
+        })).id;
       } else {
         await api(`/users/${initial.id}`, {
           method: 'PUT',
           body: { full_name: form.full_name, role: form.role, active: !!form.active },
         });
+      }
+      // Their email is where their mentions, tasks and morning summary go (the team hub).
+      if ((form.email || '') !== (profile?.email || '')) {
+        await api(`/people/${id}`, { method: 'PUT', body: { ...(profile || {}), email: form.email } });
       }
       onSaved();
     } catch (err) {
@@ -52,6 +57,9 @@ function UserForm({ initial, onClose, onSaved }) {
           <Field label="Username"><input className="input" value={form.username} disabled /></Field>
         )}
         <Field label="Full name"><input className="input" value={form.full_name} onChange={(e) => set('full_name', e.target.value)} /></Field>
+        <Field label="Email" hint="Where their @mentions, tasks and morning summary go — they can change it on their profile">
+          <input className="input" type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="name@aragocorminerals.com" />
+        </Field>
         <Field label="Role"><SelectInput value={form.role} onChange={(v) => set('role', v)} options={ROLE_OPTIONS} /></Field>
         {isNew ? (
           <Field label="Password" hint="At least 8 characters">
@@ -107,8 +115,37 @@ function ResetPasswordModal({ user, onClose }) {
   );
 }
 
+// The backup: the Express server sends its database file; the Worker sends
+// JSON in parts (D1 allows 50 queries per request), put together here into
+// one file in the usual format.
+async function downloadBackup() {
+  const info = await api('/backup/info');
+  if (info.kind !== 'json-parts') {
+    window.location.href = '/api/backup';
+    return;
+  }
+  let dump = null;
+  for (let part = 0; part < info.parts; part++) {
+    const piece = await api(`/backup?part=${part}`);
+    if (!dump) dump = { format: piece.format, version: piece.version, exported_at: piece.exported_at, tables: {} };
+    Object.assign(dump.tables, piece.tables);
+  }
+  const blob = new Blob([JSON.stringify(dump, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `aragocor-backup-${dump.exported_at.slice(0, 10)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
 export default function Users() {
   const { user: me } = useAuth();
+  const [backingUp, setBackingUp] = useState(false);
+  const [backupError, setBackupError] = useState(null);
+  const { data: people, reload: reloadPeople } = useLoad(() => api('/people'));
+  const profileOf = (id) => (people || []).find((p) => p.id === id);
   const { data, error, reload } = useLoad(() => api('/users'));
   const [editing, setEditing] = useState(null);
   const [resetting, setResetting] = useState(null);
@@ -120,22 +157,28 @@ export default function Users() {
         sub="Accounts and roles — approval authority follows the expense policy matrix"
         actions={
           <>
-            <a className="btn" href="/api/backup" title="Download a snapshot of the database">Download backup</a>
+            <button className="btn" title="Download a snapshot of the database" disabled={backingUp} onClick={async () => {
+              setBackupError(null);
+              setBackingUp(true);
+              try { await downloadBackup(); } catch (err) { setBackupError(err.message); }
+              setBackingUp(false);
+            }}>{backingUp ? 'Preparing…' : 'Download backup'}</button>
             <button className="btn primary" onClick={() => setEditing({})}>New user</button>
           </>
         }
       />
-      {error && <div className="banner error">{error}</div>}
+      {(error || backupError) && <div className="banner error">{error || backupError}</div>}
       <div className="card table-wrap">
         <table className="table">
           <thead>
-            <tr><th>Username</th><th>Full name</th><th>Role</th><th>Status</th><th>Created</th><th /></tr>
+            <tr><th>Username</th><th>Full name</th><th>Email</th><th>Role</th><th>Status</th><th>Created</th><th /></tr>
           </thead>
           <tbody>
             {(data || []).map((u) => (
               <tr key={u.id}>
                 <td className="strong">{u.username}{me?.id === u.id && <span className="dim"> (you)</span>}</td>
                 <td>{u.full_name}</td>
+                <td>{profileOf(u.id)?.email || <span className="dim">{u.active ? 'none — mentions stay in the app' : '—'}</span>}</td>
                 <td><Badge kind={ROLE_KIND[u.role]}>{u.role}</Badge></td>
                 <td>{u.active ? <Badge kind="ok">active</Badge> : <Badge kind="muted">deactivated</Badge>}</td>
                 <td className="dim nowrap">{fmtDate(u.created_at)}</td>
@@ -145,11 +188,11 @@ export default function Users() {
                 </td>
               </tr>
             ))}
-            {data && data.length === 0 && <tr><td colSpan={6}><EmptyState>No users.</EmptyState></td></tr>}
+            {data && data.length === 0 && <tr><td colSpan={7}><EmptyState>No users.</EmptyState></td></tr>}
           </tbody>
         </table>
       </div>
-      {editing && <UserForm initial={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />}
+      {editing && <UserForm initial={editing} profile={editing.id ? profileOf(editing.id) : null} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); reloadPeople(); }} />}
       {resetting && <ResetPasswordModal user={resetting} onClose={() => setResetting(null)} />}
     </>
   );

@@ -17,7 +17,13 @@ import GlobalSearch from './Search.jsx';
 const NAV = [
   {
     section: null,
-    items: [{ to: '/', label: 'Dashboard', icon: 'dashboard', end: true }],
+    items: [
+      { to: '/', label: 'Dashboard', icon: 'dashboard', end: true },
+      // The team hub: what is yours to see, to do, and to tell everyone.
+      { to: '/inbox', label: 'Inbox', icon: 'inbox', badge: 'unread' },
+      { to: '/tasks', label: 'Tasks', icon: 'checkSquare', badge: 'tasks_due' },
+      { to: '/team', label: 'Team board', icon: 'message' },
+    ],
   },
   {
     section: 'Sales & marketing',
@@ -53,12 +59,32 @@ const SETTINGS = [
   { to: '/users', label: 'Users & Access', icon: 'shield', minRole: 'admin' },
 ];
 
-const navLink = (item) => (
+const navLink = (item, counts = {}) => (
   <NavLink key={item.to} to={item.to} end={item.end}>
     <Icon name={item.icon} />
     {item.label}
+    {item.badge && counts[item.badge] > 0 && (
+      <span className={`nav-badge${item.badge === 'tasks_due' ? ' due' : ''}`} aria-label={`${counts[item.badge]} ${item.badge === 'unread' ? 'unread' : 'due'}`}>
+        {counts[item.badge] > 99 ? '99+' : counts[item.badge]}
+      </span>
+    )}
   </NavLink>
 );
+
+// The menu's badges: unread in the inbox, your tasks due today or late.
+// Polled once a minute, on every page change, and when a page says so.
+function useCounts(pathname) {
+  const [counts, setCounts] = useState({});
+  useEffect(() => {
+    let alive = true;
+    const load = () => api('/inbox/count').then((c) => alive && setCounts(c)).catch(() => {});
+    load();
+    const t = setInterval(load, 60000);
+    window.addEventListener('inbox-changed', load);
+    return () => { alive = false; clearInterval(t); window.removeEventListener('inbox-changed', load); };
+  }, [pathname]);
+  return counts;
+}
 
 import brandLogo from '../assets/aragocor-logo.png';
 
@@ -111,6 +137,7 @@ export default function Layout() {
   // shows as the current one; opening it brings its pages into view, even at
   // the foot of a short screen.
   const { pathname } = useLocation();
+  const counts = useCounts(pathname);
   const inSettings = SETTINGS.some((item) => pathname === item.to || pathname.startsWith(`${item.to}/`));
   const [settingsOpen, setSettingsOpen] = useState(inSettings);
   const settingsList = useRef(null);
@@ -165,7 +192,7 @@ export default function Layout() {
           {NAV.map((group, gi) => (
             <div key={gi}>
               {group.section && <div className="nav-section">{group.section}</div>}
-              {group.items.map(navLink)}
+              {group.items.map((item) => navLink(item, counts))}
             </div>
           ))}
           <div className="nav-foot">
@@ -187,11 +214,13 @@ export default function Layout() {
           </div>
         </nav>
         <div className="sidebar-user">
-          <div className="avatar">{initials}</div>
-          <div className="who">
-            <div className="name">{user?.full_name}</div>
-            <div className="role">{user?.role}</div>
-          </div>
+          <NavLink to="/profile" className="sidebar-me" title="Your profile — email, phone, what reaches you" onClick={() => setOpen(false)}>
+            <div className="avatar">{initials}</div>
+            <div className="who">
+              <div className="name">{user?.full_name}</div>
+              <div className="role">{user?.role} · profile</div>
+            </div>
+          </NavLink>
           <button className="icon-btn" title="Change password" onClick={() => setChangingPw(true)}>
             <Icon name="key" size={15} />
           </button>

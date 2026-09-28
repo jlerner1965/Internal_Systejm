@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, StatusBadge, Badge, EmptyState, num, useUrlSearch } from '../components/ui.jsx';
+import { useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, StatusBadge, Badge, EmptyState, num, useUrlSearch, useOpenParam } from '../components/ui.jsx';
+import { Collaboration } from '../components/hub.jsx';
 import { prepareFile, toBase64 } from '../components/Attachments.jsx';
 import { fmtMoney, fmtDate, todayISO } from '../format.js';
 
@@ -529,6 +530,7 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
           }))}
         </>
       )}
+      <Collaboration entityType="sample" entityId={id} />
     </Modal>
   );
 }
@@ -545,7 +547,7 @@ export default function Samples() {
   const [q, setQ] = useUrlSearch(searchParams);
   const [overdueOnly, setOverdueOnly] = useState(searchParams.get('overdue') === '1');
   const [creating, setCreating] = useState(searchParams.get('new') === '1');
-  const [openId, setOpenId] = useState(null);
+  const [openId, setOpenId, closeOpen] = useOpenParam(searchParams, setSearchParams);
 
   const closeCreate = () => {
     setCreating(false);
@@ -649,7 +651,7 @@ export default function Samples() {
       )}
       {openId && (
         <SampleDetail id={openId} meta={meta} warehouses={warehouses} orders={orders}
-          onClose={() => setOpenId(null)} onChanged={reload} />
+          onClose={closeOpen} onChanged={reload} />
       )}
     </>
   );

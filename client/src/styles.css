@@ -647,3 +647,77 @@ textarea.input { resize: vertical; min-height: 58px; }
 .ga-upload { margin-bottom: 12px; cursor: pointer; }
 .link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; }
 .mail-setup { display: grid; gap: 8px; margin-bottom: 12px; }
+
+/* ---- the team hub ------------------------------------------------------------ */
+.nav-badge { margin-left: auto; min-width: 19px; height: 19px; padding: 0 6px; border-radius: 999px; background: #e7f1f4; color: var(--accent); font: 600 11px/19px var(--font-mono); text-align: center; }
+.nav-badge.due { background: var(--danger-bg); color: var(--danger-ink); }
+.sidebar-me { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; color: inherit; border-radius: 8px; padding: 2px 4px; margin: -2px -4px; }
+.sidebar-me:hover { background: rgba(255, 255, 255, 0.06); }
+.avatar-sm { display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: 50%; background: #dcebef; color: var(--accent); font-weight: 650; font-family: var(--font-mono); }
+.rich-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mention { background: #e7f1f4; color: var(--accent); border-radius: 4px; padding: 0 3px; font-weight: 600; }
+.mention-box { position: relative; }
+.mention-box textarea.input { resize: vertical; min-height: 44px; }
+.mention-menu { position: absolute; left: 0; top: calc(100% + 4px); z-index: 40; min-width: 240px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: 0 10px 28px rgba(14, 53, 64, 0.16); padding: 4px; }
+.mention-menu button { display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: 0; border-radius: 6px; padding: 6px 8px; font: inherit; font-size: 13px; color: inherit; cursor: pointer; text-align: left; }
+.mention-menu button.active, .mention-menu button:hover { background: var(--bg); }
+.small-note { font-size: 11.5px; }
+.section-label .count { color: var(--ink-3); font-family: var(--font-mono); font-size: 11px; }
+
+.collaboration { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 4px; display: grid; gap: 4px; }
+.discussion { margin: 6px 0 12px; }
+.thread { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.thread li { display: flex; gap: 10px; align-items: flex-start; }
+.thread-body { min-width: 0; flex: 1; }
+.thread-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.thread-actions { margin-left: auto; display: inline-flex; gap: 10px; font-size: 12px; }
+.thread-text { font-size: 13.5px; line-height: 1.5; margin-top: 2px; }
+.thread-edit { display: grid; gap: 6px; margin-top: 4px; }
+.thread-compose { display: grid; gap: 6px; }
+.discussion.compact .thread-text { font-size: 13px; }
+
+.todo-list { list-style: none; margin: 0; padding: 0; }
+.task-line { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.task-line:last-child { border-bottom: none; }
+.task-line input[type=checkbox] { width: 17px; height: 17px; flex: none; accent-color: var(--accent); }
+.task-main { min-width: 0; flex: 1; }
+.task-title { font-weight: 600; text-decoration: none !important; color: var(--ink) !important; text-align: left; }
+.task-title:hover { text-decoration: underline !important; }
+.task-line.done .task-title { color: var(--ink-3) !important; text-decoration: line-through !important; }
+.task-sub { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--ink-2); margin-top: 1px; }
+.task-adder { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 6px; margin-top: 8px; }
+.task-adder .form-error { grid-column: 1 / -1; }
+@media (max-width: 640px) { .task-adder { grid-template-columns: 1fr 1fr; } .task-adder .input:first-child { grid-column: 1 / -1; } }
+
+.inbox-list { list-style: none; margin: 0; padding: 0; }
+.inbox-list li { display: flex; gap: 12px; align-items: flex-start; padding: 12px 16px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.inbox-list li:last-child { border-bottom: none; }
+.inbox-list li:hover { background: var(--bg); }
+.inbox-list li.unread { background: #f3f9fa; }
+.inbox-list li.unread .inbox-title { font-weight: 650; }
+.inbox-icon { flex: none; width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; background: var(--bg); color: var(--ink-2); }
+.inbox-icon.mention { background: #e7f1f4; color: var(--accent); }
+.inbox-icon.task { background: #fdf3e2; color: #8a5a12; }
+.inbox-main { min-width: 0; flex: 1; }
+.inbox-title { font-size: 13.5px; }
+.inbox-body { font-size: 12.5px; color: var(--ink-2); margin-top: 2px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.inbox-meta { font-size: 11.5px; color: var(--ink-3); margin-top: 3px; }
+.inbox-toggle { flex: none; font-size: 12px; }
+
+.post-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.post { display: flex; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--border); }
+.post:first-child { padding-top: 0; }
+.post:last-child { border-bottom: none; }
+.post.highlight { background: #f3f9fa; border-radius: 8px; padding-left: 8px; padding-right: 8px; }
+.post-body { min-width: 0; flex: 1; }
+.post-text { font-size: 14px; line-height: 1.55; margin: 4px 0 6px; }
+.people-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.people-list li { display: flex; gap: 10px; align-items: flex-start; }
+.check-row { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; margin: 8px 0; }
+.check-row input { margin-top: 3px; accent-color: var(--accent); }
+.card.card-body { padding: 14px 16px 16px; }
+
+.mention-box.grow { flex: 1 1 240px; min-width: 0; }
+
+.chat-events { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 20px; margin: 10px 0; }
+.chat-events .check-row { margin: 4px 0; font-size: 13px; }

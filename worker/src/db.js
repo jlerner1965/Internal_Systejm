@@ -6,7 +6,28 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 const als = new AsyncLocalStorage();
 
 export function runWithEnv(env, fn) {
-  return als.run({ env }, fn);
+  return als.run({ env, memo: new Map() }, fn);
+}
+
+/**
+ * Remember a lookup — a setting, a key — for the rest of this request. D1
+ * counts every query against 50 per request on the Free plan, and a single
+ * notification reads the same few settings each time it is raised. Writes
+ * call forget() so a request that changes one reads it back fresh.
+ */
+export function memo(key, fn) {
+  const store = als.getStore();
+  if (!store) return fn();
+  if (!store.memo.has(key)) {
+    const p = Promise.resolve().then(fn);
+    p.catch(() => store.memo.delete(key));
+    store.memo.set(key, p);
+  }
+  return store.memo.get(key);
+}
+
+export function forget(key) {
+  als.getStore()?.memo.delete(key);
 }
 
 export function currentEnv() {

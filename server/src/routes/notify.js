@@ -21,7 +21,7 @@ router.get('/events', (req, res) => res.json(notify.EVENTS));
 
 // The figure, and whether mail actually goes out (and from where), so the page
 // can say so. Never the key itself.
-const settingsView = () => ({ spend_review_amount: notify.spendReviewAmount(), ...notify.mailStatus() });
+const settingsView = () => ({ spend_review_amount: notify.spendReviewAmount(), ...notify.mailStatus(), ...notify.chatStatus() });
 
 router.get('/settings', (req, res) => res.json(settingsView()));
 
@@ -52,6 +52,37 @@ router.put('/mail', requireRole('manager'), (req, res) => {
 router.delete('/mail/key', requireRole('manager'), (req, res) => {
   keys.clearKey('resend_api_key');
   res.json(settingsView());
+});
+
+// The team's chat channel: its incoming-webhook address (a key — kept, never
+// shown again) and which events it hears.
+router.get('/chat/events', (req, res) => res.json([...notify.EVENTS, ...notify.CHAT_EXTRA]));
+
+router.put('/chat', requireRole('manager'), (req, res) => {
+  const b = req.body || {};
+  const url = typeof b.webhook_url === 'string' ? b.webhook_url.trim() : '';
+  if (url) {
+    if (url.length > 1000 || !notify.chatKind(url)) {
+      return bad(res, 'Paste the channel’s incoming-webhook address from Slack, Google Chat, Microsoft Teams or Discord (it starts https://)');
+    }
+    keys.setKey('chat_webhook', url, req.user.id);
+  }
+  if (Array.isArray(b.events)) {
+    const known = [...notify.EVENT_KEYS, ...notify.CHAT_EXTRA.map((e) => e.key)];
+    notify.setSetting('chat_events', JSON.stringify(b.events.filter((k) => known.includes(k))), req.user.id);
+  }
+  res.json(settingsView());
+});
+
+router.delete('/chat/webhook', requireRole('manager'), (req, res) => {
+  keys.clearKey('chat_webhook');
+  res.json(settingsView());
+});
+
+router.post('/chat/test', requireRole('manager'), async (req, res) => {
+  const r = await notify.postToChat(`Test from the AragoCor internal system, sent by ${req.user.full_name}. Events you ticked on Settings → Notify will arrive here. ${notify.link('/notify')}`);
+  if (r.status === 'off') return bad(res, 'No chat channel is connected yet');
+  res.json(r);
 });
 
 router.get('/recipients', (req, res) => res.json(notify.recipients()));

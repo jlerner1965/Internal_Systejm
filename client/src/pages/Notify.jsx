@@ -83,6 +83,86 @@ function RecipientForm({ initial, events, onClose, onSaved }) {
   );
 }
 
+const CHAT_NAMES = { slack: 'Slack', google: 'Google Chat', teams: 'Microsoft Teams', discord: 'Discord' };
+
+// The team's chat channel: paste its incoming-webhook address, tick what it
+// hears, send a test. Every message links back into the system.
+function TeamChatCard({ settings, canEdit, onChanged, setNote }) {
+  const { data: events } = useLoad(() => api('/notify/chat/events'));
+  const [url, setUrl] = useState('');
+  const [picked, setPicked] = useState(null);
+  const chosen = picked ?? settings.chat_events ?? [];
+  const toggle = (key) => setPicked(chosen.includes(key) ? chosen.filter((k) => k !== key) : [...chosen, key]);
+  const save = async (body, done) => {
+    setNote(null);
+    try {
+      await api('/notify/chat', { method: 'PUT', body });
+      onChanged();
+      done?.();
+      setNote({ kind: 'ok', text: 'Saved.' });
+    } catch (err) {
+      setNote({ kind: 'error', text: err.message });
+    }
+  };
+  const test = async () => {
+    setNote(null);
+    try {
+      const r = await api('/notify/chat/test', { method: 'POST' });
+      setNote({ kind: r.status === 'sent' ? 'ok' : 'error', text: r.status === 'sent' ? 'Sent — check the channel.' : r.error || 'Could not send.' });
+    } catch (err) {
+      setNote({ kind: 'error', text: err.message });
+    }
+  };
+  const remove = async () => {
+    if (!window.confirm('Disconnect the chat channel?')) return;
+    await api('/notify/chat/webhook', { method: 'DELETE' });
+    onChanged();
+  };
+  const groups = [];
+  for (const e of events || []) {
+    let g = groups.find((x) => x.name === e.group);
+    if (!g) groups.push(g = { name: e.group, items: [] });
+    g.items.push(e);
+  }
+  return (
+    <section className="card" style={{ marginTop: 12 }}>
+      <div className="card-title">
+        Team chat {settings.chat_configured ? <Badge kind="ok">{CHAT_NAMES[settings.chat_kind] || 'connected'}</Badge> : <Badge kind="muted">not connected</Badge>}
+      </div>
+      <div className="card-body">
+        <p className="guide-summary">
+          Put the moments that matter where the team already talks — a new lead, a sample request, a quote won or lost, a post on
+          the team board — each with a link straight back to it. Works with Slack, Google Chat, Microsoft Teams and Discord: make an
+          <strong> incoming webhook</strong> for the channel (in Slack: Apps → Incoming Webhooks; in Google Chat: the space → Apps &amp;
+          integrations → Webhooks; in Teams: the channel → Workflows → “Post to a channel when a webhook request is received”) and paste its address here.
+        </p>
+        {canEdit && (
+          <div className="field-row">
+            <input className="input" type="password" autoComplete="off" spellCheck={false} style={{ maxWidth: 420 }} value={url} onChange={(e) => setUrl(e.target.value)}
+              placeholder={settings.chat_configured ? 'Connected — paste a new address to replace it' : 'https://hooks.slack.com/services/…'} />
+            <button className="btn" disabled={!url.trim()} onClick={() => save({ webhook_url: url }, () => setUrl(''))}>Connect</button>
+            {settings.chat_configured && <button className="btn ghost" onClick={test}>Send a test</button>}
+            {settings.chat_configured && <button className="btn ghost" onClick={remove}>Disconnect</button>}
+          </div>
+        )}
+        <div className="chat-events">
+          {groups.map((g) => (
+            <div key={g.name}>
+              <div className="section-label">{g.name}</div>
+              {g.items.map((e) => (
+                <label key={e.key} className="check-row">
+                  <input type="checkbox" checked={chosen.includes(e.key)} disabled={!canEdit} onChange={() => toggle(e.key)} /> {e.label}
+                </label>
+              ))}
+            </div>
+          ))}
+        </div>
+        {canEdit && picked && <button className="btn" onClick={() => save({ events: picked }, () => setPicked(null))}>Save what the channel hears</button>}
+      </div>
+    </section>
+  );
+}
+
 export default function Notify() {
   const { user, can } = useAuth();
   const canEdit = can('manager');
@@ -98,7 +178,9 @@ export default function Notify() {
   const [fromDraft, setFromDraft] = useState(null);
   const [note, setNote] = useState(null);
 
-  const labelOf = (key) => (events.data || []).find((e) => e.key === key)?.label || key;
+  // The log also holds the hub's own mails: a mention, a task, the digest.
+  const HUB_LABELS = { 'hub.mention': 'An @mention', 'hub.task': 'A task', digest: 'Morning digest' };
+  const labelOf = (key) => (events.data || []).find((e) => e.key === key)?.label || HUB_LABELS[key] || key;
 
   const saveFigure = async () => {
     setNote(null);
@@ -308,6 +390,8 @@ export default function Notify() {
           </div>
         </section>
       )}
+
+      {settings.data && <TeamChatCard settings={settings.data} canEdit={canEdit} onChanged={settings.reload} setNote={setNote} />}
 
       <div className="locker-head"><h2>Recent notifications <span className="count">{log.data?.length ?? ''}</span></h2></div>
       <div className="card table-wrap">

@@ -4,7 +4,7 @@
 // to hear about it. Anything can be edited in place; drafts hold a place for
 // figures still to come. Budgets show the month's spend against each
 // category's cap — red when over, blocking nothing.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
@@ -14,6 +14,7 @@ import {
 } from '../components/ui.jsx';
 import { fmtMoney, fmtDate, todayISO } from '../format.js';
 import Attachments, { uploadDocument } from '../components/Attachments.jsx';
+import { Collaboration } from '../components/hub.jsx';
 
 const CATEGORIES = ['Equipment', 'FOB & Freight', 'Processing Supplies', 'Marketing', 'Travel & Entertainment', 'Other Operating'];
 
@@ -330,6 +331,7 @@ function ExpenseDetail({ expense, onClose, onChanged, onEdit }) {
           )}
         </div>
       )}
+      <Collaboration entityType="expense" entityId={expense.id} tasks={false} />
     </Modal>
   );
 }
@@ -359,6 +361,23 @@ export default function Expenses() {
   const [editing, setEditing] = useState(null);
   const [editingBudgets, setEditingBudgets] = useState(false);
   const [openExpense, setOpenExpense] = useState(null);
+  // ?open=ID — a link from the inbox, a task or an email opens that entry.
+  const openParam = searchParams.get('open');
+  useEffect(() => {
+    if (!openParam) return;
+    api('/expenses').then((all) => {
+      const found = all.find((e) => e.id === Number(openParam));
+      if (found) setOpenExpense(found);
+    }).catch(() => {});
+  }, [openParam]);
+  const closeExpense = () => {
+    setOpenExpense(null);
+    if (searchParams.has('open')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('open');
+      setSearchParams(next, { replace: true });
+    }
+  };
   const [notice, setNotice] = useState(null);
 
   const { data: sites } = useLoad(() => api('/plan/sites'), []);
@@ -504,7 +523,7 @@ export default function Expenses() {
       {openExpense && (
         <ExpenseDetail
           expense={openExpense}
-          onClose={() => setOpenExpense(null)}
+          onClose={closeExpense}
           onChanged={refresh}
           onEdit={(e) => { setOpenExpense(null); setEditing(e); }}
         />

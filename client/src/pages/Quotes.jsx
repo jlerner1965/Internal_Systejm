@@ -7,7 +7,8 @@ import { lazy, Suspense, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { useLoad, PageHeader, Modal, Field, SearchBox, Badge, EmptyState, useUrlSearch } from '../components/ui.jsx';
+import { useLoad, PageHeader, Modal, Field, SearchBox, Badge, EmptyState, useUrlSearch, useOpenParam } from '../components/ui.jsx';
+import { DocumentDetail } from './Documents.jsx';
 import { fmtDate, fmtMoney, todayISO } from '../format.js';
 
 const QuoteBuilder = lazy(() => import('../components/QuoteBuilder.jsx'));
@@ -104,6 +105,7 @@ export default function Quotes() {
   const [declining, setDeclining] = useState(null);
   const [converting, setConverting] = useState(null);
   const [banner, setBanner] = useState(null);
+  const [openId, setOpenId, closeOpen] = useOpenParam(searchParams, setSearchParams);
 
   const closeBuilder = () => {
     setQuoting(false);
@@ -193,6 +195,7 @@ export default function Quotes() {
                   </td>
                   <td className="row-actions">
                     {x.state === 'draft' && <button className="btn small" onClick={() => setQuoting(x.id)}>Open</button>}
+                    {x.state !== 'draft' && <button className="btn small ghost" onClick={() => setOpenId(x.id)} title="The quote, its conversation and tasks">Open</button>}
                     {x.file_key && <a className="btn small ghost" href={`/api/documents/${x.id}/file?download=1`} download>PDF</a>}
                     {(x.state === 'waiting' || x.state === 'expired') && (
                       <>
@@ -217,6 +220,7 @@ export default function Quotes() {
         </table>
       </div>
 
+      {openId && <DocumentDetail id={openId} onClose={closeOpen} onChanged={reload} />}
       {declining && <DeclineDialog quote={declining} onClose={() => setDeclining(null)} onDone={() => { setDeclining(null); reload(); }} />}
       {converting && <ConvertDialog quote={converting} onClose={() => { setConverting(null); reload(); }} onDone={reload} />}
       {quoting && (

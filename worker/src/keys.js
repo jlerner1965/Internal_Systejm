@@ -2,14 +2,14 @@
 // manager sets them in the app (Settings → Notify, Marketing → Website); a
 // wrangler secret of the same name still wins. Never sent back to a browser,
 // never in a backup.
-import { get, run, currentEnv } from './db.js';
+import { get, run, currentEnv, memo, forget } from './db.js';
 
 export const ENV_NAME = { resend_api_key: 'RESEND_API_KEY', ga_service_account: 'GA_SERVICE_ACCOUNT_JSON' };
 
 const env = () => { try { return currentEnv(); } catch { return {}; } };
 
 export async function stored(name) {
-  const row = await get('SELECT value FROM connection_keys WHERE name = ?', name);
+  const row = await memo(`key:${name}`, () => get('SELECT value FROM connection_keys WHERE name = ?', name));
   return row ? row.value : null;
 }
 
@@ -25,6 +25,10 @@ export async function setKey(name, value, userId) {
      ON CONFLICT (name) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
     name, value, userId ?? null
   );
+  forget(`key:${name}`);
 }
 
-export const clearKey = (name) => run('DELETE FROM connection_keys WHERE name = ?', name);
+export async function clearKey(name) {
+  await run('DELETE FROM connection_keys WHERE name = ?', name);
+  forget(`key:${name}`);
+}

@@ -82,6 +82,10 @@ app.use('/api/backup', authRequired, require('./routes/backup'));
 app.use('/api/dashboard', authRequired, require('./routes/dashboard'));
 app.use('/api/notify', authRequired, require('./routes/notify'));
 app.use('/api/search', authRequired, require('./routes/search'));
+app.use('/api/comments', authRequired, require('./routes/comments'));
+app.use('/api/tasks', authRequired, require('./routes/tasks'));
+app.use('/api/inbox', authRequired, require('./routes/inbox'));
+app.use('/api/people', authRequired, require('./routes/people'));
 
 // The time-based work: the notifications sweep (notify.js) and the Google
 // Analytics pull (ga4.js) — shortly after boot, then every six hours. Skipped
@@ -92,6 +96,7 @@ if (process.env.NODE_ENV !== 'test' && !process.env.NOTIFY_NO_SWEEP) {
   const morning = async () => {
     await sweep().catch((err) => console.error('notification sweep failed:', err));
     if (ga4.serviceAccount()) await ga4.sync();
+    await require('./hub').digests().catch((err) => console.error('morning digest failed:', err));
   };
   setTimeout(morning, 5000).unref();
   setInterval(morning, 6 * 3600 * 1000).unref();

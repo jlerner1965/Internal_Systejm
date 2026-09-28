@@ -776,6 +776,71 @@ CREATE TABLE IF NOT EXISTS sync_runs (
   message TEXT
 );
 
+-- ---- The team hub (hub.js) --------------------------------------------------
+-- Each person's contact details, which the users table does not hold: where
+-- their mentions, tasks and morning digest are mailed, and whether they want
+-- them mailed at all.
+CREATE TABLE IF NOT EXISTS user_profiles (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  email TEXT,
+  phone TEXT,
+  title TEXT,
+  email_mentions INTEGER NOT NULL DEFAULT 1,
+  digest INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- A conversation on a record — a sample, a quote or other document, an
+-- invoice, a spend entry, a campaign, a task — or a post on the team board
+-- (entity 'team', id 0) and the replies to it (entity 'post', the post's id).
+-- A company's conversation is its timeline (customer_activities), not this.
+CREATE TABLE IF NOT EXISTS comments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  entity_type TEXT NOT NULL CHECK (entity_type IN ('sample','document','invoice','expense','campaign','task','team','post')),
+  entity_id INTEGER NOT NULL,
+  body TEXT NOT NULL,
+  author_id INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  edited_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_comments_entity ON comments(entity_type, entity_id, id);
+
+-- Each person's inbox: an @mention, a task given to them or finished for
+-- them, a reply in a conversation they are part of, a team post, activity on
+-- a lead they own. The sidebar counts what is unread.
+CREATE TABLE IF NOT EXISTS inbox_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('mention','task','reply','post','lead','event')),
+  title TEXT NOT NULL,
+  body TEXT,
+  link TEXT,
+  entity_type TEXT,
+  entity_id INTEGER,
+  actor_id INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  read_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_inbox_user ON inbox_items(user_id, read_at, id);
+
+-- Something to do, by a date, about something — given to a teammate or kept
+-- for yourself. Done or not.
+CREATE TABLE IF NOT EXISTS tasks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  notes TEXT,
+  assignee_id INTEGER REFERENCES users(id),
+  due_on TEXT,
+  entity_type TEXT CHECK (entity_type IN ('customer','sample','document','invoice','expense','campaign')),
+  entity_id INTEGER,
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  done_at TEXT,
+  done_by INTEGER REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks(assignee_id, done_at, due_on);
+CREATE INDEX IF NOT EXISTS idx_tasks_entity ON tasks(entity_type, entity_id);
+
 -- Keys for the outside services — the Resend key that sends mail, the Google
 -- service-account key that reads Analytics — when a manager sets them in the
 -- app rather than on the server (keys.js). Written and read by the code that
