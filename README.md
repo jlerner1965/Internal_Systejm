@@ -10,7 +10,18 @@ Approval Policy v1.0**.
 **Live:** https://aragocor.jameslerner7.workers.dev — on Cloudflare (Workers,
 with data in D1 and document files in R2), deployed from `main` by the
 **Deploy to Cloudflare** GitHub Action. See [docs/HOSTING.md](docs/HOSTING.md)
-and [worker/DEPLOY.md](worker/DEPLOY.md).
+and [worker/DEPLOY.md](worker/DEPLOY.md). **Keeping it running** — what runs by
+itself and when, what to connect once, what to do when something looks wrong,
+and how to get everything back: [docs/OPERATIONS.md](docs/OPERATIONS.md).
+
+It installs like an app on a phone or a computer (a web manifest and a small
+service worker in `client/public`, which keeps no copy of pages or data — it
+only shows an offline page when there is no network). Every night a copy of
+everything is made by itself — into R2 on Cloudflare (`worker/src/backups.js`,
+a part an hour from 10:00 UTC), or a database file in `DATA_DIR/backups` on
+the Express server (`server/src/backups.js`) — kept 30 days, and the first of
+each month for a year; Users & Access lists them for download, and
+`worker/scripts/backup-to-sql.js` turns one back into SQL for a restore.
 
 Built with **React (Vite) + Express + SQLite** — the database is Node's
 built-in SQLite, so the only requirement is **Node.js ≥ 22.5**. No external

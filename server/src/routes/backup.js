@@ -1,11 +1,11 @@
 const express = require('express');
 const fs = require('node:fs');
 const path = require('node:path');
-const { DatabaseSync } = require('node:sqlite');
-const { db, all, DATA_DIR } = require('../db');
+const { all, DATA_DIR } = require('../db');
 const { requireRole } = require('../auth');
 const { today } = require('../validate');
 const svc = require('../services');
+const backups = require('../backups');
 
 const router = express.Router();
 
@@ -19,16 +19,22 @@ router.get('/', requireRole('admin'), (req, res) => {
   const stamp = today();
   const tmp = path.join(DATA_DIR, `backup-tmp-${process.pid}-${Date.now()}.db`);
   try {
-    db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
-    // The keys for outside services never leave in a backup (keys.js).
-    const copy = new DatabaseSync(tmp);
-    copy.exec('DELETE FROM connection_keys; VACUUM');
-    copy.close();
+    backups.snapshot(tmp);
   } catch (err) {
     fs.rmSync(tmp, { force: true });
     throw err;
   }
   res.download(tmp, `aragocor-backup-${stamp}.db`, () => fs.rm(tmp, { force: true }, () => {}));
+});
+
+// The nightly copies (backups.js): the list, and each file.
+router.get('/stored', requireRole('admin'), (req, res) => res.json({
+  kind: 'file', keep: { days: backups.KEEP_DAYS, months: backups.KEEP_MONTHS }, backups: backups.listStored(),
+}));
+router.get('/stored/:day/:name', requireRole('admin'), (req, res) => {
+  const file = backups.storedPath(req.params.day, req.params.name);
+  if (!file) return res.status(404).json({ error: 'No such backup' });
+  res.download(file, `aragocor-backup-${req.params.day}.db`);
 });
 
 // ---- QuickBooks export ------------------------------------------------------

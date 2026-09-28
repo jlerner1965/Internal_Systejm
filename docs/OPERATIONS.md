@@ -1,0 +1,132 @@
+# Keeping it running
+
+How the AragoCor system looks after itself, what has to be connected once,
+what to do when something looks wrong, and how to get everything back.
+The live system is https://aragocor.jameslerner7.workers.dev (Cloudflare
+Workers, data in D1, files in R2), deployed from `main` by the **Deploy to
+Cloudflare** GitHub Action.
+
+## What runs by itself
+
+The Worker's hourly cron (`worker/wrangler.toml`) gives each job an hour of its
+own, because D1 allows 50 queries per invocation on the Free plan
+(`worker/src/morning.js`). California is 7 hours behind UTC in summer, 8 in
+winter.
+
+| UTC | California (summer) | What | Where to see it |
+|---|---|---|---|
+| 10:00, 11:00 | 3am, 4am | Nightly backup into R2, a part an hour; old copies pruned | Settings → Users & Access → Nightly backups |
+| 13:00 | 6am | Notifications sweep: samples waiting, quotes unanswered, invoices overdue, domains lapsing, Google Ads stopped | Settings → Notify → the log |
+| 14:00 | 7am | Google Analytics pull | Marketing → Website analytics |
+| 15:00 | 8am | Morning digest to each person who wants it | Settings → Notify → the log |
+| 16:00 | 9am | Going-cold nudges to lead owners | Each owner's Inbox |
+| 21:00 | 2pm | Notifications sweep again | Settings → Notify → the log |
+
+Two things run outside the Worker:
+
+- **The Google Ads script**, once a day inside the Google Ads account. It sends
+  spend, search terms and click details, and uploads won business as offline
+  conversions. See Marketing → Google Ads → the connection card.
+- **The website** (aragocor-site on Vercel). It forwards every form lead as it
+  arrives, with where it came from.
+
+On a self-hosted Express server (`server/`), all of these run every six hours
+from boot. Each is once a day, or once per thing, by itself. The nightly backup
+there is a copy of the database file in `DATA_DIR/backups`.
+
+## Connect once
+
+| What | Where | Who |
+|---|---|---|
+| Mail: the Resend key and the sender address | Settings → Notify | a manager |
+| The website's forwarding key: copy it into the aragocor-site project on Vercel as `INTERNAL_LEADS_KEY` | Settings → Notify → the website key | an admin, plus Vercel access |
+| Google Analytics: upload the service-account key file (the GA4 property, 555034543, is preset) | Marketing → Website analytics | a manager |
+| Google Ads: the four conversion actions, auto-tagging, and the script set to run daily | Marketing → Google Ads → Connect Google Ads | a manager, plus Google Ads access |
+| Team chat (optional): a Slack, Google Chat, Teams or Discord webhook | Settings → Notify | a manager |
+| Each person: their email (for mentions, the digest, and replies to quotes they send) and the app on their phone | Their profile (their name, bottom of the menu) | everyone |
+| Every demo password changed | Settings → Users & Access | an admin |
+
+## When something looks wrong
+
+- **"Google Ads has stopped syncing"**, by email or on the Ads page. Open
+  Google Ads → Tools → Bulk actions → Scripts and read the script's log. Most
+  often its authorization has lapsed: open the script and press Authorize.
+  Conversions from those days are still waiting and go with the next run.
+  Only if the conversion actions were missing or misnamed do you need
+  Script & settings → **Send the last 30 days again**. Google counts each
+  conversion once, so nothing doubles.
+- **Mail is not arriving.** Settings → Notify → the log shows each send and why
+  one failed. The usual causes are a sender domain not verified in Resend, or a
+  revoked key.
+- **Website leads stopped appearing.** The key in Settings → Notify must match
+  `INTERNAL_LEADS_KEY` on Vercel. After **Rotate** on that page, update Vercel too.
+- **Google Analytics shows a failed pull.** The service account's email (shown
+  on the card) must be a Viewer on the GA4 property.
+- **The latest nightly backup is more than two days old** (Users & Access warns).
+  Take one by hand with **Download backup** right away. Then look at the Worker
+  in the Cloudflare dashboard: Workers & Pages → aragocor → Logs, and its
+  triggers.
+- **A deploy went wrong.** Re-run the last good **Deploy to Cloudflare** run in
+  GitHub Actions, or revert the merge on `main` and deploy again. The data is
+  untouched by a deploy, except schema additions, which only ever add.
+
+## Getting everything back
+
+Three layers, from quickest to most complete:
+
+1. **D1 Time Travel.** Brings the whole database back to any minute in the last
+   7 days on Cloudflare's Free plan (30 on Workers Paid), in place. This is the
+   answer to "something was deleted by mistake this morning". From `worker/`,
+   with a Cloudflare API token:
+
+   ```bash
+   npx wrangler d1 time-travel info aragocor                  # the current bookmark
+   npx wrangler d1 time-travel restore aragocor --timestamp=2026-09-28T15:00:00Z
+   ```
+
+   Everything written after that minute is lost, so note what changed since and
+   redo it.
+
+2. **A nightly copy, or a downloaded backup.** This is the export of every table
+   (JSON on Cloudflare), kept 30 days, plus the first of each month for a year.
+   Download one from Users & Access, then turn it back into SQL and load it into
+   a new, empty database:
+
+   ```bash
+   cd worker
+   node scripts/backup-to-sql.js ~/Downloads/aragocor-backup-2026-09-28.json > restore.sql
+   npx wrangler d1 create aragocor-restored
+   npx wrangler d1 execute aragocor-restored --remote --file=schema.sql
+   npx wrangler d1 execute aragocor-restored --remote --file=restore.sql
+   ```
+
+   Then point `database_id` in `worker/wrangler.toml` at the new database and
+   deploy. The smoke test proves this round trip on every run: every table comes
+   back whole and every reference holds.
+
+   A backup leaves out, on purpose:
+   - the keys for outside services (set them again on the pages above);
+   - the sign-in back-off;
+   - the mail log;
+   - what the nightly pulls fill in again by themselves.
+
+   Receipt photos and sample COAs are stored inside database rows and are
+   covered by Time Travel. Document files live in R2 and are not deleted when
+   the database is restored.
+
+3. **Somewhere else entirely.** Once a month, download the latest nightly copy
+   and put it in the company Google Drive. Then even losing the Cloudflare
+   account would not lose the business.
+
+On a self-hosted Express server, a backup is the database file itself. To
+restore it:
+1. Stop the server.
+2. Put the copy at `DB_PATH` (default `server/data/aragocor.db`).
+3. Start the server again.
+
+## Where things are
+
+- `docs/HOSTING.md`: hosting options.
+- `worker/DEPLOY.md`: the Cloudflare deployment in detail.
+- `README.md`: every module, and how it works.
+- The in-app **Help & guides**: the same for the team, page by page.
