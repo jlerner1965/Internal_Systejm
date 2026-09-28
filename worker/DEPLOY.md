@@ -66,10 +66,18 @@ openssl rand -hex 32 | npx wrangler secret put JWT_SECRET
 npx wrangler secret put RESEND_API_KEY
 
 # Google Analytics (Marketing → Website) fills itself in each morning once a
-# service account key is set: in Google Cloud make a service account, download
-# its JSON key, and in Google Analytics → Admin → Property access management
-# add the account's email as Viewer. Then paste the whole file in here, and
-# type the property id (Admin → Property details) into the page.
+# service account key is set. In Google Cloud (console.cloud.google.com):
+#   1. make or pick a project; APIs & Services → Library → enable the
+#      "Google Analytics Data API" (without it every pull answers 403);
+#   2. IAM & Admin → Service accounts → Create (no roles needed), then
+#      Keys → Add key → JSON — a file downloads. If Google says key creation
+#      is disabled, an organization admin has to lift the policy
+#      iam.disableServiceAccountKeyCreation for this project.
+# In Google Analytics → Admin → Property access management, add the account's
+# email (…@….iam.gserviceaccount.com) as Viewer. Then paste the whole file in
+# here — or in the Cloudflare dashboard, Workers → aragocor → Settings →
+# Variables and secrets, as type Secret — and type the property id
+# (Admin → Property details, AragoCor's is 555034543) into the page.
 npx wrangler secret put GA_SERVICE_ACCOUNT_JSON < service-account.json
 
 # 4. Verify
