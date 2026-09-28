@@ -11,6 +11,9 @@ import { loadActiveBrand } from './brand.js';
 import * as store from './vault-store.js';
 import { approvalRequirement, ApiError, nextDocNumber, withDocNumberRetry, bumpPipelineStage } from './services.js';
 import * as ads from './ads.js';
+import { sendMail } from './notify.js';
+import { keyValue } from './keys.js';
+import { addActivity } from './leads.js';
 
 export const DOC_TYPES = [
   'invoice', 'quote', 'purchase_order', 'sample_dispatch',
@@ -557,4 +560,107 @@ export async function readVersion(documentId, version) {
     documentId, Number(version)
   );
   return meta ? readFile(meta.r2_key) : null;
+}
+
+/* ------------------------------------------------------ to the customer */
+
+// The Worker port of server/src/documents.js emailDocument: same rules and
+// words. The file comes out of R2 and goes to the mail service as base64.
+const EMAIL_RE = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/;
+const MAX_EMAIL_BYTES = 15 * 1024 * 1024;
+const TYPE_WORDS = { quote: 'quote', invoice: 'invoice', tds: 'data sheet', purchase_order: 'purchase order', sample_dispatch: 'sample dispatch note', letter: 'letter', presentation: 'presentation' };
+const EMAILS_SQL = `SELECT e.*, u.full_name AS sent_by_name FROM document_emails e LEFT JOIN users u ON u.id = e.sent_by`;
+
+const cleanAddresses = (list) => [...new Set((Array.isArray(list) ? list : String(list || '').split(/[,;\s]+/))
+  .map((a) => String(a).trim().toLowerCase()).filter(Boolean))];
+
+async function senderOf(user) {
+  const profile = await get('SELECT email FROM user_profiles WHERE user_id = ?', user.id);
+  const name = String(user.full_name || user.username).replace(/\s*\([^)]*\)/g, '').trim() || user.username;
+  return { name: `${name} at AragoCor Minerals`, email: profile?.email || null };
+}
+
+function attachmentName(doc, file) {
+  const ext = (String(file.filename).match(/\.([a-z0-9]{2,5})$/i) || [])[1] || (file.content_type === 'application/pdf' ? 'pdf' : 'bin');
+  const base = doc.doc_number || String(file.filename).replace(/\.[^.]+$/, '') || `document-${doc.id}`;
+  return `${base}.${ext}`.replace(/[^\w.\- ]+/g, '-');
+}
+
+function toBase64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+export async function listEmails(documentId) {
+  return (await all(`${EMAILS_SQL} WHERE e.document_id = ? ORDER BY e.id DESC`, documentId)).map((e) => ({
+    ...e, to_emails: JSON.parse(e.to_emails), cc_emails: e.cc_emails ? JSON.parse(e.cc_emails) : [],
+  }));
+}
+
+export async function emailContext(id, user) {
+  const doc = await getDocument(id);
+  const recipients = [];
+  const [contacts, company, files, sender, key, history] = await Promise.all([
+    doc.customer_id ? all(`SELECT name, title, email FROM contacts WHERE customer_id = ? AND email IS NOT NULL AND email != '' ORDER BY name`, doc.customer_id) : [],
+    doc.customer_id ? get('SELECT name, contact_name, email FROM customers WHERE id = ?', doc.customer_id) : null,
+    listFiles(id),
+    senderOf(user),
+    keyValue('resend_api_key'),
+    listEmails(id),
+  ]);
+  for (const p of contacts) recipients.push({ name: p.name, title: p.title, email: p.email });
+  if (company?.email && !recipients.some((r) => r.email.toLowerCase() === company.email.toLowerCase())) recipients.push({ name: company.contact_name || null, company: company.name, email: company.email });
+  const file = files[0];
+  return {
+    recipients, sender, mail_ready: !!key,
+    file: file ? { filename: attachmentName(doc, file), size: file.size, version: file.version } : null,
+    history,
+  };
+}
+
+export async function emailDocument(id, body, user) {
+  const doc = await getDocument(id);
+  if (doc.status !== 'issued') {
+    throw new ApiError(409, doc.status === 'void' ? 'A voided document does not go to customers' : 'Only an issued document goes to a customer — issue it first');
+  }
+  const to = cleanAddresses(body.to);
+  if (!to.length) throw new ApiError(400, 'Who is it going to? Add at least one email address');
+  if (to.length > 10) throw new ApiError(400, 'Ten addresses at most');
+  const wrong = to.find((a) => !EMAIL_RE.test(a));
+  if (wrong) throw new ApiError(400, `“${wrong}” is not an email address`);
+  const subject = String(body.subject || '').trim().slice(0, 200);
+  const message = String(body.message || '').trim().slice(0, 10000);
+  if (!subject) throw new ApiError(400, 'Give it a subject');
+  if (!message) throw new ApiError(400, 'Write a line to go with it');
+  if (!(await keyValue('resend_api_key'))) {
+    throw new ApiError(409, 'Mail is not connected yet — a manager adds the Resend key on Settings → Notify. Until then, download the file and attach it to your own email.');
+  }
+  const [latest] = await listFiles(id);
+  if (!latest) throw new ApiError(409, 'This document has no file to send');
+  const file = await readFile(latest.r2_key);
+  if (!file) throw new ApiError(409, 'The stored file could not be read — try downloading it');
+  const bytes = new Uint8Array(await new Response(file.body).arrayBuffer());
+  if (bytes.length > MAX_EMAIL_BYTES) throw new ApiError(413, 'The file is too large to email — send a download link instead');
+
+  const sender = await senderOf(user);
+  const cc = body.cc_me && sender.email && !to.includes(sender.email.toLowerCase()) ? [sender.email] : [];
+  const result = await sendMail({
+    to, cc, subject, text: message, fromName: sender.name, replyTo: sender.email || undefined,
+    attachments: [{ filename: attachmentName(doc, latest), content: toBase64(bytes) }],
+  });
+  const sent = result.status === 'sent';
+  const r = await run(
+    `INSERT INTO document_emails (document_id, to_emails, cc_emails, subject, message, file_version, status, error, sent_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    id, JSON.stringify(to), cc.length ? JSON.stringify(cc) : null, subject, message, latest.version, sent ? 'sent' : 'failed', result.error ?? null, user.id
+  );
+  if (!sent) throw new ApiError(502, `The mail service did not take it, so nothing went: ${result.error || 'no reason given'}`);
+  if (doc.customer_id) {
+    await addActivity(doc.customer_id, {
+      kind: 'email', summary: `Emailed ${TYPE_WORDS[doc.doc_type] || 'document'} ${doc.doc_number || doc.title} to ${to.join(', ')} — “${subject}”`,
+    }, user.id);
+  }
+  const made = await get(`${EMAILS_SQL} WHERE e.id = ?`, Number(r.lastInsertRowid));
+  return { ...made, to_emails: to, cc_emails: cc };
 }

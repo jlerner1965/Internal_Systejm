@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { get, all, run, N } from '../db.js';
 import { requireRole } from '../auth.js';
-import { badReq, isStr, isNum, isNonNeg, isDate, isId, readBody } from '../validate.js';
+import { badReq, isStr, isNum, isNonNeg, isDate, isId, readBody, today } from '../validate.js';
 import * as leads from '../leads.js';
 
 // Generic CRUD router for master-data entities, mirroring the Express factory.
@@ -14,7 +14,7 @@ import * as leads from '../leads.js';
 // supplies the values for any `?` in `listSql` at request time (today's date,
 // for one).
 export function crudRouter({
-  table, orderBy = 'name', listSql, listParams, parse, inUse, after,
+  table, orderBy = 'name', listSql, listParams, listMap, parse, inUse, after,
   conflict = 'A record with that name/code already exists',
   writeRole = 'manager', deleteRole = writeRole,
 }) {
@@ -24,11 +24,13 @@ export function crudRouter({
 
   const byId = (id) => get(`SELECT * FROM ${table} WHERE id = ?`, id);
 
-  router.get('/', async (c) =>
-    c.json(listSql
+  // `listMap(rows)` finishes the list in code — the lead score, for one.
+  router.get('/', async (c) => {
+    const rows = listSql
       ? await all(listSql, ...(listParams ? listParams() : []))
-      : await all(`SELECT * FROM ${table} ORDER BY ${orderBy}`))
-  );
+      : await all(`SELECT * FROM ${table} ORDER BY ${orderBy}`);
+    return c.json(listMap ? listMap(rows) : rows);
+  });
 
   router.post('/', requireRole(writeRole), async (c) => {
     const row = await parse(await readBody(c), c);
@@ -202,6 +204,10 @@ const leadFields = (b) => {
 export const customers = crudRouter({
   table: 'customers',
   listSql: `SELECT * FROM (${leads.LIST_SQL}) ORDER BY name COLLATE NOCASE`,
+  listMap: (rows) => {
+    const day = today();
+    return rows.map((r) => leads.withScore(r, day));
+  },
   writeRole: 'staff',
   deleteRole: 'manager',
   after: async (row, c) => leads.upsertLead(row.id, { ...((await get('SELECT * FROM lead_details WHERE customer_id = ?', row.id)) || {}), ...leadFields(await readBody(c)) }, c.get('user').id),

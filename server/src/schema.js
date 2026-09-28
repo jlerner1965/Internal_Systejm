@@ -845,6 +845,31 @@ CREATE TABLE IF NOT EXISTS ads_conversions (
   UNIQUE (customer_id, milestone)
 );
 
+-- Documents sent to customers from the system (documents.js emailDocument):
+-- what went to whom, with which version of the file, and whether the mail
+-- service took it. A sent one is also a line on the company's timeline.
+CREATE TABLE IF NOT EXISTS document_emails (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  to_emails TEXT NOT NULL,
+  cc_emails TEXT,
+  subject TEXT NOT NULL,
+  message TEXT NOT NULL,
+  file_version INTEGER,
+  status TEXT NOT NULL CHECK (status IN ('sent','failed')),
+  error TEXT,
+  sent_by INTEGER REFERENCES users(id),
+  sent_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_document_emails_doc ON document_emails(document_id, id);
+
+-- When an owner was last told a lead of theirs is going cold (hub.js
+-- goingCold): once a fortnight per company at most.
+CREATE TABLE IF NOT EXISTS lead_nudges (
+  customer_id INTEGER PRIMARY KEY REFERENCES customers(id) ON DELETE CASCADE,
+  nudged_at TEXT NOT NULL
+);
+
 -- ---- The team hub (hub.js) --------------------------------------------------
 -- Each person's contact details, which the users table does not hold: where
 -- their mentions, tasks and morning digest are mailed, and whether they want

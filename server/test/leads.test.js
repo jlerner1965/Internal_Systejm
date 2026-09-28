@@ -234,3 +234,75 @@ test('the website’s attribution: an ad click makes a Google Ads lead; first to
   assert.equal(odd.attribution, null, 'nothing valid, nothing stored');
 });
 
+
+test('the lead score: points for who they are and what they have done, taken off for going quiet — with the reasons', async () => {
+  const { leadScore } = require('../src/leads');
+  const day = '2031-06-30';
+  const fresh = leadScore({ source: 'website', email: 'lee@coastalcement.example', contact_name: 'Lee', ask: 'Pricing per ton', touches_14d: 1, last_touch_at: '2031-06-29', created_at: '2031-06-29 10:00:00', next_step: 'Reply', next_step_at: '2031-07-02' }, day);
+  assert.equal(fresh.score, 40);
+  assert.equal(fresh.band, 'warm');
+  assert.deepEqual(fresh.reasons.map((r) => r.text), ['Came through the website form', 'A company email address', 'A named contact', 'Said what they need', 'In touch this fortnight', 'A dated next step']);
+  const gmail = leadScore({ source: 'outreach', email: 'someone@gmail.com', created_at: '2031-06-29 10:00:00' }, day);
+  assert.equal(gmail.score, 3, 'a free mailbox counts for little');
+  const hot = leadScore({ source: 'referral', email: 'a@b.example', sample_count: 1, samples_shipped: 1, samples_passed: 1, open_quote_value: 5000, touches_14d: 3, last_touch_at: '2031-06-28', created_at: '2031-05-01 10:00:00' }, day);
+  assert.equal(hot.band, 'hot');
+  assert.ok(hot.score >= 80, String(hot.score));
+  const cold = leadScore({ source: 'website', email: 'a@b.example', last_touch_at: '2031-03-01', created_at: '2031-03-01 10:00:00', next_step: 'Call', next_step_at: '2031-04-01' }, day);
+  assert.ok(cold.reasons.some((r) => r.points === -20 && /No contact for 121 days/.test(r.text)));
+  assert.ok(cold.reasons.some((r) => r.points === -5 && /overdue/.test(r.text)));
+  assert.equal(cold.score, 0, 'never below nothing');
+
+  // The list carries the score; the company view carries the reasons.
+  const list = (await andrew('GET', '/customers')).body;
+  assert.ok(list.every((c) => Number.isInteger(c.score) && ['hot', 'warm', 'cool'].includes(c.score_band)));
+  const western = list.find((c) => c.name === 'Western Landscape Supply');
+  const view = (await andrew('GET', `/customers/${western.id}`)).body;
+  assert.equal(view.score, western.score);
+  assert.equal(view.score_reasons.reduce((s, r) => s + r.points, 0) >= view.score, true);
+  assert.ok(view.score_reasons.length > 0);
+});
+
+test('what turns into business: win rate, loss reasons sorted by their words, sources that convert — and plain words', async () => {
+  const { shapeInsights } = require('../src/leads');
+  const q = (outcome, reason, amount = 1000, issued = '2031-05-01', decided = '2031-05-08') => ({ amount, issued_at: `${issued} 10:00:00`, outcome, reason, decided_at: decided });
+  const r = shapeInsights(365, {
+    quotes: [
+      q('accepted', null, 5000), q('accepted', null, 3000),
+      q('declined', 'Price too high vs their current supplier’s'), q('declined', 'Too expensive delivered'), q('declined', 'Freight to Texas kills it'),
+      q('expired', null), q(null, null, 2500, '2031-06-01', null),
+    ],
+    closed: [{ reason: 'Went with a competitor' }, { reason: 'Not now — next season' }],
+    samples: [{ outcome: 'spec_approved' }, { outcome: 'trial_order' }, { outcome: 'rejected', rejection_reason: 'spec' }],
+    sources: [
+      { k: 'referral', leads: 4, sampled: 3, customers: 2, lost: 0 },
+      { k: 'ads', leads: 6, sampled: 1, customers: 0, lost: 2 },
+      { k: 'website', leads: 3, sampled: 2, customers: 1, lost: 1 },
+    ],
+    segments: [{ k: 'Aquaculture', leads: 5, sampled: 3, customers: 2, lost: 0 }],
+    speed: [{ created_at: '2031-01-01 09:00:00', first_invoice: '2031-02-15' }, { created_at: '2031-03-01 09:00:00', first_invoice: '2031-03-31' }],
+  }, '2031-06-30');
+  assert.equal(r.quotes.decided, 6);
+  assert.equal(r.quotes.accepted, 2);
+  assert.equal(r.quotes.win_rate, 2 / 6);
+  assert.equal(r.quotes.won_value, 8000);
+  assert.equal(r.quotes.open_value, 2500);
+  assert.equal(r.quotes.open_waiting_long, 1, 'issued 1 June, no answer by 30 June');
+  assert.equal(r.quotes.median_days_to_answer, 7);
+  assert.deepEqual(r.decline_reasons.map((g) => [g.key, g.count]), [['price', 2], ['freight', 1]]);
+  assert.deepEqual(r.not_fit_reasons.map((g) => g.key).sort(), ['competitor', 'timing']);
+  assert.equal(r.samples.positive, 2);
+  assert.deepEqual(r.samples.reasons.map((g) => g.label), ['Spec or quality']);
+  assert.equal(r.median_days_to_first_invoice, 38);
+  const words = r.insights.map((i) => i.text).join('\n');
+  assert.match(words, /You win 33% of the quotes that get an answer — 2 of 6, \$8,000 in all/);
+  assert.match(words, /Price is the most common reason quotes are declined \(2 of 3\)/);
+  assert.match(words, /A quote has waited over two weeks/);
+  assert.match(words, /Referral leads become customers most often: 50% \(2 of 4\)/);
+  assert.match(words, /Google Ads brought 6 leads and no customer yet/);
+  assert.match(words, /67% of samples with an outcome led to a spec approval or an order/);
+
+  const live = await andrew('GET', '/customers/insights?days=90');
+  assert.equal(live.status, 200);
+  assert.equal(live.body.days, 90);
+  assert.ok(Array.isArray(live.body.by_source) && Array.isArray(live.body.insights));
+});

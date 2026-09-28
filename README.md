@@ -189,6 +189,34 @@ they arrive, and the system's own moves. Anyone adds a company; managers
 delete. The lead fields live beside the customers table (`lead_details`,
 `customer_activities`) so the live table needed no rebuild.
 
+*The sales engine* (`server/src/leads.js`, `hub.js`, `documents.js`, mirrored
+in the Worker). Every open lead carries a **score** out of 100 — hot from 60,
+warm from 35 — from its source, a company email and a named contact, what it
+asked for, samples asked for, in hand or passed, a quote waiting, recent
+touches (anything but the system's own lines), a dated or overdue next step,
+and how long it has been quiet; the company view lists every point
+(`leadScore`). The list reads it from one query (`LIST_SQL`), so the page is
+still one request. **Board** lays the pipeline out by stage, hottest first,
+with each column's quoted value; **Mine** and the orders (next step, hottest,
+quietest, name) work on list and board alike. A lead **going cold** — an
+owner, not closed or a customer, no touch for 14 days and nothing planned —
+lands in the owner's inbox once a fortnight at most (`goingCold`,
+`lead_nudges`; the Worker runs it at 16:00 UTC), in their morning digest and
+in Needs you. **Insights** (`GET /api/customers/insights?days=`) sets out
+what turns into business over a period: quotes won and lost with the reasons
+sorted by their words into price, freight, spec, timing and competitor, why
+companies were not a fit, what samples led to, which sources and markets
+become customers, the median days from first contact to first invoice — and
+the few things worth acting on, in plain words. An issued quote, invoice or
+data sheet can be **emailed to the customer** (`POST
+/api/documents/:id/email`): the file as issued, attached; from the person's
+name at the configured sender address, replies to their own address; each
+send kept in `document_emails` and a sent one noted on the company's
+timeline. Without a mail key nothing pretends to go: the page offers the file
+and a prefilled message for the person's own email app. The sweep also
+raises **The Google Ads connection stops syncing** once each time the script
+misses two days.
+
 **The website form** — `POST /api/inbound/lead` with the key shown on
 Settings → Notify (header `X-Inbound-Key` or `?key=`), as JSON or a plain
 form post: `company`, `name`, `email`, `phone`, `message`, `segment`,
@@ -262,7 +290,9 @@ validity runs out. The answer lives beside the register row
 (`quote_outcomes`); the company's timeline records the quote sent, answered
 and invoiced; Needs you chases a quote with no answer for a week or about to
 run out. A technical data sheet still needs a review before issue, because it
-carries lab claims.
+carries lab claims. **Email** sends an issued quote to the customer from the
+page, and **Win / loss** at the top counts what was won, lost and waits, with
+the reasons quotes are declined.
 
 **Quotations** are built on the Quotes page (customer, validity period,
 priced line items), previewed live, and issued by a manager.

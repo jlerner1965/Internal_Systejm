@@ -603,10 +603,109 @@ function voidDocument(id, reason, userId) {
   return getDocument(id);
 }
 
+/* ------------------------------------------------------ to the customer */
+
+// An issued document sent to a customer from here: the file as it was
+// issued, from the sender's name at the company's mail address, replies to
+// the sender. Each send is kept (document_emails); a sent one is also a line
+// on the company's timeline, so everyone sees what went out.
+const EMAIL_RE = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/;
+const MAX_EMAIL_BYTES = 15 * 1024 * 1024;
+const TYPE_WORDS = { quote: 'quote', invoice: 'invoice', tds: 'data sheet', purchase_order: 'purchase order', sample_dispatch: 'sample dispatch note', letter: 'letter', presentation: 'presentation' };
+const EMAILS_SQL = `SELECT e.*, u.full_name AS sent_by_name FROM document_emails e LEFT JOIN users u ON u.id = e.sent_by`;
+
+const cleanAddresses = (list) => [...new Set((Array.isArray(list) ? list : String(list || '').split(/[,;\s]+/))
+  .map((a) => String(a).trim().toLowerCase()).filter(Boolean))];
+
+/** Who a document goes out from: the person's name at the company, replies to them. */
+function senderOf(user) {
+  const profile = get('SELECT email FROM user_profiles WHERE user_id = ?', user.id);
+  const name = String(user.full_name || user.username).replace(/\s*\([^)]*\)/g, '').trim() || user.username;
+  return { name: `${name} at AragoCor Minerals`, email: profile?.email || null };
+}
+
+/** The attachment's name: the document number, with the stored file's extension. */
+function attachmentName(doc, file) {
+  const ext = (String(file.filename).match(/\.([a-z0-9]{2,5})$/i) || [])[1] || (file.content_type === 'application/pdf' ? 'pdf' : 'bin');
+  const base = doc.doc_number || String(file.filename).replace(/\.[^.]+$/, '') || `document-${doc.id}`;
+  return `${base}.${ext}`.replace(/[^\w.\- ]+/g, '-');
+}
+
+function listEmails(documentId) {
+  return all(`${EMAILS_SQL} WHERE e.document_id = ? ORDER BY e.id DESC`, documentId).map((e) => ({
+    ...e, to_emails: JSON.parse(e.to_emails), cc_emails: e.cc_emails ? JSON.parse(e.cc_emails) : [],
+  }));
+}
+
+/** What the send form needs: who it can go to, who it comes from, the file, what went before. */
+function emailContext(id, user) {
+  const doc = getDocument(id);
+  const recipients = [];
+  if (doc.customer_id) {
+    for (const p of all('SELECT name, title, email FROM contacts WHERE customer_id = ? AND email IS NOT NULL AND email != \'\' ORDER BY name', doc.customer_id)) {
+      recipients.push({ name: p.name, title: p.title, email: p.email });
+    }
+    const c = get('SELECT name, contact_name, email FROM customers WHERE id = ?', doc.customer_id);
+    // The company's own address: greeted by the contact's name only if there is one.
+    if (c?.email && !recipients.some((r) => r.email.toLowerCase() === c.email.toLowerCase())) recipients.push({ name: c.contact_name || null, company: c.name, email: c.email });
+  }
+  const file = listFiles(id)[0];
+  return {
+    recipients, sender: senderOf(user), mail_ready: !!require('./keys').keyValue('resend_api_key'),
+    file: file ? { filename: attachmentName(doc, file), size: file.size, version: file.version } : null,
+    history: listEmails(id),
+  };
+}
+
+async function emailDocument(id, body, user) {
+  const doc = getDocument(id);
+  if (doc.status !== 'issued') {
+    throw new DocError(409, doc.status === 'void' ? 'A voided document does not go to customers' : 'Only an issued document goes to a customer — issue it first');
+  }
+  const to = cleanAddresses(body.to);
+  if (!to.length) throw new DocError(400, 'Who is it going to? Add at least one email address');
+  if (to.length > 10) throw new DocError(400, 'Ten addresses at most');
+  const wrong = to.find((a) => !EMAIL_RE.test(a));
+  if (wrong) throw new DocError(400, `“${wrong}” is not an email address`);
+  const subject = String(body.subject || '').trim().slice(0, 200);
+  const message = String(body.message || '').trim().slice(0, 10000);
+  if (!subject) throw new DocError(400, 'Give it a subject');
+  if (!message) throw new DocError(400, 'Write a line to go with it');
+  if (!require('./keys').keyValue('resend_api_key')) {
+    throw new DocError(409, 'Mail is not connected yet — a manager adds the Resend key on Settings → Notify. Until then, download the file and attach it to your own email.');
+  }
+  const latest = listFiles(id)[0];
+  if (!latest) throw new DocError(409, 'This document has no file to send');
+  const file = readFile(latest.r2_key);
+  if (!file) throw new DocError(409, 'The stored file could not be read — try downloading it');
+  if (file.data.length > MAX_EMAIL_BYTES) throw new DocError(413, 'The file is too large to email — send a download link instead');
+
+  const sender = senderOf(user);
+  const cc = body.cc_me && sender.email && !to.includes(sender.email.toLowerCase()) ? [sender.email] : [];
+  const result = await require('./notify').sendMail({
+    to, cc, subject, text: message, fromName: sender.name, replyTo: sender.email || undefined,
+    attachments: [{ filename: attachmentName(doc, latest), content: Buffer.from(file.data).toString('base64') }],
+  });
+  const sent = result.status === 'sent';
+  const r = run(
+    `INSERT INTO document_emails (document_id, to_emails, cc_emails, subject, message, file_version, status, error, sent_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    id, JSON.stringify(to), cc.length ? JSON.stringify(cc) : null, subject, message, latest.version, sent ? 'sent' : 'failed', result.error ?? null, user.id
+  );
+  if (!sent) throw new DocError(502, `The mail service did not take it, so nothing went: ${result.error || 'no reason given'}`);
+  if (doc.customer_id) {
+    require('./leads').addActivity(doc.customer_id, {
+      kind: 'email', summary: `Emailed ${TYPE_WORDS[doc.doc_type] || 'document'} ${doc.doc_number || doc.title} to ${to.join(', ')} — “${subject}”`,
+    }, user.id);
+  }
+  return listEmails(id).find((e) => e.id === Number(r.lastInsertRowid));
+}
+
 module.exports = {
   DocError, DOC_TYPES, APPROVAL_GATED,
   requirementFor, approvalState,
   listDocuments, getDocument, createDocument, submitDocument, decideDocument, uploadDocument,
   issueDocument, reserveNumber, reviseDocument, voidDocument, convertQuoteToInvoice, recordOutcome, clearOutcome,
   readFile, readVersion, listFiles, storeFile,
+  emailContext, emailDocument, listEmails,
 };

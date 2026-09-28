@@ -11,6 +11,7 @@ import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, Badge, StatusBadge, EmptyState, Icon, num, useUrlSearch } from '../components/ui.jsx';
 import { MentionInput, MentionText, RecordTasks } from '../components/hub.jsx';
+import { WhatConverts } from '../components/SalesInsights.jsx';
 import { fmtDate, fmtMoney, todayISO } from '../format.js';
 
 // Advanced automatically by the samples program (request → sampling,
@@ -22,6 +23,25 @@ const KIND_LABELS = { call: 'Call', email: 'Email', meeting: 'Meeting', note: 'N
 const KIND_ICON = { call: 'users', email: 'invoice', meeting: 'users', note: 'folder', form: 'globe', system: 'check' };
 
 const stageOf = (c) => (c.closed_reason ? 'not_a_fit' : c.pipeline_stage || 'prospect');
+// Still being won: not a customer yet, and not closed as not a fit.
+const isOpenLead = (c) => !c.closed_reason && (c.pipeline_stage || 'prospect') !== 'customer';
+const BAND_WORDS = { hot: 'Hot', warm: 'Warm', cool: 'Cool' };
+const daysQuiet = (c, today) => {
+  const from = String(c.last_touch_at || c.created_at || '').slice(0, 10);
+  if (!from) return null;
+  return Math.max(0, Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 864e5));
+};
+
+// How close a lead is to buying (server/src/leads.js leadScore): the number,
+// and hot / warm / cool. Customers and closed companies carry none.
+function ScoreChip({ c }) {
+  if (!isOpenLead(c) || c.score == null) return null;
+  return (
+    <span className={`score-chip ${c.score_band}`} title={`Lead score ${c.score} of 100 — open the company to see why`}>
+      {c.score} · {BAND_WORDS[c.score_band]}
+    </span>
+  );
+}
 
 function StageBadge({ company }) {
   const s = stageOf(company);
@@ -206,12 +226,23 @@ function CompanyView({ id, sources, owners, onClose, onChanged }) {
     <Modal size="lg" title={c.name} onClose={onClose}>
       <div className="company-head">
         <StageBadge company={c} />
+        <ScoreChip c={c} />
         {sourceLabel && <span className="dim">from {sourceLabel}</span>}
         {c.owner_name && <span className="dim">· owned by {c.owner_name}</span>}
         {c.segment && <span className="dim">· {c.segment}</span>}
         {c.website && <a href={/^https?:/.test(c.website) ? c.website : `https://${c.website}`} target="_blank" rel="noopener noreferrer">{c.website}</a>}
       </div>
       {c.closed_reason && <div className="banner warn">Not a fit — {c.closed_reason} <span className="dim">({fmtDate(c.closed_at)})</span></div>}
+      {isOpenLead(c) && c.score_reasons?.length > 0 && (
+        <details className="policy-note score-why">
+          <summary>Why it scores {c.score}</summary>
+          <ul>
+            {c.score_reasons.map((r) => (
+              <li key={r.text}><span className={`score-points${r.points < 0 ? ' minus' : ''}`}>{r.points > 0 ? `+${r.points}` : r.points}</span>{r.text}</li>
+            ))}
+          </ul>
+        </details>
+      )}
       <dl className="kv">
         {c.ask && <><dt>Asked for</dt><dd style={{ fontWeight: 400 }}>{c.ask}</dd></>}
         {c.attribution && <><dt>Came from</dt><dd style={{ fontWeight: 400 }}><Attribution a={c.attribution} /></dd></>}
@@ -330,6 +361,78 @@ function CompanyView({ id, sources, owners, onClose, onChanged }) {
   );
 }
 
+/* ------------------------------------------------------------- the board */
+
+function BoardCard({ c, today, onOpen }) {
+  const late = c.next_step_at && c.next_step_at < today;
+  const quiet = daysQuiet(c, today);
+  return (
+    <button type="button" className="board-card" onClick={() => onOpen(c.id)}>
+      <span className="board-card-top"><strong>{c.name}</strong><ScoreChip c={c} /></span>
+      {c.next_step
+        ? <span className={`board-line${late ? ' late-text' : ''}`}>{c.next_step}{c.next_step_at ? ` · ${late ? 'was due' : 'by'} ${fmtDate(c.next_step_at)}` : ''}</span>
+        : <span className="board-line dim">{isOpenLead(c) ? 'No next step' : c.segment || ''}</span>}
+      <span className="board-meta">
+        <span>{c.owner_name || 'nobody owns it'}</span>
+        {isOpenLead(c) && quiet != null && <span className={quiet > 21 ? 'late-text' : ''}>{quiet === 0 ? 'touched today' : `quiet ${quiet}d`}</span>}
+        {c.open_quote_value > 0 && <span>{fmtMoney(c.open_quote_value)} quoted</span>}
+      </span>
+    </button>
+  );
+}
+
+// The pipeline at a glance: a column per stage, the hottest leads on top.
+// Stages move by themselves (a sample request, a spec approval, an order), so
+// the board is for seeing and acting, not for dragging.
+const BOARD_SHOWN = 40;
+function Board({ rows, today, onOpen }) {
+  return (
+    <div className="board">
+      {STAGES.map((stage) => {
+        const items = rows.filter((c) => !c.closed_reason && (c.pipeline_stage || 'prospect') === stage);
+        const quoted = items.reduce((t, c) => t + (c.open_quote_value || 0), 0);
+        const sorted = [...items].sort(stage === 'customer'
+          ? (a, b) => String(b.last_activity_at || '').localeCompare(String(a.last_activity_at || ''))
+          : (a, b) => (b.score - a.score) || a.name.localeCompare(b.name));
+        return (
+          <section key={stage} className="board-col" aria-label={STAGE_LABELS[stage]}>
+            <header>
+              <span className="board-title">{STAGE_LABELS[stage]}</span>
+              <span className="count">{items.length}</span>
+              {quoted > 0 && <span className="board-value" title="Quotes waiting on an answer">{fmtMoney(quoted)} quoted</span>}
+            </header>
+            <div className="board-cards">
+              {sorted.slice(0, BOARD_SHOWN).map((c) => <BoardCard key={c.id} c={c} today={today} onOpen={onOpen} />)}
+              {sorted.length > BOARD_SHOWN && <div className="board-empty">and {sorted.length - BOARD_SHOWN} more — the list shows them all</div>}
+              {!items.length && <div className="board-empty">Nobody at this stage</div>}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+const WHOSE = [
+  { value: 'all', label: 'Everyone’s' },
+  { value: 'mine', label: 'Mine' },
+  { value: 'none', label: 'Nobody’s yet' },
+];
+const ORDERS = [
+  { value: 'next', label: 'Next step due first' },
+  { value: 'score', label: 'Hottest first' },
+  { value: 'quiet', label: 'Quietest first' },
+  { value: 'name', label: 'By name' },
+];
+// Which view and order a person last chose — a convenience kept in this
+// browser only; the page works the same without it.
+const remembered = (key, fallback) => {
+  try { return window.localStorage.getItem(`leads.${key}`) || fallback; } catch { return fallback; }
+};
+const remember = (key, value) => {
+  try { window.localStorage.setItem(`leads.${key}`, value); } catch { /* private window */ }
+};
+
 const TABS = [
   { key: 'all', label: 'All' },
   { key: 'prospect', label: 'Leads' },
@@ -340,7 +443,7 @@ const TABS = [
 ];
 
 export default function Customers() {
-  const { can } = useAuth();
+  const { user, can } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const { data, error, reload } = useLoad(() => api('/customers'));
   const { data: sources } = useLoad(() => api('/customers/sources'));
@@ -350,6 +453,11 @@ export default function Customers() {
   const [tab, setTab] = useState(searchParams.get('stage') || 'all');
   const [banner, setBanner] = useState(null);
   const [q, setQ] = useUrlSearch(searchParams);
+  const [view, setViewState] = useState(() => remembered('view', 'list'));
+  const [whose, setWhose] = useState(searchParams.get('whose') || 'all');
+  const [order, setOrderState] = useState(() => remembered('order', 'next'));
+  const setView = (v) => { setViewState(v); remember('view', v); };
+  const setOrder = (v) => { setOrderState(v); remember('order', v); };
 
   // A link with ?open=<id> (a notification's) lands on that company.
   useEffect(() => {
@@ -365,30 +473,40 @@ export default function Customers() {
     }
   };
 
-  const list = data || [];
+  const today = todayISO();
+  const all = data || [];
+  const list = useMemo(() => (whose === 'mine' ? all.filter((c) => c.owner_id === user.id)
+    : whose === 'none' ? all.filter((c) => !c.owner_id) : all), [all, whose, user.id]);
   const counts = useMemo(() => {
     const c = { all: list.length };
     for (const row of list) c[stageOf(row)] = (c[stageOf(row)] || 0) + 1;
     return c;
   }, [list]);
 
+  const searched = useMemo(() => {
+    if (!q.trim()) return list;
+    const needle = q.toLowerCase();
+    return list.filter((c) => [c.name, c.contact_name, c.email, c.country, c.segment, c.ask, c.owner_name].some((v) => v && String(v).toLowerCase().includes(needle)));
+  }, [list, q]);
+
   const rows = useMemo(() => {
-    let out = list;
+    let out = searched;
     if (tab === 'not_a_fit') out = out.filter((c) => c.closed_reason);
     else if (tab !== 'all') out = out.filter((c) => !c.closed_reason && (c.pipeline_stage || 'prospect') === tab);
     else out = out.filter((c) => !c.closed_reason);
-    if (q.trim()) {
-      const needle = q.toLowerCase();
-      out = out.filter((c) => [c.name, c.contact_name, c.email, c.country, c.segment, c.ask, c.owner_name].some((v) => v && String(v).toLowerCase().includes(needle)));
-    }
+    const byName = (a, b) => a.name.localeCompare(b.name);
+    if (order === 'name') return [...out].sort(byName);
+    // Open leads by their score; customers and closed ones after, by name.
+    if (order === 'score') return [...out].sort((a, b) => (Number(isOpenLead(b)) - Number(isOpenLead(a))) || (b.score - a.score) || byName(a, b));
+    if (order === 'quiet') return [...out].sort((a, b) => (Number(isOpenLead(b)) - Number(isOpenLead(a))) || ((daysQuiet(b, today) ?? 0) - (daysQuiet(a, today) ?? 0)) || byName(a, b));
     // Next steps due soonest first, then the rest by name.
     return [...out].sort((a, b) => {
       if (a.next_step_at && b.next_step_at) return a.next_step_at < b.next_step_at ? -1 : 1;
       if (a.next_step_at) return -1;
       if (b.next_step_at) return 1;
-      return a.name.localeCompare(b.name);
+      return byName(a, b);
     });
-  }, [list, tab, q]);
+  }, [searched, tab, order, today]);
 
   const remove = async (c) => {
     if (!window.confirm(`Delete ${c.name}? Use this for mistakes — a company that was not a fit is marked so instead.`)) return;
@@ -402,7 +520,6 @@ export default function Customers() {
   };
 
   const sourceLabel = (key) => (sources || []).find((s) => s.value === key)?.label;
-  const today = todayISO();
 
   return (
     <>
@@ -418,6 +535,20 @@ export default function Customers() {
       />
       {(error || banner) && <div className="banner error">{error || banner}</div>}
 
+      <div className="list-tools">
+        <div className="seg" role="group" aria-label="View">
+          <button type="button" className={view === 'list' ? 'active' : ''} aria-pressed={view === 'list'} onClick={() => setView('list')}>List</button>
+          <button type="button" className={view === 'board' ? 'active' : ''} aria-pressed={view === 'board'} onClick={() => setView('board')}>Board</button>
+          <button type="button" className={view === 'insights' ? 'active' : ''} aria-pressed={view === 'insights'} onClick={() => setView('insights')}>Insights</button>
+        </div>
+        {view !== 'insights' && <SelectInput value={whose} onChange={setWhose} options={WHOSE} aria-label="Whose" style={{ width: 'auto' }} />}
+        {view === 'list' && <SelectInput value={order} onChange={setOrder} options={ORDERS} aria-label="Order" style={{ width: 'auto' }} />}
+      </div>
+
+      {view === 'board' && data && <Board rows={searched} today={today} onOpen={setOpenId} />}
+      {view === 'insights' && <WhatConverts />}
+
+      {view === 'list' && (
       <div className="tabs">
         {TABS.map((t) => (
           <button key={t.key} className={tab === t.key ? 'active' : ''} onClick={() => setTab(t.key)}>
@@ -425,7 +556,9 @@ export default function Customers() {
           </button>
         ))}
       </div>
+      )}
 
+      {view === 'list' && (
       <div className="card table-wrap">
         <table className="table">
           <thead>
@@ -440,7 +573,7 @@ export default function Customers() {
                     <div className="strong">{c.name}</div>
                     <div className="cell-sub">{[c.segment, c.ask].filter(Boolean).join(' · ') || c.notes || ''}</div>
                   </td>
-                  <td><StageBadge company={c} /></td>
+                  <td><StageBadge company={c} /> <ScoreChip c={c} /></td>
                   <td className="dim">{sourceLabel(c.source) || '—'}</td>
                   <td className="dim">{c.owner_name || '—'}</td>
                   <td style={{ maxWidth: 240 }}>
@@ -462,12 +595,13 @@ export default function Customers() {
             })}
             {data && rows.length === 0 && (
               <tr><td colSpan={8}><EmptyState>
-                {q ? 'No companies match.' : tab === 'prospect' ? 'No leads waiting. A website form, a sample request or Add a company starts one.' : 'Nothing here yet.'}
+                {q ? 'No companies match.' : whose === 'mine' ? 'Nothing of yours here.' : tab === 'prospect' ? 'No leads waiting. A website form, a sample request or Add a company starts one.' : 'Nothing here yet.'}
               </EmptyState></td></tr>
             )}
           </tbody>
         </table>
       </div>
+      )}
 
       {adding && <CompanyForm initial={{}} sources={sources || []} owners={owners || []} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); reload(); }} />}
       {openId && <CompanyView id={openId} sources={sources || []} owners={owners || []} onClose={closeView} onChanged={reload} />}

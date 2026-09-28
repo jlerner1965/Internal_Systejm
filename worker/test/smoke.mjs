@@ -1183,11 +1183,20 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   const { runWithEnv } = await import(path.join(workerDir, 'src/db.js'));
   const { morningJob } = await import(path.join(workerDir, 'src/morning.js'));
   await call('POST', '/api/tasks', { cookie: andrew, body: { title: 'Order banners', assignee_id: uid('shane'), due_on: '2000-01-02' } });
-  for (const hour of [13, 14, 15, 3]) {
+  // A lead of Andrew's, quiet for three weeks with nothing planned: going cold.
+  const quietLead = (await call('POST', '/api/customers', { cookie: andrew, body: { name: 'Quiet Quarry Co', owner_id: uid('andrew') } })).data;
+  raw.prepare(`UPDATE customers SET created_at = datetime('now', '-21 days') WHERE id = ?`).run(quietLead.id);
+  raw.prepare('DELETE FROM customer_activities WHERE customer_id = ?').run(quietLead.id);
+  for (const hour of [13, 14, 15, 16, 3]) {
     queries = 0;
     await runWithEnv(env, () => morningJob(hour));
     assert.ok(queries <= QUERY_CAP, `the ${hour}:00 job took ${queries} queries`);
   }
+  const nudge = raw.prepare(`SELECT * FROM inbox_items WHERE entity_type = 'customer' AND entity_id = ? AND user_id = ?`).get(quietLead.id, uid('andrew'));
+  assert.equal(nudge?.title, 'Going cold: Quiet Quarry Co', 'the owner hears a lead is going cold');
+  queries = 0;
+  await runWithEnv(env, () => morningJob(16));
+  assert.equal(raw.prepare(`SELECT COUNT(*) AS c FROM inbox_items WHERE entity_type = 'customer' AND entity_id = ?`).get(quietLead.id).c, 1, 'once a fortnight');
   const digest = raw.prepare(`SELECT * FROM notifications WHERE event = 'digest' AND ref_id = ?`).get(uid('shane'));
   assert.ok(digest, 'the digest went to Shane');
   assert.match(digest.subject, /Your AragoCor day: 2 tasks/);
@@ -1345,6 +1354,72 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   const fresh = (await call('POST', '/api/ads/setup/rotate', { cookie: shane, body: {} })).data.key;
   assert.equal((await script('GET')).status, 401, 'the old key is retired');
   assert.equal((await script('GET', undefined, fresh)).status, 200);
+
+  // The script gone quiet for two days: raised once by the sweep.
+  raw.prepare(`INSERT INTO sync_runs (source, ok, message, ran_at) VALUES ('google_ads', 1, 'fine', datetime('now', '-3 days'))`).run();
+  const { runWithEnv } = await import(path.join(workerDir, 'src/db.js'));
+  const { morningJob } = await import(path.join(workerDir, 'src/morning.js'));
+  for (let i = 0; i < 2; i++) await runWithEnv(env, () => morningJob(13));
+  assert.equal(raw.prepare(`SELECT COUNT(*) AS c FROM notifications WHERE event = 'ads.stopped'`).get().c, 1, 'the stopped script is raised once');
+}
+
+// ---- The sales engine: scores, win / loss --------------------------------------
+{
+  const QUERY_CAP = 45;
+  const listed = await call('GET', '/api/customers', { cookie: andrew });
+  assert.ok(listed.queries <= QUERY_CAP, `the company list took ${listed.queries} queries`);
+  assert.ok(listed.data.every((c) => Number.isInteger(c.score) && ['hot', 'warm', 'cool'].includes(c.score_band)), 'every company carries its score');
+  const western = listed.data.find((c) => c.name === 'Western Landscape Supply');
+  const view = (await call('GET', `/api/customers/${western.id}`, { cookie: andrew })).data;
+  assert.equal(view.score, western.score);
+  assert.ok(view.score_reasons.length > 0, 'and the view says why');
+  const insights = await call('GET', '/api/customers/insights?days=365', { cookie: andrew });
+  assert.equal(insights.status, 200, JSON.stringify(insights.data));
+  assert.ok(insights.queries <= QUERY_CAP, `insights took ${insights.queries} queries`);
+  assert.ok(insights.data.quotes.decided >= 1, 'the quotes answered above are counted');
+  assert.ok(Array.isArray(insights.data.by_source) && Array.isArray(insights.data.insights));
+}
+
+// ---- Documents to customers: from the person, the file attached, logged -------
+{
+  const QUERY_CAP = 45;
+  const ctx = (await call('GET', `/api/documents/${qDoc.data.id}/email`, { cookie: andrew })).data;
+  assert.equal(ctx.mail_ready, false);
+  assert.match(ctx.file.filename, /^QTE-\d{4}-\d{4}\.pdf$/);
+  const notYet = await call('POST', `/api/documents/${qDoc.data.id}/email`, { cookie: andrew, body: { to: 'buyer@geo.example', subject: 'Quote', message: 'Hi' } });
+  assert.equal(notYet.status, 409, 'nothing pretends to go without mail connected');
+  const realFetch = globalThis.fetch;
+  const mailed = [];
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).startsWith('https://api.resend.com/')) {
+      mailed.push(JSON.parse(opts.body));
+      return new Response('{"id":"re_1"}', { status: 200 });
+    }
+    return realFetch(url, opts);
+  };
+  env.RESEND_API_KEY = 're_smoke';
+  try {
+    await call('PUT', '/api/people/me', { cookie: andrew, body: { email: 'andrew@aragocorminerals.com' } });
+    const sent = await call('POST', `/api/documents/${qDoc.data.id}/email`, { cookie: andrew, body: {
+      to: 'Buyer@GEO.example', cc_me: true, subject: `Quotation ${qIssued.data.doc_number}`, message: 'Hello,\n\nOur quotation is attached.',
+    } });
+    assert.equal(sent.status, 200, JSON.stringify(sent.data));
+    assert.ok(sent.queries <= QUERY_CAP, `sending a document took ${sent.queries} queries`);
+    assert.deepEqual(sent.data.to_emails, ['buyer@geo.example']);
+    const m = mailed.at(-1);
+    const sender = String(raw.prepare(`SELECT value FROM settings WHERE key = 'notify_from'`).get()?.value || 'system@aragocorminerals.com').match(/[^<\s]+@[^>\s]+/)[0];
+    assert.equal(m.from, `Andrew at AragoCor Minerals <${sender}>`, 'the person’s name at the configured address');
+    assert.equal(m.reply_to, 'andrew@aragocorminerals.com');
+    assert.deepEqual(m.cc, ['andrew@aragocorminerals.com']);
+    assert.equal(m.attachments[0].filename, `${qIssued.data.doc_number}.pdf`);
+    assert.deepEqual(Buffer.from(m.attachments[0].content, 'base64'), Buffer.from(FAKE_PDF, 'base64'), 'the file as issued, out of R2');
+    const geoView = (await call('GET', `/api/customers/${geo.id}`, { cookie: andrew })).data;
+    assert.ok(geoView.activities.some((a) => a.kind === 'email' && a.summary.startsWith(`Emailed quote ${qIssued.data.doc_number} to buyer@geo.example`)));
+    assert.equal((await call('GET', `/api/documents/${qDoc.data.id}/email`, { cookie: shane })).data.history.length, 1);
+  } finally {
+    globalThis.fetch = realFetch;
+    delete env.RESEND_API_KEY;
+  }
 }
 
 // ---- Backup: every table, in an order that restores -------------------------

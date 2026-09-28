@@ -141,6 +141,15 @@ export async function loadTasks(user, isManager, isAdmin) {
     detail: preview(steps, (c) => `${c.name} · ${c.next_step}`),
     late: steps.some((c) => c.next_step_at < today),
   });
+  // Your leads gone quiet: no call, email or note for two weeks, and nothing
+  // planned (server/src/hub.js goingCold nudges the same ones).
+  const coldSince = plusDays(today, -14);
+  const cold = companies.filter((c) => !c.closed_reason && c.owner_id === user.id && (c.pipeline_stage || 'prospect') !== 'customer'
+    && !c.next_step_at && String(c.last_touch_at || c.created_at || '').slice(0, 10) <= coldSince);
+  add('lead-cold', cold, 'lead going cold', 'leads going cold', '/customers?whose=mine', {
+    area: 'leads',
+    detail: `${preview(cold, (c) => c.name)} — no contact for two weeks, nothing planned`,
+  });
   // Leads nobody owns yet — a website form waiting for someone to pick it up.
   if (isManager) {
     const unowned = companies.filter((c) => !c.closed_reason && !c.owner_id && (c.pipeline_stage || 'prospect') === 'prospect' && c.source);

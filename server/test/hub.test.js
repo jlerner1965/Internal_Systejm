@@ -269,3 +269,34 @@ test('the morning digest: what is yours today, once a day, and nothing when ther
   assert.equal(logged.length, 1);
   assert.deepEqual(JSON.parse(logged[0].to_emails), ['priya@aragocorminerals.com']);
 });
+
+test('going cold: an owner hears about their quiet open leads — once a fortnight — and the digest lists them', async () => {
+  run('DELETE FROM inbox_items');
+  run('DELETE FROM lead_nudges');
+  const priya = idOf('priya');
+  // Quiet for three weeks, nothing planned: cold. Quiet but with a call booked ahead: not cold.
+  const quiet = (await as.andrew('POST', '/customers', { name: 'Quiet Quarry Co', owner_id: priya, source: 'trade_show' })).body;
+  const planned = (await as.andrew('POST', '/customers', { name: 'Planned Pumice LLC', owner_id: priya, next_step: 'Call back', next_step_at: addDays(today(), 3) })).body;
+  const touched = (await as.andrew('POST', '/customers', { name: 'Chatty Calcite Inc', owner_id: priya })).body;
+  run(`UPDATE customers SET created_at = datetime('now', '-21 days') WHERE id IN (?, ?, ?)`, quiet.id, planned.id, touched.id);
+  run(`DELETE FROM customer_activities WHERE customer_id IN (?, ?, ?)`, quiet.id, planned.id, touched.id);
+  await as.priya('POST', `/customers/${touched.id}/activities`, { kind: 'call', summary: 'Good chat about glass batch specs' });
+
+  const nudged = hub.goingCold();
+  assert.deepEqual(nudged.map((n) => n.id).filter((id) => [quiet.id, planned.id, touched.id].includes(id)), [quiet.id]);
+  const item = inboxOf('priya').find((i) => i.entity_id === quiet.id);
+  assert.equal(item.title, 'Going cold: Quiet Quarry Co');
+  assert.match(item.body, /No call, email or note for 21 days, and no next step planned/);
+  assert.equal(item.link, `/customers?open=${quiet.id}`);
+  assert.equal(hub.goingCold().filter((n) => n.id === quiet.id).length, 0, 'once a fortnight');
+  // A closed lead is not nudged.
+  await as.andrew('POST', `/customers/${quiet.id}/close`, { reason: 'Bought elsewhere' });
+  run('DELETE FROM lead_nudges');
+  assert.equal(hub.goingCold().filter((n) => n.id === quiet.id).length, 0);
+  await as.andrew('POST', `/customers/${quiet.id}/reopen`);
+  run(`DELETE FROM customer_activities WHERE customer_id = ?`, quiet.id);
+
+  const d = hub.digestFor(hub.person(priya), today());
+  assert.match(d.body, /Going cold \(1\) — no contact for two weeks and nothing planned:\n  • Quiet Quarry Co: 21 days quiet/);
+  assert.match(d.subject, /1 going cold/);
+});

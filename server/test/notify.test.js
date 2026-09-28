@@ -177,7 +177,7 @@ test('a mail problem never fails the request that raised it', async () => {
     global.fetch = realFetch;
     delete process.env.RESEND_API_KEY;
   }
-  assert.equal(notify.EVENTS.length, 11);
+  assert.equal(notify.EVENTS.length, 12);
   assert.ok(get('SELECT value FROM settings WHERE key = ?', 'spend_review_amount'));
 });
 
@@ -218,3 +218,18 @@ test('a manager connects mail from the page: the key is kept but never shown, ma
   assert.equal((await shane('POST', '/notify/test', { email: 'me@example.com' })).body.status, 'logged');
 });
 
+
+test('the Google Ads script gone quiet for two days is raised once for each time it stops', async () => {
+  run(`INSERT INTO sync_runs (source, ok, message, ran_at) VALUES ('google_ads', 1, 'fine', datetime('now', '-3 days'))`);
+  const first = (await shane('POST', '/notify/sweep')).body;
+  const stopped = first.filter((n) => n.event === 'ads.stopped');
+  assert.equal(stopped.length, 1);
+  assert.match(stopped[0].subject, /Google Ads has stopped syncing/);
+  assert.equal((await shane('POST', '/notify/sweep')).body.filter((n) => n.event === 'ads.stopped').length, 0, 'once');
+  // It runs again, then stops again: a new alert.
+  run(`INSERT INTO sync_runs (source, ok, message, ran_at) VALUES ('google_ads', 1, 'fine', datetime('now', '-50 hours'))`);
+  assert.equal((await shane('POST', '/notify/sweep')).body.filter((n) => n.event === 'ads.stopped').length, 1);
+  // Running as it should: nothing.
+  run(`INSERT INTO sync_runs (source, ok, message) VALUES ('google_ads', 1, 'fine')`);
+  assert.equal((await shane('POST', '/notify/sweep')).body.filter((n) => n.event === 'ads.stopped').length, 0);
+});

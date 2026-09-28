@@ -168,8 +168,12 @@ export const GUIDES = [
       'When a company will not buy, **Not a fit…** with the reason — spec, price, freight, timing, competitor. That is the market intelligence.',
       '**Came from** on a company shows where a website lead found us: Google Ads (with the campaign, the search and the page they landed on) or the campaign tags of their first visit. It is filled in by the website; a Google Ads lead is marked **from Google Ads** by itself.',
       '**Told Google Ads** on a company from an ad click shows what Google has heard about it. A good call, a real spec, a buyer with budget: **Mark qualified** tells Google that click was worth paying for.',
+      '**Board** shows the pipeline as columns — Lead, Sampling, Spec approved, Customer — the hottest leads on top, with what each quote is worth. **Mine** narrows the list or the board to your own; **Hottest first** and **Quietest first** reorder the list.',
+      '**Insights** — what turns into business: which sources and markets become customers, why quotes are declined and companies lost, what samples lead to, and how long a customer takes. Choose the period at the top.',
     ],
     rules: [
+      'Every open lead has a **score** out of 100 — hot from 60, warm from 35 — from where it came from, a company email and a named contact, a sample asked for or passed, a quote waiting, and how recently anyone talked to them. **Why it scores** on the company lists every point, so nobody has to trust a number they cannot read.',
+      'A lead of yours with no call, email or note for two weeks and nothing planned is **going cold**: it lands in your inbox (once a fortnight at most), your morning email and **Needs you**. A dated next step keeps it off.',
       'The stage moves by itself: a sample request makes a lead Sampling; a spec approval or a trial order moves it on to Customer. Nobody edits it by hand.',
       'Not a fit keeps the company and its history; it just leaves the active list. **Reopen** brings it back.',
       'A company with invoices or samples cannot be deleted; mark it not a fit instead.',
@@ -214,9 +218,11 @@ export const GUIDES = [
     steps: [
       '**New quote** — the customer, how long it is valid, the priced lines. Anyone can draft one; the preview is the document.',
       'A manager issues it — that is the sign-off; nobody else has to vote. It goes out with its number and the team hears about it.',
+      '**Email** sends it to the customer from here: their people are listed, the words are written for you, and the PDF goes as it was issued — from your name, with replies coming to you. It is noted on the company’s timeline.',
       'When the customer answers, mark it **Accepted** or **Declined…** with the reason. **Raise invoice** turns an accepted quote into a real invoice with the same lines.',
     ],
     rules: [
+      '**Win / loss** at the top: how many answered quotes are won, what was won and lost, what waits, and the reasons quotes are declined — sorted by their words into price, freight, spec, timing and competitor, with what to do about the biggest.',
       'A quote with no answer for a week, or about to run out, shows in **Needs you** for whoever drafted it — and for managers.',
       'Declined needs the reason — spec, price, freight, timing, competitor. That is the market intelligence.',
       'An accepted quote moves its company on to Customer. A quote is never edited once sent; a wrong one is voided on Documents and a new one issued.',
@@ -230,6 +236,7 @@ export const GUIDES = [
       'Search, or filter by type, status, customer or date. Click a row to see its approvals, every saved version and a preview.',
       '**Add a file** — file a COA, a certificate, a signed contract or a presentation, as a PDF or a photo. Anyone can.',
       'Quotes are built and answered on **Quotes**; every one is listed here as well.',
+      'An issued quote, invoice or data sheet: **Email to customer** sends it with the file attached, from your name, and keeps a record of every send on the document. Without mail connected (Settings → Notify), it offers the file and your own email app instead.',
       'Managers: **New data sheet** — a technical data sheet. It needs a technical review before it is issued.',
     ],
     rules: [
@@ -379,6 +386,8 @@ export const GLOSSARY = [
   ['Impressions', 'How many times an ad was shown (“Impr.” in Google Ads).'],
   ['Issued', 'Official: numbered, approved and filed. An issued document is voided, never edited or deleted.'],
   ['Key event', 'Something on the website Google Analytics counts as a result, such as sending the contact form. Google used to call these conversions.'],
+  ['Going cold', 'An open lead with no call, email or note for two weeks and no next step planned. Its owner is reminded.'],
+  ['Lead score', 'How close a lead is to buying, out of 100, from what is on its record — hot from 60, warm from 35. Each company shows the points behind it.'],
   ['Lot number', 'Which production batch a sample came from. It goes on the COA.'],
   ['Negative keyword', 'A word or phrase added in Google Ads so the ads are not shown to people who search it — for searches that click but never buy.'],
   ['Offline conversion', 'Business that happens after the click, away from the website — a sample shipped, a quote accepted, a customer who paid — reported back to Google Ads by the click it came from.'],
@@ -393,4 +402,5 @@ export const GLOSSARY = [
   ['Users', 'The number of different people who visited the website (“Active users” in Google Analytics).'],
   ['Views', 'Pages viewed on the website, counting every repeat.'],
   ['Void', 'Withdrawn. A voided document keeps its number and stays in the list, struck through.'],
+  ['Win rate', 'Of the quotes that got an answer — accepted, declined or expired — the share accepted.'],
 ];

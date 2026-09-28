@@ -12,7 +12,7 @@ const { bad, isStr, isNonNeg, isNum, isDate, isId } = require('../validate');
 // the 409 message when a UNIQUE column collides. `listParams` supplies the
 // values for any `?` in `listSql` at request time (today's date, for one).
 function crudRouter({
-  table, orderBy = 'name', listSql, listParams, parse, inUse, after,
+  table, orderBy = 'name', listSql, listParams, listMap, parse, inUse, after,
   conflict = 'A record with that name/code already exists',
   writeRole = 'manager', deleteRole = writeRole,
 }) {
@@ -22,8 +22,10 @@ function crudRouter({
 
   const byId = (id) => get(`SELECT * FROM ${table} WHERE id = ?`, id);
 
+  // `listMap(rows)` finishes the list in code — the lead score, for one.
   router.get('/', (req, res) => {
-    res.json(listSql ? all(listSql, ...(listParams ? listParams() : [])) : all(`SELECT * FROM ${table} ORDER BY ${orderBy}`));
+    const rows = listSql ? all(listSql, ...(listParams ? listParams() : [])) : all(`SELECT * FROM ${table} ORDER BY ${orderBy}`);
+    res.json(listMap ? listMap(rows) : rows);
   });
 
   router.post('/', requireRole(writeRole), (req, res) => {
@@ -203,6 +205,10 @@ const customers = crudRouter({
   table: 'customers',
   // Every company with its lead details and what has happened with it.
   listSql: `SELECT * FROM (${leads.LIST_SQL}) ORDER BY name COLLATE NOCASE`,
+  listMap: (rows) => {
+    const day = require('../validate').today();
+    return rows.map((r) => leads.withScore(r, day));
+  },
   // Adding a company is a sales step: anyone. Managers delete.
   writeRole: 'staff',
   deleteRole: 'manager',

@@ -23,12 +23,209 @@ export const LIST_SQL = `
          (SELECT COUNT(*) FROM samples s WHERE s.customer_id = c.id) AS sample_count,
          (SELECT COUNT(*) FROM documents d WHERE d.doc_type = 'quote' AND d.linked_type = 'customer' AND d.linked_id = c.id AND d.status != 'void') AS quote_count,
          (SELECT COUNT(*) FROM invoices i WHERE i.customer_id = c.id AND i.status != 'void') AS invoice_count,
-         (SELECT MAX(a.happened_at) FROM customer_activities a WHERE a.customer_id = c.id) AS last_activity_at
+         (SELECT MAX(a.happened_at) FROM customer_activities a WHERE a.customer_id = c.id) AS last_activity_at,
+         (SELECT MAX(a.happened_at) FROM customer_activities a WHERE a.customer_id = c.id AND a.kind != 'system') AS last_touch_at,
+         (SELECT COUNT(*) FROM customer_activities a WHERE a.customer_id = c.id AND a.kind != 'system' AND a.happened_at >= date('now', '-14 days')) AS touches_14d,
+         (SELECT COUNT(*) FROM contacts ct WHERE ct.customer_id = c.id) AS contact_count,
+         (SELECT COUNT(*) FROM samples s WHERE s.customer_id = c.id AND s.status IN ('shipped', 'closed')) AS samples_shipped,
+         (SELECT COUNT(*) FROM samples s WHERE s.customer_id = c.id AND s.outcome IN ('spec_approved', 'trial_order')) AS samples_passed,
+         (SELECT IFNULL(SUM(d.amount), 0) FROM documents d
+           WHERE d.doc_type = 'quote' AND d.linked_type = 'customer' AND d.linked_id = c.id AND d.status = 'issued'
+             AND NOT EXISTS (SELECT 1 FROM quote_outcomes qo WHERE qo.document_id = d.id)
+             AND NOT EXISTS (SELECT 1 FROM documents cv WHERE cv.source_document_id = d.id AND cv.status != 'void')) AS open_quote_value,
+         (SELECT COUNT(*) FROM quote_outcomes qo JOIN documents d ON d.id = qo.document_id
+           WHERE qo.outcome = 'accepted' AND d.linked_type = 'customer' AND d.linked_id = c.id) AS quotes_won
     FROM customers c
     LEFT JOIN lead_details l ON l.customer_id = c.id
     LEFT JOIN users u ON u.id = l.owner_id`;
 
-export const listCompanies = () => all(`${LIST_SQL} ORDER BY c.name COLLATE NOCASE`);
+// ---- the lead score (server/src/leads.js has the reasoning) ---------------------
+const SCORE_SOURCE = {
+  referral: [15, 'Came by referral'], sample_request: [15, 'Came asking for a sample'],
+  website: [10, 'Came through the website form'], ads: [10, 'Came from Google Ads'], trade_show: [10, 'Met at a trade show'],
+};
+const FREE_MAIL = /^(gmail|googlemail|yahoo|ymail|hotmail|outlook|live|msn|aol|icloud|me|mac|proton|protonmail|gmx|mail|yandex|zoho|comcast|att|sbcglobal|verizon)\.[a-z.]+$/i;
+const scoreBand = (score) => (score >= 60 ? 'hot' : score >= 35 ? 'warm' : 'cool');
+const daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${String(from).slice(0, 10)}T00:00:00Z`)) / 864e5);
+
+export function leadScore(c, todayISO = today()) {
+  const reasons = [];
+  const add = (points, text) => reasons.push({ points, text });
+  if (SCORE_SOURCE[c.source]) add(...SCORE_SOURCE[c.source]);
+  const domain = String(c.email || '').split('@')[1] || '';
+  if (domain && !FREE_MAIL.test(domain)) add(10, 'A company email address');
+  else if (domain) add(3, 'An email address');
+  if (c.contact_count > 0 || c.contact_name) add(5, 'A named contact');
+  if (c.ask) add(5, 'Said what they need');
+  if (c.sample_count > 0) add(15, 'Asked for a sample');
+  if (c.samples_shipped > 0) add(5, 'Has a sample in hand');
+  if (c.samples_passed > 0) add(15, 'A sample passed their spec');
+  if (c.open_quote_value > 0) add(10, 'A quote waiting on their answer');
+  if (c.quotes_won > 0) add(20, 'Accepted a quote');
+  if (c.touches_14d >= 2) add(10, 'Talking this fortnight');
+  else if (c.touches_14d === 1) add(5, 'In touch this fortnight');
+  const quiet = daysBetween(c.last_touch_at || c.created_at, todayISO);
+  if (quiet > 60) add(-20, `No contact for ${quiet} days`);
+  else if (quiet > 30) add(-10, `No contact for ${quiet} days`);
+  if (c.next_step_at && c.next_step_at < todayISO) add(-5, 'Its next step is overdue');
+  else if (c.next_step && c.next_step_at) add(5, 'A dated next step');
+  const score = Math.max(0, Math.min(100, reasons.reduce((s, r) => s + r.points, 0)));
+  return { score, band: scoreBand(score), reasons };
+}
+
+/** A list row with its score. */
+export const withScore = (row, todayISO = today()) => {
+  const { score, band } = leadScore(row, todayISO);
+  return { ...row, score, score_band: band };
+};
+
+export const listCompanies = async () => {
+  const day = today();
+  return (await all(`${LIST_SQL} ORDER BY c.name COLLATE NOCASE`)).map((r) => withScore(r, day));
+};
+
+// ---- what turns into business ------------------------------------------------------
+// Win / loss over a period: the quotes answered and why they were declined,
+// why companies were not a fit, what samples led to, which sources and
+// segments become customers, and how long that takes — the numbers, then
+// the few things they say in plain words. Loss reasons are free text; each is
+// sorted into a kind by its words. The Worker port has the same kinds.
+export const LOSS_KINDS = [
+  { key: 'competitor', label: 'A competitor', re: /competitor|went with|another supplier|other supplier|incumbent|elsewhere|already (buy|use)/i, advice: 'Ask what won — price, grade or relationship — while it is fresh.' },
+  { key: 'freight', label: 'Freight', re: /freight|shipping|delivery|transport|logistic|distance|too far/i, advice: 'Quote delivered prices from the nearest stock point, or offer pickup.' },
+  { key: 'timing', label: 'Timing', re: /timing|later|next (year|quarter|season|month)|not now|delay|postpone|on hold/i, advice: 'Give these a dated next step — timing losses often come back.' },
+  { key: 'spec', label: 'Spec or quality', re: /spec|quality|grade|purity|particle|mesh|chemistry|test|lab|coa/i, advice: 'Send the data sheet and a sample before the quote, not after.' },
+  { key: 'price', label: 'Price', re: /price|expensive|cost|cheaper|budget|margin|\$/i, advice: 'Check the price against the market, or lead with what the grade does for them.' },
+];
+const lossKind = (text) => LOSS_KINDS.find((k) => k.re.test(String(text || ''))) || null;
+
+function groupLosses(rows) {
+  const out = new Map();
+  for (const r of rows) {
+    const kind = r.kind ? LOSS_KINDS.find((k) => k.key === r.kind) : lossKind(r.reason);
+    const key = kind?.key || 'other';
+    const g = out.get(key) || { key, label: kind?.label || 'Other', count: 0, examples: [] };
+    g.count += 1;
+    if (r.reason && g.examples.length < 3) g.examples.push(r.reason);
+    out.set(key, g);
+  }
+  return [...out.values()].sort((a, b) => b.count - a.count);
+}
+
+const median = (list) => {
+  if (!list.length) return null;
+  const s = [...list].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2);
+};
+const dollars = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
+const pct = (x) => `${Math.round(x * 100)}%`;
+
+const SOURCE_ROWS_SQL = (column) => `
+  SELECT l.${column} AS k, COUNT(*) AS leads,
+         SUM(EXISTS (SELECT 1 FROM samples s WHERE s.customer_id = c.id)) AS sampled,
+         SUM(c.pipeline_stage = 'customer') AS customers,
+         SUM(l.closed_reason IS NOT NULL) AS lost
+    FROM customers c LEFT JOIN lead_details l ON l.customer_id = c.id
+   WHERE c.created_at >= datetime('now', ?)
+   GROUP BY l.${column}`;
+
+function salesSentences(r) {
+  const out = [];
+  const q = r.quotes;
+  if (q.decided >= 3) {
+    out.push({ kind: q.win_rate >= 0.4 ? 'ok' : 'info', text: `You win ${pct(q.win_rate)} of the quotes that get an answer — ${q.accepted} of ${q.decided}${q.won_value ? `, ${dollars(q.won_value)} in all` : ''}.` });
+  }
+  const top = r.decline_reasons[0];
+  if (top && top.count >= 2 && top.key !== 'other') {
+    out.push({ kind: 'warn', text: `${top.label} is the most common reason quotes are declined (${top.count} of ${q.declined}). ${LOSS_KINDS.find((k) => k.key === top.key).advice}` });
+  }
+  if (q.open_waiting_long) {
+    out.push({ kind: 'warn', text: `${q.open_waiting_long === 1 ? 'A quote has' : `${q.open_waiting_long} quotes have`} waited over two weeks for an answer — a call decides more of them than another email.` });
+  }
+  // Sources with enough leads to say anything; "most often" only with two to compare.
+  const sources = r.by_source.filter((s) => s.leads >= 3 && s.key);
+  const converting = sources.filter((s) => s.customers > 0).sort((a, b) => b.conversion - a.conversion);
+  if (converting.length >= 2) {
+    out.push({ kind: 'ok', text: `${converting[0].label} leads become customers most often: ${pct(converting[0].conversion)} (${converting[0].customers} of ${converting[0].leads}).` });
+  } else if (converting.length === 1) {
+    out.push({ kind: 'info', text: `${converting[0].label}: ${pct(converting[0].conversion)} of its leads became customers (${converting[0].customers} of ${converting[0].leads}).` });
+  }
+  for (const s of sources.filter((x) => x.leads >= 5 && x.customers === 0)) {
+    out.push({ kind: 'info', text: `${s.label} brought ${s.leads} leads and no customer yet — worth a look at who they are.` });
+  }
+  const smp = r.samples;
+  if (smp.with_outcome >= 3) {
+    out.push({ kind: smp.positive / smp.with_outcome >= 0.5 ? 'ok' : 'info', text: `${pct(smp.positive / smp.with_outcome)} of samples with an outcome led to a spec approval or an order (${smp.positive} of ${smp.with_outcome}).` });
+  }
+  if (r.median_days_to_first_invoice) {
+    out.push({ kind: 'info', text: `A new customer takes a median of ${r.median_days_to_first_invoice} days from first contact to first invoice.` });
+  }
+  return out;
+}
+
+function shapeInsights(span, { quotes, closed, samples, sources, segments, speed }, day) {
+  const decided = quotes.filter((q) => q.outcome);
+  const won = decided.filter((q) => q.outcome === 'accepted');
+  const declined = decided.filter((q) => q.outcome === 'declined');
+  const lost = decided.filter((q) => q.outcome !== 'accepted');
+  const open = quotes.filter((q) => !q.outcome);
+  const sum = (list) => Math.round(list.reduce((t, q) => t + (Number(q.amount) || 0), 0) * 100) / 100;
+  const answered = decided.map((q) => daysBetween(q.issued_at, q.decided_at)).filter((d) => d >= 0);
+  const rows = (list, labelOf) => list.map((s) => ({
+    key: s.k || null, label: labelOf(s.k), leads: s.leads, sampled: s.sampled || 0, customers: s.customers || 0, lost: s.lost || 0,
+    conversion: s.leads ? (s.customers || 0) / s.leads : null,
+  })).sort((a, b) => b.leads - a.leads);
+  const r = {
+    days: span,
+    quotes: {
+      issued: quotes.length, decided: decided.length, accepted: won.length, declined: declined.length,
+      expired: decided.length - won.length - declined.length, open: open.length,
+      win_rate: decided.length ? won.length / decided.length : null,
+      won_value: sum(won), lost_value: sum(lost), open_value: sum(open),
+      open_waiting_long: open.filter((q) => daysBetween(q.issued_at, day) > 14).length,
+      median_days_to_answer: median(answered),
+    },
+    decline_reasons: groupLosses(declined.map((q) => ({ reason: q.reason }))),
+    not_fit_reasons: groupLosses(closed),
+    samples: {
+      with_outcome: samples.length,
+      positive: samples.filter((s) => s.outcome === 'spec_approved' || s.outcome === 'trial_order').length,
+      rejected: samples.filter((s) => s.outcome === 'rejected').length,
+      no_response: samples.filter((s) => s.outcome === 'no_response').length,
+      reasons: groupLosses(samples.filter((s) => s.outcome === 'rejected').map((s) => ({ kind: s.rejection_reason }))),
+    },
+    by_source: rows(sources, (k) => LEAD_SOURCES.find((x) => x.value === k)?.label || 'Not recorded'),
+    by_segment: rows(segments, (k) => k || 'Not recorded').slice(0, 8),
+    median_days_to_first_invoice: median(speed.map((s) => daysBetween(s.created_at, s.first_invoice)).filter((d) => d >= 0)),
+  };
+  r.insights = salesSentences(r);
+  return r;
+}
+
+/** What turns into business over the last `days` (a year unless asked). */
+export async function salesInsights(days = 365) {
+  const span = Math.max(30, Math.min(1095, Number(days) || 365));
+  const since = `-${span} days`;
+  const [quotes, closed, samples, sources, segments, speed] = await Promise.all([
+    all(
+      `SELECT d.id, d.amount, d.issued_at, qo.outcome, qo.reason, qo.decided_at
+         FROM documents d LEFT JOIN quote_outcomes qo ON qo.document_id = d.id
+        WHERE d.doc_type = 'quote' AND d.status = 'issued' AND d.issued_at >= datetime('now', ?)`,
+      since
+    ),
+    all(`SELECT closed_reason AS reason FROM lead_details WHERE closed_reason IS NOT NULL AND closed_at >= date('now', ?)`, since),
+    all(`SELECT outcome, rejection_reason FROM samples WHERE outcome IS NOT NULL AND closed_at >= date('now', ?)`, since),
+    all(SOURCE_ROWS_SQL('source'), since),
+    all(`${SOURCE_ROWS_SQL('segment')} HAVING l.segment IS NOT NULL ORDER BY leads DESC LIMIT 8`, since),
+    all(
+      `SELECT c.created_at, MIN(i.issue_date) AS first_invoice FROM customers c JOIN invoices i ON i.customer_id = c.id AND i.status != 'void'
+        WHERE c.created_at >= datetime('now', ?) GROUP BY c.id`,
+      since
+    ),
+  ]);
+  return shapeInsights(span, { quotes, closed, samples, sources, segments, speed }, today());
+}
 export const company = (id) => get(`${LIST_SQL} WHERE c.id = ?`, id);
 
 export async function companyView(id) {
@@ -62,7 +259,11 @@ export async function companyView(id) {
     get('SELECT * FROM lead_attribution WHERE customer_id = ?', id),
     all('SELECT milestone, status, note, value, converted_at, sent_at FROM ads_conversions WHERE customer_id = ? ORDER BY id', id),
   ]);
-  return { ...row, contacts, activities, samples, quotes, invoices, attribution: attribution || null, ads_reported: adsReported };
+  const { score, band, reasons } = leadScore(row);
+  return {
+    ...row, score, score_band: band, score_reasons: reasons,
+    contacts, activities, samples, quotes, invoices, attribution: attribution || null, ads_reported: adsReported,
+  };
 }
 
 export async function upsertLead(customerId, f, userId) {

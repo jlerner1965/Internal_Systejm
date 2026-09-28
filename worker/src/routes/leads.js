@@ -10,6 +10,9 @@ const router = new Hono();
 
 router.get('/sources', (c) => c.json(leads.LEAD_SOURCES));
 
+// What turns into business: win / loss, loss reasons, sources that convert.
+router.get('/insights', async (c) => c.json(await leads.salesInsights(c.req.query('days'))));
+
 // Who can own a lead: every active person, for the owner picker.
 router.get('/owners', async (c) => c.json(await all('SELECT id, full_name, role FROM users WHERE active = 1 ORDER BY full_name')));
 
