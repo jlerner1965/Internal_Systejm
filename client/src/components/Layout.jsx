@@ -23,6 +23,7 @@ const NAV = [
     items: [
       { to: '/customers', label: 'Leads & customers', icon: 'users' },
       { to: '/samples', label: 'Samples', icon: 'beaker' },
+      { to: '/quotes', label: 'Quotes', icon: 'invoice' },
       { to: '/documents', label: 'Documents', icon: 'folder' },
       { to: '/invoices', label: 'Invoices', icon: 'invoice' },
       // Website analytics and Google Ads, a tab each.

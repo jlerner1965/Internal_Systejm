@@ -185,10 +185,10 @@ function CompanyView({ id, sources, owners, onClose, onChanged }) {
 
       <div className="company-links">
         <span><strong>{c.samples.length}</strong> {c.samples.length === 1 ? 'sample' : 'samples'}{c.samples.length > 0 && <> · <Link to="/samples">open</Link></>}</span>
-        <span><strong>{c.quotes.length}</strong> {c.quotes.length === 1 ? 'quote' : 'quotes'}{c.quotes.length > 0 && <> · <Link to={`/documents?type=quote&customer_id=${c.id}`}>open</Link></>}</span>
+        <span><strong>{c.quotes.length}</strong> {c.quotes.length === 1 ? 'quote' : 'quotes'}{c.quotes.length > 0 && <> · <Link to="/quotes">open</Link></>}</span>
         <span><strong>{c.invoices.length}</strong> {c.invoices.length === 1 ? 'invoice' : 'invoices'}{c.invoices.length > 0 && <> · <Link to="/invoices">open</Link></>}</span>
         <Link className="btn small" to="/samples?new=1">Request a sample</Link>
-        <Link className="btn small" to="/documents?new=quote">New quote</Link>
+        <Link className="btn small" to="/quotes?new=1">New quote</Link>
       </div>
 
       {(c.samples.length > 0 || c.quotes.length > 0 || c.invoices.length > 0) && (

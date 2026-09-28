@@ -10,6 +10,7 @@ export const EVENTS = [
   { key: 'sample.waiting', group: 'Samples', label: 'A sample request has waited over a day', default: true },
   { key: 'quote.sent', group: 'Quotes', label: 'A quote is sent', default: true },
   { key: 'quote.accepted', group: 'Quotes', label: 'A quote is accepted', default: true },
+  { key: 'quote.declined', group: 'Quotes', label: 'A quote is declined', default: true },
   { key: 'quote.unanswered', group: 'Quotes', label: 'A quote has had no answer for a week', default: true },
   { key: 'spend.over', group: 'Spend', label: 'Spend is logged over the review figure', hint: 'The figure is set below', default: true },
   { key: 'ads.over_budget', group: 'Spend', label: 'Google Ads spend passes what was budgeted for the month', default: true },
@@ -123,6 +124,7 @@ export async function sweep(nowMs = Date.now()) {
        FROM documents d
       WHERE d.doc_type = 'quote' AND d.status = 'issued'
         AND NOT EXISTS (SELECT 1 FROM documents c WHERE c.source_document_id = d.id AND c.status != 'void')
+        AND NOT EXISTS (SELECT 1 FROM quote_outcomes qo WHERE qo.document_id = d.id)
         AND d.issued_at <= datetime('now', '-7 days')`
   );
   for (const q of quotes) {

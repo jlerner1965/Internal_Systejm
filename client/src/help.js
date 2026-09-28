@@ -39,7 +39,7 @@ export const ROLE_STARTS = [
     intro: 'Everything staff do, plus the sales records, budgets and settings.',
     steps: [
       'Work through **Needs you** on the dashboard: sample requests and documents waiting on you, samples to pull and ship, invoices past due.',
-      'Quote, then bill: **Documents → New quotation**, and when the customer accepts, **To invoice** turns it into a real invoice. **Record payment** when the money arrives.',
+      'Quote, then bill: **Quotes → New quote**, issue it, and when the customer accepts, **Raise invoice**. **Record payment** on Invoices when the money arrives.',
       'Keep customers and budgets current — and products and prices, under **Settings**.',
       'Each month, export the QuickBooks files for the bookkeeper, from Expenses & Budgets and from Invoices.',
     ],
@@ -142,13 +142,28 @@ export const GUIDES = [
     ],
   },
   {
+    id: 'quotes', path: '/quotes', section: 'Sales & marketing', ordered: true,
+    title: 'Quotes',
+    summary: 'Every quotation and what the customer said to it — waiting, accepted, declined or expired.',
+    steps: [
+      '**New quote** — the customer, how long it is valid, the priced lines. Anyone can draft one; the preview is the document.',
+      'A manager issues it — that is the sign-off; nobody else has to vote. It goes out with its number and the team hears about it.',
+      'When the customer answers, mark it **Accepted** or **Declined…** with the reason. **Raise invoice** turns an accepted quote into a real invoice with the same lines.',
+    ],
+    rules: [
+      'A quote with no answer for a week, or about to run out, shows in **Needs you** for whoever drafted it — and for managers.',
+      'Declined needs the reason — spec, price, freight, timing, competitor. That is the market intelligence.',
+      'An accepted quote moves its company on to Customer. A quote is never edited once sent; a wrong one is voided on Documents and a new one issued.',
+    ],
+  },
+  {
     id: 'documents', path: '/documents', section: 'Sales & marketing',
     title: 'Documents',
     summary: 'Every document the company produces or files: invoices, quotations, data sheets — and outside files such as COAs, certificates and signed contracts.',
     steps: [
       'Search, or filter by type, status, customer or date. Click a row to see its approvals, every saved version and a preview.',
       '**Add a file** — file a COA, a certificate, a signed contract or a presentation, as a PDF or a photo. Anyone can.',
-      'Managers: **New quotation** — build a priced quote, preview it and issue it. When the customer accepts, **To invoice** turns it into a real invoice.',
+      'Quotes are built and answered on **Quotes**; every one is listed here as well.',
       'Managers: **New data sheet** — a technical data sheet. It needs a technical review before it is issued.',
     ],
     rules: [

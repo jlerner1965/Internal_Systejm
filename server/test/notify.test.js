@@ -177,6 +177,6 @@ test('a mail problem never fails the request that raised it', async () => {
     global.fetch = realFetch;
     delete process.env.RESEND_API_KEY;
   }
-  assert.equal(notify.EVENTS.length, 10);
+  assert.equal(notify.EVENTS.length, 11);
   assert.ok(get('SELECT value FROM settings WHERE key = ?', 'spend_review_amount'));
 });

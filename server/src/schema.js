@@ -710,6 +710,19 @@ CREATE TABLE IF NOT EXISTS customer_activities (
 );
 CREATE INDEX IF NOT EXISTS idx_customer_activities ON customer_activities(customer_id, happened_at);
 
+-- What the customer said to a quote. A quote is a document (the register row
+-- holds its lines); its answer lives here so the register needs no new
+-- column. Accepted, declined with the reason, or expired; converting a quote
+-- to an invoice records accepted by itself. One row per quote.
+CREATE TABLE IF NOT EXISTS quote_outcomes (
+  document_id INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+  outcome TEXT NOT NULL CHECK (outcome IN ('accepted','declined','expired')),
+  reason TEXT,
+  decided_at TEXT NOT NULL,
+  decided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- Small editable numbers the system reads at run time — the spend figure that
 -- earns an email, for one. Key/value, edited on Settings → Notify.
 CREATE TABLE IF NOT EXISTS settings (

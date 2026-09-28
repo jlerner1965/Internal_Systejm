@@ -436,8 +436,7 @@ export default function Documents() {
         actions={
           <>
             <button className="btn" onClick={() => setUploading(true)} disabled={!customers}>Add a file</button>
-            {can('manager') && <button className="btn" onClick={() => setSheeting(true)}>New data sheet</button>}
-            {can('manager') && <button className="btn primary" onClick={() => setQuoting(true)}>New quotation</button>}
+            {can('manager') && <button className="btn primary" onClick={() => setSheeting(true)}>New data sheet</button>}
           </>
         }
       />
@@ -503,11 +502,7 @@ export default function Documents() {
                       Open
                     </button>
                   )}
-                  {can('manager') && d.doc_type === 'quote' && d.status === 'issued' && !d.converted_to_number && (
-                    <button className="btn small" onClick={() => setConverting(d)} title="Raise an invoice from this quotation">
-                      To invoice
-                    </button>
-                  )}
+
                   {can('manager') && d.status === 'issued' && (
                     <button className="btn small danger" onClick={() => setVoiding(d)} title="Void — reason required">Void</button>
                   )}

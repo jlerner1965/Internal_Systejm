@@ -23,7 +23,7 @@ export const BACKUP_TABLES = [
   'domains', 'asset_links',
   'web_reports', 'ad_campaigns', 'ad_results',
   'notify_recipients', 'settings',
-  'lead_details', 'customer_activities',
+  'lead_details', 'customer_activities', 'quote_outcomes',
 ];
 
 // Left out on purpose. These hold file bytes inside the row (receipt photos,

@@ -295,8 +295,8 @@ export default function Dashboard() {
 
   // Accounts by stage; a quote is "out" while it is issued and not yet an invoice.
   const stage = (s) => (customers || []).filter((c) => !c.closed_reason && (c.pipeline_stage || 'prospect') === s).length;
-  const quotesOut = (quotes || []).filter((q) => q.status === 'issued' && !q.converted_to_number);
-  const quotesWon = (quotes || []).filter((q) => q.converted_to_number).length;
+  const quotesOut = (quotes || []).filter((q) => q.status === 'issued' && !q.converted_to_number && !q.outcome);
+  const quotesWon = (quotes || []).filter((q) => q.converted_to_number || q.outcome === 'accepted').length;
 
   // Last month's marketing, and the month before it for the comparison.
   const lastMonth = prevMonth(todayISO().slice(0, 7));
@@ -334,8 +334,8 @@ export default function Dashboard() {
           <Tile to="/samples" icon="beaker" label="Samples in pipeline" value={samplePipeline} alert={lateIn('samples')}
             sub={`${samples.pipeline.requested} to approve · ${samples.overdue.length} overdue · ${plural(samples.followupsDue.length, 'follow-up')} due`} />
         )}
-        <Tile to="/documents?type=quote" icon="folder" label="Quotes out" value={quotesOut.length}
-          sub={`${fmtMoneyCompact(quotesOut.reduce((sum, q) => sum + (q.amount || 0), 0))} waiting on an answer · ${quotesWon} became invoices`} />
+        <Tile to="/quotes" icon="invoice" label="Quotes out" value={quotesOut.length} alert={lateIn('quotes')}
+          sub={`${fmtMoneyCompact(quotesOut.reduce((sum, q) => sum + (q.amount || 0), 0))} waiting on an answer · ${quotesWon} accepted`} />
         <Tile to="/invoices" icon="invoice" label="Outstanding receivables" value={fmtMoneyCompact(kpis.unpaidAmount)}
           sub={plural(kpis.unpaidCount, 'open invoice') + (kpis.overdueInvoiceCount > 0 ? ` · ${kpis.overdueInvoiceCount} overdue` : '')}
           alert={lateIn('invoices')} />
@@ -350,8 +350,8 @@ export default function Dashboard() {
             pendingSpend > 0 && `${fmtMoneyCompact(pendingSpend)} pending`,
             kpis.draftExpenseCount > 0 && plural(kpis.draftExpenseCount, 'draft'),
           ].filter(Boolean).join(' · ') || 'approved so far'} />
-        <Tile to="/documents?status=pending_approval" icon="check" label="Documents to sign off" value={(quotes || []).filter((q) => q.status === 'pending_approval').length}
-          sub="quotes waiting for approval" />
+        <Tile to="/quotes?state=draft" icon="check" label="Quotes to issue" value={(quotes || []).filter((q) => q.status === 'draft').length}
+          sub="drafted, waiting for a manager to issue" />
       </div>
 
       <div className="dash-columns">

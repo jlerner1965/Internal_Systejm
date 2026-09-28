@@ -284,20 +284,9 @@ assert.equal(dDoc.status, 200, JSON.stringify(dDoc.data));
 assert.equal(dDoc.data.amount, 3000, 'the amount is read from the invoice, not taken from the request');
 assert.equal(dDoc.data.doc_number, null, 'no number at draft');
 assert.equal(dDoc.data.brand_version, 1, 'brand pinned at generation');
-assert.equal(dDoc.data.requirement.count, 2, '$3,000 needs two approvers');
-
-// issue is refused until the tier is satisfied
-const early = await call('POST', `/api/documents/${dDoc.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } });
-assert.equal(early.status, 409);
-
-await call('POST', `/api/documents/${dDoc.data.id}/submit`, { cookie: shane });
-const selfApprove = await call('POST', `/api/documents/${dDoc.data.id}/approve`, { cookie: shane });
-assert.equal(selfApprove.status, 409, 'no self-approval (policy §4)');
-
-const donald = await login('donald'); // an executive, for the two-approver tier
-await call('POST', `/api/documents/${dDoc.data.id}/approve`, { cookie: donald });
-const second = await call('POST', `/api/documents/${dDoc.data.id}/approve`, { cookie: nick });
-assert.equal(second.data.satisfied, true);
+assert.equal(dDoc.data.requirement.count, 0, 'an invoice waits for no vote — the manager issuing it is the sign-off');
+assert.equal((await call('POST', `/api/documents/${dDoc.data.id}/approve`, { cookie: nick })).status, 409, 'a vote is refused, not counted');
+const donald = await login('donald');
 
 assert.equal((await call('POST', `/api/documents/${dDoc.data.id}/issue`, { cookie: andrew, body: { file_base64: FAKE_PDF, file_format: 'pdf' } })).status,
   403, 'staff cannot issue');
@@ -335,7 +324,7 @@ const bigClaim = await call('POST', '/api/documents', { cookie: andrew, body: {
   payload: { lines: [{ description: 'Bulk', quantity: 1000, unitPrice: 250 }], total: 0 },
 } });
 assert.equal(bigClaim.data.amount, 250000, 'a quote is priced from its lines');
-assert.equal(bigClaim.data.requirement.count, 3, 'so a $250,000 quote cannot claim the no-approval tier');
+assert.equal(bigClaim.data.requirement.count, 0, 'and waits for no vote');
 const quote = await call('POST', '/api/documents', { cookie: shane, body: {
   doc_type: 'quote', title: 'Quotation', payload: { lines: [{ description: 'Pallet', quantity: 1, unitPrice: 200 }] },
 } });
@@ -413,11 +402,6 @@ assert.equal(qDoc.data.payload.lines.length, 2, 'the quote keeps its lines on th
 assert.equal(raw.prepare('SELECT COUNT(*) c FROM invoices').get().c, invoicesBeforeQuote,
   'drafting a quote bills nobody');
 
-// $25,850 needs three approvals, two of them executives
-await call('POST', `/api/documents/${qDoc.data.id}/submit`, { cookie: shane });
-for (const who of [donald, nick, await login('amit')]) {
-  await call('POST', `/api/documents/${qDoc.data.id}/approve`, { cookie: who, body: {} });
-}
 const qIssued = await call('POST', `/api/documents/${qDoc.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } });
 assert.equal(qIssued.status, 200, JSON.stringify(qIssued.data));
 assert.match(qIssued.data.doc_number, /^QTE-\d{4}-\d{4}$/, 'a quote takes a QTE number from the register');
@@ -994,6 +978,35 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   const rotated = (await call('POST', '/api/notify/inbound/rotate', { cookie: shane, body: {} })).data;
   assert.equal((await inbound({ company: 'X' }, { 'X-Inbound-Key': key })).status, 401, 'the old key is retired');
   assert.equal((await inbound({ company: 'Rotated Co' }, { 'X-Inbound-Key': rotated.key })).status, 201);
+}
+
+// ---- Quotes: the customer's answer ------------------------------------------------
+{
+  const western = (await call('GET', '/api/customers', { cookie: andrew })).data.find((c) => c.name === 'Western Landscape Supply');
+  const draftQ = await call('POST', '/api/documents', { cookie: andrew, body: {
+    doc_type: 'quote', title: 'Quotation — Western', linked_type: 'customer', linked_id: western.id,
+    payload: { validUntil: '2031-03-01', lines: [{ description: 'Pallet', quantity: 2, unitPrice: 600 }] },
+  } });
+  assert.equal(draftQ.status, 200, JSON.stringify(draftQ.data));
+  assert.equal(draftQ.data.requirement.count, 0, 'staff draft; nobody votes');
+  assert.equal((await call('POST', `/api/documents/${draftQ.data.id}/outcome`, { cookie: andrew, body: { outcome: 'accepted' } })).status, 409, 'no answer before it goes out');
+  await call('POST', `/api/documents/${draftQ.data.id}/number`, { cookie: shane });
+  const sentQ = await call('POST', `/api/documents/${draftQ.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } });
+  assert.equal(sentQ.status, 200, JSON.stringify(sentQ.data));
+  assert.equal((await call('POST', `/api/documents/${draftQ.data.id}/outcome`, { cookie: andrew, body: { outcome: 'declined' } })).status, 400, 'declined needs a reason');
+  const declinedQ = await call('POST', `/api/documents/${draftQ.data.id}/outcome`, { cookie: andrew, body: { outcome: 'declined', reason: 'Freight too high' } });
+  assert.equal(declinedQ.data.outcome, 'declined');
+  assert.equal(declinedQ.data.outcome_reason, 'Freight too high');
+  assert.equal((await call('DELETE', `/api/documents/${draftQ.data.id}/outcome`, { cookie: andrew })).status, 403);
+  assert.equal((await call('DELETE', `/api/documents/${draftQ.data.id}/outcome`, { cookie: shane })).data.outcome, null, 'a manager takes a slip back');
+  const acceptedQ = await call('POST', `/api/documents/${draftQ.data.id}/outcome`, { cookie: andrew, body: { outcome: 'accepted' } });
+  assert.equal(acceptedQ.data.outcome, 'accepted');
+  const westernView = (await call('GET', `/api/customers/${western.id}`, { cookie: andrew })).data;
+  assert.equal(westernView.pipeline_stage, 'customer', 'an accepted quote makes the company a customer');
+  assert.match(westernView.activities[0].summary, /accepted/);
+  assert.ok((await call('GET', '/api/notify/log', { cookie: andrew })).data.some((n) => n.event === 'quote.declined' && n.ref_id === draftQ.data.id), 'the team heard it was declined');
+  const listedQ = (await call('GET', '/api/documents?type=quote', { cookie: andrew })).data.find((q) => q.id === draftQ.data.id);
+  assert.equal(listedQ.outcome, 'accepted', 'the register carries the answer');
 }
 
 // ---- Backup: every table, in an order that restores -------------------------

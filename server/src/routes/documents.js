@@ -5,6 +5,7 @@ const { bad, isStr, isId } = require('../validate');
 const docs = require('../documents');
 const { loadBrandVersion, loadActiveBrand } = require('../brand');
 const notify = require('../notify');
+const leads = require('../leads');
 
 const router = express.Router();
 
@@ -231,8 +232,11 @@ router.post('/:id/issue', requireRole('manager'), (req, res) =>
       notify.raise('quote.sent', {
         ref: { type: 'document', id: doc.id },
         subject: `Quote sent: ${doc.title} (${doc.doc_number})`,
-        body: `${req.user.full_name} issued ${doc.title}, ${doc.doc_number}, for $${Number(doc.amount || 0).toFixed(2)}.\n\nOpen it: ${notify.link('/documents?type=quote')}`,
+        body: `${req.user.full_name} issued ${doc.title}, ${doc.doc_number}, for $${Number(doc.amount || 0).toFixed(2)}.\n\nOpen it: ${notify.link('/quotes')}`,
       });
+      if (doc.linked_type === 'customer' && doc.linked_id) {
+        leads.addActivity(doc.linked_id, { kind: 'system', summary: `Quote ${doc.doc_number} sent (${fmtMoney(doc.amount)})` }, req.user.id);
+      }
     }
     return doc;
   }));
@@ -244,15 +248,46 @@ router.post('/:id/revise', requireRole('manager'), (req, res) =>
 // module. The quote stays in the register and the two rows are linked.
 router.post('/:id/convert', requireRole('manager'), (req, res) =>
   handle(res, () => {
-    const quote = get('SELECT id, doc_number, title, amount FROM documents WHERE id = ?', Number(req.params.id));
+    const quote = get('SELECT id, doc_number, title, amount, linked_type, linked_id FROM documents WHERE id = ?', Number(req.params.id));
+    const answered = quote && get('SELECT outcome FROM quote_outcomes WHERE document_id = ?', quote.id)?.outcome === 'accepted';
     const made = docs.convertQuoteToInvoice(Number(req.params.id), req.body || {}, req.user.id);
-    notify.raise('quote.accepted', {
-      ref: { type: 'document', id: quote.id },
-      subject: `Quote accepted: ${quote.title} (${quote.doc_number})`,
-      body: `${quote.doc_number} for $${Number(quote.amount || 0).toFixed(2)} was accepted and is now invoice ${made.invoice_number}.\n\nOpen it: ${notify.link('/invoices')}`,
-    });
+    if (!answered) quoteTold(quote, 'accepted', null, req.user); // converting is the yes, unless it was recorded already
+    if (quote.linked_type === 'customer' && quote.linked_id) {
+      leads.addActivity(quote.linked_id, { kind: 'system', summary: `Invoice ${made.invoice_number} raised from quote ${quote.doc_number}` }, req.user.id);
+    }
     return made;
   }));
+
+// What the customer said. Anyone records it — it is a sales step; a manager
+// takes a slip back.
+router.post('/:id/outcome', (req, res) =>
+  handle(res, () => {
+    const b = req.body || {};
+    const doc = docs.recordOutcome(Number(req.params.id), b.outcome, b.reason, req.user.id);
+    quoteTold(doc, b.outcome, b.reason, req.user);
+    return doc;
+  }));
+router.delete('/:id/outcome', requireRole('manager'), (req, res) => handle(res, () => docs.clearOutcome(Number(req.params.id))));
+
+// A quote's moves on its company's timeline, and to whoever asked to hear.
+function quoteTold(doc, outcome, reason, user) {
+  if (doc.linked_type === 'customer' && doc.linked_id) {
+    leads.addActivity(doc.linked_id, {
+      kind: 'system',
+      summary: outcome === 'accepted' ? `Quote ${doc.doc_number} accepted (${fmtMoney(doc.amount)})`
+        : outcome === 'declined' ? `Quote ${doc.doc_number} declined: ${reason}`
+          : `Quote ${doc.doc_number} expired`,
+    }, user.id);
+  }
+  if (outcome === 'accepted' || outcome === 'declined') {
+    notify.raise(`quote.${outcome}`, {
+      ref: { type: 'document', id: doc.id },
+      subject: `Quote ${outcome}: ${doc.title} (${doc.doc_number})`,
+      body: `${doc.doc_number} for ${fmtMoney(doc.amount)} was ${outcome}${reason ? ` — ${reason}` : ''}.\n\nOpen it: ${notify.link('/quotes')}`,
+    });
+  }
+}
+const fmtMoney = (n) => `$${Number(n || 0).toFixed(2)}`;
 
 router.post('/:id/void', requireRole('manager'), (req, res) =>
   handle(res, () => docs.voidDocument(Number(req.params.id), req.body?.reason, req.user.id)));

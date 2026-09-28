@@ -175,11 +175,10 @@ brand record (palette, type, logo constraints, company block) that every
 template reads, so no document hardcodes a color or an address. Phase 1 ships
 invoice generation end to end — Generate on an invoice maps the Sales record
 into the template, previews the PDF in the browser (rendered client-side, no
-headless browser), routes issue through the **same policy §4 approval matrix**
-the expense module uses, then stores the file and writes the register row. The
-amount that picks the sign-off is worked out on the server — from the
-invoice's own lines, or a quote's priced lines — never taken from the browser,
-and only a manager issues. An invoice document carries **its invoice's own
+headless browser), then a manager issues it — that is the sign-off, no vote in between — and it
+stores the file and writes the register row. The amount the document commits
+to is worked out on the server — from the invoice's own lines, or a quote's
+priced lines — never taken from the browser, and only a manager issues. An invoice document carries **its invoice's own
 number** rather than a second identifier. Numbers are allocated at issue so
 abandoned drafts burn none: the number is reserved when the manager clicks
 Issue, just before the final PDF is drawn, so the issued file prints it;
@@ -198,8 +197,19 @@ the index: object key, original filename, size, content type, uploader, when,
 and version. Every version is kept and stays downloadable; a reissue never
 overwrites the file a customer already has.
 
-**Quotations** are built in the Documents module (customer, validity period,
-priced line items), previewed live, and issued through the same approval matrix.
+**Quotes** — every quotation and what the customer said to it. Anyone drafts
+one (the preview is the document); a manager issues it, and that is the
+sign-off — no vote in between, which is also true of invoices now. Then it
+waits on an answer: **accepted** (an invoice is raised from it, the company
+moves on to Customer), **declined** with the reason, or **expired** when its
+validity runs out. The answer lives beside the register row
+(`quote_outcomes`); the company's timeline records the quote sent, answered
+and invoiced; Needs you chases a quote with no answer for a week or about to
+run out. A technical data sheet still needs a review before issue, because it
+carries lab claims.
+
+**Quotations** are built on the Quotes page (customer, validity period,
+priced line items), previewed live, and issued by a manager.
 A quote has no Sales record behind it — it commits to nothing and bills nobody —
 so its line items live on the document, which is what lets an accepted quote
 **convert to an invoice**: a real invoice with its own Sales number, carrying

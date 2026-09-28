@@ -138,55 +138,21 @@ test('a document is registered as a draft and takes no number yet', async () => 
   global.docId = r.body.id;
 });
 
-test('the approval tier comes from the expense matrix, on the invoice total', async () => {
+test('an invoice waits for no vote: the manager issuing it is the sign-off', async () => {
   const r = await manager('GET', `/documents/${global.docId}`);
-  // $3,000 sits in the two-approver band of policy §4.
-  assert.equal(r.body.requirement.count, 2);
-  assert.equal(r.body.requirement.minAdmin, 0);
-  assert.equal(r.body.satisfied, false);
+  assert.equal(r.body.requirement.count, 0);
+  assert.equal(r.body.satisfied, true);
+  // Nothing to submit or approve: a vote is refused, not counted.
+  assert.equal((await manager('POST', `/documents/${global.docId}/submit`)).body.status, 'draft');
+  assert.equal((await admin('POST', `/documents/${global.docId}/approve`)).status, 409);
 });
 
-test('it cannot be issued before the tier is satisfied', async () => {
-  const r = await manager('POST', `/documents/${global.docId}/issue`, {
-    file_base64: FAKE_PDF, file_format: 'pdf',
-  });
-  assert.equal(r.status, 409);
-  assert.match(r.body.error, /needs 2 approvals/);
-});
-
-test('the creator cannot approve their own document', async () => {
-  await manager('POST', `/documents/${global.docId}/submit`);
-  const r = await manager('POST', `/documents/${global.docId}/approve`);
-  assert.equal(r.status, 409);
-  assert.match(r.body.error, /cannot approve a document you created/);
-});
-
-test('a rejection needs an explanation, and returns the document to draft', async () => {
-  const bare = await admin('POST', `/documents/${global.docId}/reject`, {});
-  assert.equal(bare.status, 400);
-
-  const rejected = await admin('POST', `/documents/${global.docId}/reject`, { comment: 'Freight line looks wrong' });
-  assert.equal(rejected.status, 200);
-  assert.equal(rejected.body.status, 'draft', 'it goes back to the creator rather than dying');
-  assert.equal(rejected.body.approvals.length, 1, 'the vote stays in the history');
-});
-
-test('two approvals issue it, and it carries the invoice number', async () => {
-  // Fresh document: the rejection above is part of the first one's history.
+test('a manager issues it, and it carries the invoice number', async () => {
   const created = await manager('POST', '/documents', {
     doc_type: 'invoice', title: `Invoice ${invoiceNumber}`,
     linked_type: 'invoice', linked_id: invoiceId, amount: invoiceTotal,
   });
   const id = created.body.id;
-  await manager('POST', `/documents/${id}/submit`);
-
-  const first = await admin('POST', `/documents/${id}/approve`);
-  assert.equal(first.body.approvedCount, 1);
-  assert.equal(first.body.satisfied, false);
-
-  const nick = await login('nick');
-  const second = await nick('POST', `/documents/${id}/approve`);
-  assert.equal(second.body.satisfied, true, 'two approvers satisfy the $3,000 tier');
 
   const issued = await manager('POST', `/documents/${id}/issue`, { file_base64: FAKE_PDF, file_format: 'pdf' });
   assert.equal(issued.status, 200, JSON.stringify(issued.body));
@@ -255,17 +221,15 @@ test('voiding requires a reason, and never deletes', async () => {
   assert.equal(still.body.doc_number, invoiceNumber);
 });
 
-test('the approval tier follows the invoice, whatever amount the request claims', async () => {
-  // $3,300 is the two-approver tier. Claiming $1 must not dodge it, and
-  // claiming $45,000 must not inflate it: the figure is read from Sales.
+test('the amount follows the invoice, whatever amount the request claims', async () => {
+  // Claiming $1 or $45,000 changes nothing: the figure is read from Sales, so
+  // the document shows what it commits to.
   for (const claimed of [1, 45000]) {
     const d = await manager('POST', '/documents', {
       doc_type: 'invoice', title: 'Claimed', linked_type: 'invoice', linked_id: invoiceId, amount: claimed,
     });
     assert.equal(d.status, 200, JSON.stringify(d.body));
     assert.equal(d.body.amount, invoiceTotal, 'the amount is the invoice total');
-    assert.equal(d.body.requirement.count, 2, `claimed $${claimed}`);
-    assert.equal(d.body.requirement.minAdmin, 0);
   }
 });
 
@@ -280,7 +244,7 @@ test('an invoice document must be linked to a real invoice', async () => {
   assert.match(ghost.body.error, /does not exist/);
 });
 
-// One line, $200: under the $500 tier, so it issues without approvals.
+// One line, $200.
 const smallQuote = {
   customer: { name: 'GEO' }, currency: 'USD',
   lines: [{ description: 'Sample pallet', quantity: 1, unitPrice: 200, amount: 200 }],
@@ -294,10 +258,9 @@ test('a quote is priced from its own lines, not from the amount it is sent', asy
   });
   assert.equal(big.status, 200, JSON.stringify(big.body));
   assert.equal(big.body.amount, 250000);
-  assert.equal(big.body.payload.total, 250000, 'the stored quotation shows the total it is approved for');
+  assert.equal(big.body.payload.total, 250000, 'the stored quotation shows the total it commits to');
   assert.equal(big.body.payload.lines[0].amount, 250000);
-  assert.equal(big.body.requirement.count, 3, 'over $10,000: three approvers');
-  assert.equal(big.body.requirement.minAdmin, 2);
+  assert.equal(big.body.requirement.count, 0, 'the manager issuing it is the sign-off');
   const empty = await manager('POST', '/documents', { doc_type: 'quote', title: 'No lines', amount: 50 });
   assert.equal(empty.status, 400);
   assert.match(empty.body.error, /at least one priced line/);
@@ -333,13 +296,16 @@ test('issuing is a manager step — staff draft and submit, a manager issues', a
   assert.equal((await manager('POST', `/documents/${q.body.id}/issue`, { file_base64: FAKE_PDF, file_format: 'pdf' })).status, 200);
 });
 
-test('a document still waiting on approvals cannot reserve a number', async () => {
+test('a data sheet still waiting on its review cannot reserve a number', async () => {
+  // The one document that still waits for a vote: it carries lab claims.
   const d = await manager('POST', '/documents', {
-    doc_type: 'invoice', title: `Invoice ${invoiceNumber} again`, linked_type: 'invoice', linked_id: invoiceId,
+    doc_type: 'tds', title: 'Oolitic Aragonite — Bulk — technical data sheet',
+    payload: { formatVersion: 1, productName: 'Oolitic Aragonite — Bulk', gradeCode: 'ARG-B', analysis: {}, physical: {}, gradation: {}, revision: { revision: 'A', date: '2026-09-02' } },
   });
+  assert.equal(d.status, 200, JSON.stringify(d.body));
   const r = await manager('POST', `/documents/${d.body.id}/number`);
   assert.equal(r.status, 409);
-  assert.match(r.body.error, /needs 2 approvals/);
+  assert.match(r.body.error, /needs 1 approval/);
 });
 
 test('rubbish uploads are refused', async () => {

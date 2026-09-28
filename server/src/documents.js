@@ -34,25 +34,17 @@ const DOC_TYPES = [
   'tds', 'presentation', 'letter', 'uploaded',
 ];
 
-// Types whose issue is gated by the expense approval matrix (§7). Marketing
-// output — presentations, one-pagers — carries no gate.
-const APPROVAL_GATED = ['invoice', 'quote', 'purchase_order', 'tds'];
+// Types whose issue waits for a review vote. Only the technical data sheet:
+// it carries lab claims, so someone other than its author reads it first.
+// A quote or an invoice is signed off by the manager who issues it — anyone
+// may draft one, only a manager may issue — and by nothing else; the amount
+// is still worked out on the server so the document shows what it commits to.
+const APPROVAL_GATED = ['tds'];
 
-/**
- * What it takes to issue this document.
- *
- * The amount drives the tier through the SAME function the expense module
- * uses. A document with no monetary value (a TDS) still needs review, so it
- * floors at one approver — those carry lab claims (spec §7).
- */
+/** What it takes to issue this document. */
 function requirementFor(doc) {
   if (!APPROVAL_GATED.includes(doc.doc_type)) return { count: 0, minAdmin: 0 };
-  const amount = Number(doc.amount) || 0;
-  const req = svc.approvalRequirement(amount, null, false);
-  if (doc.doc_type === 'tds') {
-    return { count: Math.max(req.count, 1), minAdmin: req.minAdmin };
-  }
-  return req;
+  return { count: 1, minAdmin: 0 };
 }
 
 function approvalState(doc) {
@@ -100,8 +92,10 @@ const LIST_SQL = `
          -- is issued, and until then "To invoice" must not be offered again.
          (SELECT COALESCE(c.doc_number, conv_inv.invoice_number) FROM documents c
             LEFT JOIN invoices conv_inv ON c.linked_type = 'invoice' AND conv_inv.id = c.linked_id
-           WHERE c.source_document_id = d.id AND c.status != 'void' LIMIT 1) AS converted_to_number
+           WHERE c.source_document_id = d.id AND c.status != 'void' LIMIT 1) AS converted_to_number,
+         qo.outcome, qo.reason AS outcome_reason, qo.decided_at AS outcome_at
     FROM documents d
+    LEFT JOIN quote_outcomes qo ON qo.document_id = d.id
     JOIN users u ON u.id = d.created_by
     LEFT JOIN users v ON v.id = d.voided_by
     LEFT JOIN invoices  i  ON d.linked_type = 'invoice'  AND i.id  = d.linked_id
@@ -552,9 +546,43 @@ function convertQuoteToInvoice(id, opts, userId) {
       amount: payload.total,
       source_document_id: quote.id,
     }, userId);
+    // An invoice raised from it is the customer's yes.
+    run(
+      `INSERT INTO quote_outcomes (document_id, outcome, reason, decided_at, decided_by) VALUES (?, 'accepted', NULL, date('now'), ?)
+       ON CONFLICT (document_id) DO UPDATE SET outcome = 'accepted', reason = NULL, decided_at = excluded.decided_at, decided_by = excluded.decided_by`,
+      quote.id, userId ?? null
+    );
 
     return { invoice_id: invoiceId, invoice_number: number, document: doc };
   });
+}
+
+/**
+ * What the customer said to a quote: accepted, declined (with the reason), or
+ * expired. Only an issued quote has an answer; converting it records
+ * 'accepted' by itself. Clearing takes the answer back (a slip).
+ */
+function recordOutcome(id, outcome, reason, userId) {
+  const doc = get('SELECT * FROM documents WHERE id = ?', id);
+  if (!doc) throw new DocError(404, 'Document not found');
+  if (doc.doc_type !== 'quote') throw new DocError(409, 'Only a quote has an answer');
+  if (doc.status !== 'issued') throw new DocError(409, 'Only a quote that has gone out can have an answer');
+  if (!['accepted', 'declined', 'expired'].includes(outcome)) throw new DocError(400, 'The answer is accepted, declined or expired');
+  if (outcome === 'declined' && !(reason && String(reason).trim())) throw new DocError(400, 'Say why they declined — spec, price, freight, timing, competitor');
+  run(
+    `INSERT INTO quote_outcomes (document_id, outcome, reason, decided_at, decided_by) VALUES (?, ?, ?, date('now'), ?)
+     ON CONFLICT (document_id) DO UPDATE SET outcome = excluded.outcome, reason = excluded.reason, decided_at = excluded.decided_at, decided_by = excluded.decided_by`,
+    id, outcome, reason ? String(reason).trim() : null, userId ?? null
+  );
+  if (outcome === 'accepted' && doc.linked_type === 'customer' && doc.linked_id) svc.bumpPipelineStage(doc.linked_id, 'customer');
+  return getDocument(id);
+}
+
+function clearOutcome(id) {
+  const doc = get('SELECT * FROM documents WHERE id = ?', id);
+  if (!doc) throw new DocError(404, 'Document not found');
+  run('DELETE FROM quote_outcomes WHERE document_id = ?', id);
+  return getDocument(id);
 }
 
 // Documents are voided, never deleted — the register is the audit trail (§7).
@@ -574,6 +602,6 @@ module.exports = {
   DocError, DOC_TYPES, APPROVAL_GATED,
   requirementFor, approvalState,
   listDocuments, getDocument, createDocument, submitDocument, decideDocument, uploadDocument,
-  issueDocument, reserveNumber, reviseDocument, voidDocument, convertQuoteToInvoice,
+  issueDocument, reserveNumber, reviseDocument, voidDocument, convertQuoteToInvoice, recordOutcome, clearOutcome,
   readFile, readVersion, listFiles, storeFile,
 };

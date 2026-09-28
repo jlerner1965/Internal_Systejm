@@ -44,7 +44,7 @@ const preview = (items, describe) =>
   items.slice(0, 2).map(describe).join(' · ') + (items.length > 2 ? ` · and ${items.length - 2} more` : '');
 
 export async function loadTasks(user, isManager, isAdmin) {
-  const [companies, drafts, samples, docs, webReports, campaigns, adResults, invoices, domains] = await Promise.all([
+  const [companies, drafts, samples, docs, webReports, campaigns, adResults, invoices, domains, quotes] = await Promise.all([
     api('/customers'),
     api('/expenses?status=draft'),
     api('/samples'),
@@ -54,6 +54,7 @@ export async function loadTasks(user, isManager, isAdmin) {
     api('/marketing/ad-results'),
     isManager ? api('/invoices') : [],
     isManager ? api('/locker/domains') : [],
+    api('/documents?type=quote'),
   ]);
   // A register row carries no votes, so open the few that could be waiting on
   // this person and see whether they have voted already.
@@ -126,6 +127,25 @@ export async function loadTasks(user, isManager, isAdmin) {
     add('lead-unowned', unowned, 'new lead with no owner', 'new leads with no owner', '/customers?stage=prospect', {
       area: 'leads',
       detail: preview(unowned, (c) => c.name),
+    });
+  }
+
+  // Quotes: yours to chase when they have had no answer for a week or run out
+  // inside it; a manager also sees drafts waiting to be issued.
+  const validUntil = (q) => { try { return JSON.parse(q.payload_json || '{}').validUntil || null; } catch { return null; } };
+  const open = quotes.filter((q) => q.status === 'issued' && !q.outcome && !q.converted_to_number);
+  const mineOrAll = (q) => isManager || q.created_by === user.id;
+  const chase = open.filter((q) => mineOrAll(q) && (q.issued_at.slice(0, 10) <= plusDays(today, -7) || (validUntil(q) && validUntil(q) <= weekEnd)));
+  add('quotes-chase', chase, 'quote to chase', 'quotes to chase', '/quotes?state=waiting', {
+    area: 'quotes',
+    detail: preview(chase, (q) => `${q.doc_number} · ${q.customer || q.title}${validUntil(q) && validUntil(q) < today ? ' — expired' : ''}`),
+    late: chase.some((q) => validUntil(q) && validUntil(q) < today),
+  });
+  if (isManager) {
+    const toIssue = quotes.filter((q) => q.status === 'draft');
+    add('quotes-issue', toIssue, 'quote drafted, waiting to be issued', 'quotes drafted, waiting to be issued', '/quotes?state=draft', {
+      area: 'quotes',
+      detail: preview(toIssue, (q) => `${q.title} · ${fmtMoneyCompact(q.amount)}`),
     });
   }
 
