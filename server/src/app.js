@@ -33,6 +33,8 @@ app.use((req, res, next) => {
 });
 app.use('/api', (req, res, next) => {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  // The website's form posts from another origin, with its own key (routes/inbound.js).
+  if (req.path.startsWith('/inbound/')) return next();
   const site = req.get('Sec-Fetch-Site');
   if (site && site !== 'same-origin' && site !== 'none') {
     return res.status(403).json({ error: 'Requests from other sites are refused' });
@@ -46,19 +48,23 @@ app.use('/api', (req, res, next) => {
 app.use(express.json({ limit: '40mb' })); // base64 document uploads (25 MB inflates by a third)
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
+app.use('/api/inbound', require('./routes/inbound'));
 app.use('/api/auth', require('./routes/auth-routes'));
 app.use('/api/users', authRequired, require('./routes/users'));
 app.use('/api/minerals', authRequired, masters.minerals);
 app.use('/api/warehouses', authRequired, masters.warehouses);
 app.use('/api/sites', authRequired, masters.sites);
+app.use('/api/customers', authRequired, require('./routes/leads'));
 app.use('/api/customers', authRequired, masters.customers);
 app.use('/api/equipment', authRequired, masters.equipment);
 app.use('/api/locker/domains', authRequired, locker.domains);
 app.use('/api/locker/links', authRequired, locker.links);
+app.use('/api/locker/files', authRequired, locker.files);
 app.use('/api/marketing/web-reports', authRequired, marketing.webReports);
 app.use('/api/marketing/campaigns', authRequired, marketing.campaigns);
 app.use('/api/marketing/ad-results', authRequired, marketing.adResults);
 app.use('/api/marketing/approved-ad-spend', authRequired, marketing.approvedAdSpend);
+app.use('/api/marketing/ga', authRequired, marketing.ga);
 app.use('/api/inventory', authRequired, require('./routes/inventory'));
 app.use('/api/production', authRequired, require('./routes/production'));
 app.use('/api/orders', authRequired, require('./routes/orders'));
@@ -74,6 +80,22 @@ app.use('/api/brand', authRequired, require('./routes/brand'));
 app.use('/api/attachments', authRequired, require('./routes/attachments'));
 app.use('/api/backup', authRequired, require('./routes/backup'));
 app.use('/api/dashboard', authRequired, require('./routes/dashboard'));
+app.use('/api/notify', authRequired, require('./routes/notify'));
+app.use('/api/search', authRequired, require('./routes/search'));
+
+// The time-based work: the notifications sweep (notify.js) and the Google
+// Analytics pull (ga4.js) — shortly after boot, then every six hours. Skipped
+// under test, where the tests call them directly.
+if (process.env.NODE_ENV !== 'test' && !process.env.NOTIFY_NO_SWEEP) {
+  const { sweep } = require('./notify');
+  const ga4 = require('./ga4');
+  const morning = async () => {
+    await sweep().catch((err) => console.error('notification sweep failed:', err));
+    if (ga4.serviceAccount()) await ga4.sync();
+  };
+  setTimeout(morning, 5000).unref();
+  setInterval(morning, 6 * 3600 * 1000).unref();
+}
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
 // Serve the built client (client/dist) with an SPA fallback.

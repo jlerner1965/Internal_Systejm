@@ -74,8 +74,8 @@ export default function Minerals() {
   return (
     <>
       <PageHeader
-        title="Minerals & Products"
-        sub="Product catalog with price list and low-stock thresholds"
+        title="Products & prices"
+        sub="The product catalog: each grade and pack size, its price, and the stock level that counts as low"
         actions={can('manager') && <button className="btn primary" onClick={() => setEditing({})}>Add product</button>}
       />
       {(error || banner) && <div className="banner error">{error || banner}</div>}

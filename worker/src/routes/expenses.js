@@ -3,6 +3,7 @@ import { get, all, run } from '../db.js';
 import { requireRole } from '../auth.js';
 import { badReq, isStr, isPos, isNonNeg, isDate, today, readBody } from '../validate.js';
 import * as svc from '../services.js';
+import * as notify from '../notify.js';
 
 // ---- /api/expenses ----------------------------------------------------------
 export const expenses = new Hono();
@@ -40,7 +41,7 @@ expenses.get('/', async (c) => {
     `SELECT e.*, u.full_name AS submitted_by_name
      FROM expenses e JOIN users u ON u.id = e.submitted_by
      ${where}
-     ORDER BY CASE e.status WHEN 'pending' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END, e.date DESC, e.id DESC
+     ORDER BY CASE e.status WHEN 'draft' THEN 0 ELSE 1 END, e.date DESC, e.id DESC
      LIMIT 500`,
     ...params
   );
@@ -63,7 +64,7 @@ expenses.post('/', async (c) => {
   const draft = b.draft === true;
   if (!isDate(b.date)) throw badReq('Date is required (YYYY-MM-DD)');
   if (!svc.EXPENSE_CATEGORIES.includes(b.category)) throw badReq('Category must be one of the policy categories');
-  if (!isStr(b.purpose)) throw badReq('Business purpose / justification is required (policy §5)');
+  if (!isStr(b.purpose)) throw badReq('What it was for is required');
   if (!draft) {
     if (!isStr(b.vendor)) throw badReq('Vendor is required');
     if (!isPos(b.amount)) throw badReq('Amount must be greater than 0');
@@ -72,9 +73,6 @@ expenses.post('/', async (c) => {
     if (b.source_status != null && !svc.SOURCE_STATUSES.includes(b.source_status)) throw badReq('Source status must be confirmed, estimate or needs_number');
   }
   const isCapital = b.category === 'Equipment' && b.is_capital === true;
-  if (!draft && svc.isCapitalTier(b.amount, b.category, isCapital) && b.purpose.trim().length < 20) {
-    throw badReq('Purchases over $10,000 or capital equipment purchases need a written justification (a fuller note linking the purchase to the operating model)');
-  }
   const site_code = await requireSiteCode(b.site_code);
   const id = await svc.createExpense(
     {
@@ -87,30 +85,42 @@ expenses.post('/', async (c) => {
     c.get('user').id,
     { draft }
   );
-  return c.json(await withMeta(await fullRow(id)), 201);
+  const made = await withMeta(await fullRow(id));
+  if (!draft) await spendRaised(made, c.get('user'));
+  return c.json(made, 201);
 });
 
-// Drafts stay editable (planning placeholders — e.g. the Phase 2 equipment
-// intake) until they are submitted into the approval queue.
+// Spend at or over the review figure (Settings → Notify) earns an email — a
+// heads-up to whoever wants one, not a gate.
+async function spendRaised(e, user) {
+  const figure = await notify.spendReviewAmount();
+  if (!(figure > 0) || !(e.amount >= figure)) return;
+  await notify.raise('spend.over', {
+    ref: { type: 'expense', id: e.id },
+    subject: `Spend to review: ${e.vendor} $${Number(e.amount).toFixed(2)}`,
+    body: `${user.full_name} logged $${Number(e.amount).toFixed(2)} to ${e.vendor} (${e.category}, ${e.expense_number}) — over the $${figure} review figure.\n`
+      + `Purpose: ${e.purpose}\n\nOpen it: ${notify.link('/expenses')}`,
+  });
+}
+
+// Anything can be edited — a wrong figure is fixed in place, not adjusted
+// around. Managers edit any entry; staff their own.
 expenses.put('/:id', async (c) => {
   const id = Number(c.req.param('id'));
   const existing = await get('SELECT * FROM expenses WHERE id = ?', id);
   if (!existing) return c.json({ error: 'Expense not found' }, 404);
-  if (existing.status !== 'draft') return c.json({ error: 'Only draft expenses can be edited' }, 409);
   const user = c.get('user');
-  // Only whoever drafted it: a manager who rewrote someone else's draft could
-  // otherwise submit it and approve it, since approval only excludes the owner.
-  if (existing.submitted_by !== user.id) {
-    return c.json({ error: 'Only the person who drafted it can edit it' }, 403);
+  if (existing.submitted_by !== user.id && user.role === 'staff') {
+    return c.json({ error: 'Only the person who logged it, or a manager, can edit it' }, 403);
   }
   const b = await readBody(c);
   if (!isDate(b.date)) throw badReq('Date is required (YYYY-MM-DD)');
   if (!svc.EXPENSE_CATEGORIES.includes(b.category)) throw badReq('Category must be one of the policy categories');
-  if (!isStr(b.purpose)) throw badReq('Business purpose / justification is required (policy §5)');
-  if (b.amount != null && b.amount !== '' && !isPos(b.amount)) throw badReq('Amount must be greater than 0 (or left empty while the draft still needs a number)');
+  if (!isStr(b.purpose)) throw badReq('What it was for is required');
+  if (b.amount != null && b.amount !== '' && !isPos(b.amount)) throw badReq('Amount must be greater than 0 (or left empty while a draft still needs a number)');
   if (b.source_status != null && !svc.SOURCE_STATUSES.includes(b.source_status)) throw badReq('Source status must be confirmed, estimate or needs_number');
   const site_code = await requireSiteCode(b.site_code || existing.site_code);
-  await svc.updateDraftExpense(id, {
+  await svc.updateExpense(id, {
     date: b.date, vendor: isStr(b.vendor) ? b.vendor.trim() : null, category: b.category,
     amount: isPos(b.amount) ? b.amount : null,
     is_capital: b.category === 'Equipment' && b.is_capital === true,
@@ -121,45 +131,19 @@ expenses.put('/:id', async (c) => {
   return c.json(await withMeta(await fullRow(id)));
 });
 
+// A draft goes on the books once its figures are in.
 expenses.post('/:id/submit', async (c) => {
   const id = Number(c.req.param('id'));
   const existing = await get('SELECT * FROM expenses WHERE id = ?', id);
   if (!existing) return c.json({ error: 'Expense not found' }, 404);
   const user = c.get('user');
-  if (existing.submitted_by !== user.id) {
-    return c.json({ error: 'Only the person who drafted it can submit it' }, 403);
-  }
-  if (
-    svc.isCapitalTier(existing.amount, existing.category, existing.is_capital) &&
-    String(existing.purpose || '').trim().length < 20
-  ) {
-    throw badReq('Purchases over $10,000 or capital equipment purchases need a written justification before submission');
+  if (existing.submitted_by !== user.id && user.role === 'staff') {
+    return c.json({ error: 'Only the person who drafted it, or a manager, can log it' }, 403);
   }
   await svc.submitDraftExpense(id);
-  return c.json(await withMeta(await fullRow(id)));
-});
-
-expenses.post('/:id/approve', requireRole('manager'), async (c) => {
-  const id = Number(c.req.param('id'));
-  const b = await readBody(c);
-  await svc.decideExpense(id, c.get('user'), 'approved', b?.comment);
-  return c.json(await withMeta(await fullRow(id)));
-});
-
-expenses.post('/:id/reject', requireRole('manager'), async (c) => {
-  const id = Number(c.req.param('id'));
-  const b = await readBody(c);
-  if (!isStr(b?.comment)) throw badReq('A brief explanation is required when rejecting (policy §6)');
-  await svc.decideExpense(id, c.get('user'), 'rejected', b.comment);
-  return c.json(await withMeta(await fullRow(id)));
-});
-
-// Withdraw your own approval from a still-pending expense (a mis-click, or
-// an entry made while learning the system). Decided expenses keep every vote.
-expenses.delete('/:id/approvals/mine', requireRole('manager'), async (c) => {
-  const id = Number(c.req.param('id'));
-  await svc.retractApproval(id, c.get('user').id);
-  return c.json(await withMeta(await fullRow(id)));
+  const made = await withMeta(await fullRow(id));
+  await spendRaised(made, user);
+  return c.json(made);
 });
 
 // Payment marking feeds the plan-vs-actual view and the payment schedule:
@@ -178,18 +162,14 @@ expenses.delete('/:id/paid', requireRole('manager'), async (c) => {
   return c.json(await withMeta(await fullRow(id)));
 });
 
+// Managers remove any entry; staff their own drafts.
 expenses.delete('/:id', async (c) => {
   const id = Number(c.req.param('id'));
   const row = await get('SELECT id, status, submitted_by FROM expenses WHERE id = ?', id);
   if (!row) return c.json({ error: 'Expense not found' }, 404);
-  if (row.status === 'approved') {
-    return c.json({ error: 'Approved expenses are part of the audit record and cannot be deleted (policy §9) — post an adjusting entry instead' }, 409);
-  }
   const user = c.get('user');
   const ownDraft = row.status === 'draft' && row.submitted_by === user.id;
-  if (!ownDraft && user.role !== 'admin') {
-    return c.json({ error: 'Requires admin role' }, 403);
-  }
+  if (!ownDraft && user.role === 'staff') return c.json({ error: 'A manager removes logged spend' }, 403);
   await run('DELETE FROM expenses WHERE id = ?', id);
   return c.json({ ok: true });
 });

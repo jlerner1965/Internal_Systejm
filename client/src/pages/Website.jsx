@@ -1,12 +1,15 @@
-// Website analytics — the site's month, copied from Google Analytics, with the
-// exported report filed in Documents so the original can be opened again.
-// One report per month; the newest leads, set against the month before it.
+// Marketing → Website analytics — the site's months from Google Analytics.
+// Pulled each morning once a service account is connected (server ga4.js);
+// typed in by hand until then, with the exported report filed in Documents.
+// One report per month; the newest leads, set against the month before it;
+// under it the last 90 days by day and last month's top pages.
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { useLoad, PageHeader, Modal, Field, EmptyState, Delta, num } from '../components/ui.jsx';
+import { useLoad, PageHeader, PageTabs, MARKETING_TABS, Modal, Field, EmptyState, Delta, Icon, num } from '../components/ui.jsx';
 import { toBase64 } from '../components/Attachments.jsx';
+import { ColumnChart } from '../components/Charts.jsx';
 import { fmtCount, fmtCountShort, fmtDate, fmtMonth, monthLabel, prevMonth, todayISO } from '../format.js';
 
 // What the vault takes for an exported report, by file extension.
@@ -14,12 +17,112 @@ const FORMATS = { pdf: 'pdf', csv: 'csv', xlsx: 'xlsx', png: 'png', jpg: 'jpg', 
 const MAX_BYTES = 25 * 1024 * 1024; // the vault's limit
 
 const lastChanged = (row) =>
-  row.updated_by_name ? `Last changed ${fmtDate(row.updated_at)} by ${row.updated_by_name}` : undefined;
+  row.updated_by_name ? `Last changed ${fmtDate(row.updated_at)} by ${row.updated_by_name}` : row.updated_at ? `Pulled from Google Analytics ${fmtDate(row.updated_at)}` : undefined;
+
+const dayLabel = (iso) => `${Number(iso.slice(8, 10))} ${monthLabel(iso)}`;
+
+// The connection to Google Analytics: what it is set to, when it last pulled,
+// and a manager's Sync now. The key lives on the server (never here); the
+// property id is typed in once.
+function GoogleCard({ status, onChange }) {
+  const { can } = useAuth();
+  const [propertyId, setPropertyId] = useState(status.property_id || '');
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState(null);
+  const manager = can('manager');
+  const last = status.last_run;
+
+  const savePropertyId = async () => {
+    setNote(null);
+    setBusy(true);
+    try {
+      onChange(await api('/marketing/ga/settings', { method: 'PUT', body: { property_id: propertyId } }));
+      setNote({ ok: true, text: 'Saved.' });
+    } catch (err) {
+      setNote({ ok: false, text: err.message });
+    }
+    setBusy(false);
+  };
+  const syncNow = async () => {
+    setNote(null);
+    setBusy(true);
+    try {
+      const r = await api('/marketing/ga/sync', { method: 'POST' });
+      onChange(r.status, true);
+      setNote({ ok: true, text: `Pulled: ${r.message}.` });
+    } catch (err) {
+      setNote({ ok: false, text: err.message });
+    }
+    setBusy(false);
+  };
+
+  return (
+    <section className="card">
+      <div className="card-title">
+        <span className="card-title-main"><Icon name="globe" size={15} />Google Analytics</span>
+        <span className="hint">
+          {status.configured ? 'connected — pulls every morning' : status.account_email ? 'nearly there' : 'not connected'}
+        </span>
+      </div>
+      <div className="card-body">
+        {!status.account_email && (
+          <p className="guide-summary">
+            Not connected yet: the figures below are typed in each month. Once a Google service account key is set on the server
+            (the deploy notes say how, five minutes), this page fills itself in every morning — users, sessions, engagement,
+            key events, where visitors came from, the top pages — and nobody copies numbers again.
+          </p>
+        )}
+        {status.account_email && !status.property_id && (
+          <p className="guide-summary">
+            The service account <strong>{status.account_email}</strong> is set. Give it Viewer on the GA4 property
+            (Admin → Property access management), then enter the property id here.
+          </p>
+        )}
+        <div className="ga-row">
+          <Field label="GA4 property id" hint="Google Analytics → Admin → Property details — a number">
+            <div className="ga-inline">
+              <input className="input" inputMode="numeric" value={propertyId} onChange={(e) => setPropertyId(e.target.value)}
+                placeholder="e.g. 123456789" disabled={!manager} style={{ maxWidth: 200 }} />
+              {manager && <button className="btn" onClick={savePropertyId} disabled={busy || propertyId === (status.property_id || '')}>Save</button>}
+            </div>
+          </Field>
+          <div className="ga-status">
+            {status.account_email && <div><span className="dim">Reads as</span> {status.account_email}</div>}
+            {last ? (
+              <div className={last.ok ? '' : 'late-text'}>
+                <span className="dim">Last pull</span> {fmtDate(last.ran_at)} — {last.ok ? last.message : `failed: ${last.message}`}
+              </div>
+            ) : status.configured && <div className="dim">Not pulled yet — the first run is on the next morning, or Sync now.</div>}
+            {manager && status.configured && (
+              <button className="btn primary small" onClick={syncNow} disabled={busy}>{busy ? 'Pulling…' : 'Sync now'}</button>
+            )}
+          </div>
+        </div>
+        {note && <div className={note.ok ? 'form-ok' : 'form-error'}>{note.text}</div>}
+      </div>
+    </section>
+  );
+}
+
+function DailyChart({ days }) {
+  const data = days.map((d) => ({ date: d.date, quantity: d.users ?? 0 }));
+  const week = data.slice(-7).reduce((s, d) => s + d.quantity, 0);
+  const before = data.slice(-14, -7).reduce((s, d) => s + d.quantity, 0);
+  return (
+    <ColumnChart data={data} xKey="date" label={dayLabel} fmt={fmtCountShort} what="users" ariaLabel="Website users by day, last 90 days"
+      headline={
+        <div className="chart-headline">
+          <span className="big">{fmtCountShort(week)}</span>
+          <span className="note">users in the last 7 days{data.length >= 14 && ` · ${fmtCountShort(before)} the week before`}</span>
+        </div>
+      } />
+  );
+}
 
 function WhereToFind({ open }) {
   return (
     <details className="policy-note" open={open}>
-      <summary>Where these numbers are in Google Analytics</summary>
+      <summary>Typing a month in by hand — where these numbers are in Google Analytics</summary>
       <ul>
         <li>Set the date range (top right) to last month.</li>
         <li><strong>Reports → Reports snapshot</strong>: Users (“Active users”) and Key events.</li>
@@ -153,6 +256,13 @@ export default function Website() {
   const { can } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const { data: reports, error, reload } = useLoad(() => api('/marketing/web-reports'));
+  const { data: ga, reload: reloadGa } = useLoad(() => api('/marketing/ga/status'));
+  const { data: days, reload: reloadDays } = useLoad(() => api('/marketing/ga/daily'));
+  const { data: pages, reload: reloadPages } = useLoad(() => api('/marketing/ga/pages'));
+  const gaChanged = (next, synced) => {
+    reloadGa();
+    if (synced) { reload(); reloadDays(); reloadPages(); }
+  };
   // ?new=1 — the dashboard's reminder — opens the form straight away.
   const [editing, setEditing] = useState(searchParams.get('new') === '1' ? {} : null);
   const [banner, setBanner] = useState(null);
@@ -181,14 +291,17 @@ export default function Website() {
   const prior = latest && reports.find((r) => r.month === prevMonth(latest.month));
   const vs = prior && monthLabel(prior.month);
   const was = (key) => (prior ? prior[key] : undefined);
+  const pagesMonth = pages?.[0]?.month;
+  const pageViews = (pages || []).reduce((s, p) => s + (p.views || 0), 0);
 
   return (
     <>
       <PageHeader
-        title="Website analytics"
+        title="Marketing"
         sub="Each month from Google Analytics — who visited, how they found us, and the enquiries the site brought in"
-        actions={<button className="btn primary" onClick={() => setEditing({})}>Add a month</button>}
+        actions={<button className={`btn ${ga?.configured ? '' : 'primary'}`} onClick={() => setEditing({})}>Add a month by hand</button>}
       />
+      <PageTabs label="Marketing" tabs={MARKETING_TABS} />
       {(error || banner) && <div className="banner error">{error || banner}</div>}
 
       {latest && (
@@ -205,7 +318,41 @@ export default function Website() {
         </>
       )}
 
-      <WhereToFind open={reports?.length === 0} />
+      {ga && <GoogleCard key={ga.property_id || ''} status={ga} onChange={gaChanged} />}
+
+      {((days && days.length > 0) || (pages && pages.length > 0)) && (
+        <div className="dash-columns" style={{ margin: '12px 0' }}>
+          <div className="dash-col">
+            <section className="card">
+              <div className="card-title"><span className="card-title-main"><Icon name="activity" size={15} />Users by day</span><span className="hint">last 90 days</span></div>
+              <div className="card-body">
+                {days && days.length > 0 ? <DailyChart days={days} /> : <div className="empty">Nothing by day yet.</div>}
+              </div>
+            </section>
+          </div>
+          <div className="dash-col">
+            <section className="card">
+              <div className="card-title"><span className="card-title-main"><Icon name="invoice" size={15} />Top pages</span><span className="hint">{pagesMonth ? fmtMonth(pagesMonth) : ''}</span></div>
+              <div className="card-body">
+                {pages && pages.length > 0 ? (
+                  <ol className="top-pages">
+                    {pages.slice(0, 10).map((p) => (
+                      <li key={p.path}>
+                        <span className="path" title={p.path}>{p.path}</span>
+                        <span className="bar" style={{ width: `${Math.max(2, Math.round((p.views / (pages[0].views || 1)) * 100))}%` }} />
+                        <span className="num">{fmtCount(p.views)}{p.key_events > 0 && <span className="dim" title="key events — enquiries the page led to"> · {p.key_events} enq.</span>}</span>
+                      </li>
+                    ))}
+                  </ol>
+                ) : <div className="empty">No pages yet.</div>}
+                {pageViews > 0 && <p className="form-note" style={{ marginTop: 8 }}>{fmtCount(pageViews)} views across the top {Math.min(pages.length, 15)}.</p>}
+              </div>
+            </section>
+          </div>
+        </div>
+      )}
+
+      <WhereToFind open={reports?.length === 0 && !ga?.configured} />
 
       <div className="card table-wrap">
         <table className="table">
@@ -246,7 +393,9 @@ export default function Website() {
             {reports && reports.length === 0 && (
               <tr><td colSpan={9}>
                 <EmptyState>
-                  No reports yet. Add last month’s figures from Google Analytics — each month after that shows how it compares.
+                  {ga?.configured
+                    ? 'Nothing pulled yet — the first run fills this in, or press Sync now above.'
+                    : 'No reports yet. Add last month’s figures from Google Analytics — each month after that shows how it compares.'}
                 </EmptyState>
               </td></tr>
             )}

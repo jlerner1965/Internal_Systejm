@@ -3,6 +3,7 @@ const { get, all, run } = require('../db');
 const { requireRole } = require('../auth');
 const { bad, isStr, isPos, isDate, isId, today, addDays, businessDate } = require('../validate');
 const svc = require('../services');
+const notify = require('../notify');
 
 // Samples program: sales steps (request, follow-ups, close) are open to every
 // signed-in user; approve/reject and pull/ship are manager+ — the operations
@@ -306,7 +307,16 @@ router.post('/', (req, res) => {
     }
     throw err;
   }
-  res.status(201).json(detail(id));
+  const made = detail(id);
+  notify.raise('sample.requested', {
+    ref: { type: 'sample', id },
+    subject: `Sample request: ${made.customer_name}, ${made.quantity_lb} lb ${made.mineral_name}`,
+    body: `${req.user.full_name} requested ${made.quantity_lb} lb of ${made.mineral_name} for ${made.customer_name} (${made.sample_no}).\n`
+      + `Evaluating: ${made.purpose}\n`
+      + (made.status === 'requested' ? 'It needs a manager to approve or decline it.' : 'It was approved automatically (a standard grade, 50 lb or under).')
+      + `\n\nOpen it: ${notify.link('/samples?status=' + made.status)}`,
+  });
+  res.status(201).json(made);
 });
 
 router.post('/:id/approve', requireRole('manager'), (req, res) => {
@@ -324,9 +334,10 @@ router.post('/:id/reject', requireRole('manager'), (req, res) => {
 router.post('/:id/pull', requireRole('manager'), (req, res) => {
   const id = Number(req.params.id);
   const b = req.body || {};
-  if (!isId(b.warehouse_id) || !get('SELECT id FROM warehouses WHERE id = ?', b.warehouse_id)) return bad(res, 'Unknown warehouse');
+  // The warehouse is optional — a note of where it came from, nothing more.
+  if (b.warehouse_id != null && (!isId(b.warehouse_id) || !get('SELECT id FROM warehouses WHERE id = ?', b.warehouse_id))) return bad(res, 'Unknown warehouse');
   if (b.date != null && !isDate(b.date)) return bad(res, 'Date must be YYYY-MM-DD');
-  svc.pullSample(id, { warehouse_id: b.warehouse_id, lot_no: b.lot_no, date: b.date || today() }, req.user.id);
+  svc.pullSample(id, { warehouse_id: b.warehouse_id ?? null, lot_no: b.lot_no, date: b.date || today() }, req.user.id);
   res.json(detail(id));
 });
 
@@ -392,7 +403,7 @@ router.delete('/:id', requireRole('admin'), (req, res) => {
   const sample = get('SELECT * FROM samples WHERE id = ?', id);
   if (!sample) return res.status(404).json({ error: 'Sample not found' });
   if (['pulled', 'shipped', 'closed'].includes(sample.status)) {
-    return res.status(409).json({ error: 'The pull already moved stock — close the sample with an outcome instead of deleting it' });
+    return res.status(409).json({ error: 'A pulled sample is part of the record — close it with an outcome instead of deleting it' });
   }
   run('DELETE FROM samples WHERE id = ?', id); // documents & follow-ups cascade
   res.json({ ok: true });

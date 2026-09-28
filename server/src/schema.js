@@ -639,6 +639,147 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   count INTEGER NOT NULL,
   first_at INTEGER NOT NULL
 );
+
+-- ---- Notifications (notify.js) ----------------------------------------------
+-- Nothing in the system waits for a vote: when something happens that a team
+-- member asked to hear about, they get an email. Who hears about what is
+-- Settings → Notify; events is a JSON list of event keys (notify.js EVENTS).
+CREATE TABLE IF NOT EXISTS notify_recipients (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE,
+  events TEXT NOT NULL DEFAULT '[]',
+  active INTEGER NOT NULL DEFAULT 1,
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Every notification the system raised, whether or not it went out as mail:
+-- 'sent' through the mail service, 'logged' when no service is configured (so
+-- the log shows what would have been sent), 'failed' with the error, 'nobody'
+-- when no recipient had the event ticked. ref_type/ref_id name the record it
+-- was about; the sweep (notify.js) uses them so a thing is raised once.
+CREATE TABLE IF NOT EXISTS notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  event TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  body TEXT NOT NULL,
+  to_emails TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL CHECK (status IN ('sent','logged','failed','nobody')),
+  error TEXT,
+  ref_type TEXT,
+  ref_id INTEGER,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_ref ON notifications(event, ref_type, ref_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(created_at);
+
+-- ---- Leads (leads.js) ---------------------------------------------------------
+-- A lead is a company on the customers table at its first stage, with what
+-- makes it qualified: where it came from, what it asked for, who owns it and
+-- what happens next. Kept beside customers rather than in it so the live
+-- table needs no rebuild: one row per company, made when a lead arrives or
+-- someone fills these in. closed_reason set = "not a fit", whatever the stage.
+CREATE TABLE IF NOT EXISTS lead_details (
+  customer_id INTEGER PRIMARY KEY REFERENCES customers(id) ON DELETE CASCADE,
+  source TEXT CHECK (source IN ('website','sample_request','trade_show','referral','outreach','ads','other')),
+  segment TEXT,
+  owner_id INTEGER REFERENCES users(id),
+  ask TEXT,
+  website TEXT,
+  next_step TEXT,
+  next_step_at TEXT,
+  closed_reason TEXT,
+  closed_at TEXT,
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- What happened with a company: calls, emails, meetings, notes, a website
+-- form that came in, and the system's own moves (a sample requested, a quote
+-- sent). One timeline per company, newest first.
+CREATE TABLE IF NOT EXISTS customer_activities (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('call','email','meeting','note','form','system')),
+  summary TEXT NOT NULL,
+  happened_at TEXT NOT NULL,
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_customer_activities ON customer_activities(customer_id, happened_at);
+
+-- What the customer said to a quote. A quote is a document (the register row
+-- holds its lines); its answer lives here so the register needs no new
+-- column. Accepted, declined with the reason, or expired; converting a quote
+-- to an invoice records accepted by itself. One row per quote.
+CREATE TABLE IF NOT EXISTS quote_outcomes (
+  document_id INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+  outcome TEXT NOT NULL CHECK (outcome IN ('accepted','declined','expired')),
+  reason TEXT,
+  decided_at TEXT NOT NULL,
+  decided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- ---- Google Analytics, pulled (ga4.js) --------------------------------------
+-- The monthly figures land in web_reports (above) by themselves once a Google
+-- service account is connected; these hold the finer grain the sync also
+-- brings: the last 90 days by day, and each month's top pages.
+CREATE TABLE IF NOT EXISTS web_daily (
+  date TEXT PRIMARY KEY,
+  users INTEGER,
+  sessions INTEGER,
+  views INTEGER,
+  key_events INTEGER,
+  synced_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS web_pages (
+  month TEXT NOT NULL,
+  path TEXT NOT NULL,
+  views INTEGER NOT NULL DEFAULT 0,
+  key_events INTEGER NOT NULL DEFAULT 0,
+  synced_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (month, path)
+);
+-- Every sync run, so the page can say when the figures were last pulled and
+-- what went wrong when they were not.
+CREATE TABLE IF NOT EXISTS sync_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source TEXT NOT NULL,
+  ran_at TEXT NOT NULL DEFAULT (datetime('now')),
+  ok INTEGER NOT NULL,
+  message TEXT
+);
+
+-- Assets: the files the team reaches for — logos, product photos, website
+-- images, brochures, certificates — each one an 'uploaded' row in the
+-- Documents vault, shelved here so it is found by shelf and name rather than by
+-- scrolling the register. Removing one here leaves the file in Documents.
+CREATE TABLE IF NOT EXISTS asset_files (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  shelf TEXT NOT NULL,
+  document_id INTEGER NOT NULL REFERENCES documents(id),
+  -- Who keeps it current.
+  owner TEXT,
+  notes TEXT,
+  -- Free words for search: "logo, dark, svg-export".
+  tags TEXT,
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Small editable numbers the system reads at run time — the spend figure that
+-- earns an email, for one. Key/value, edited on Settings → Notify.
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `;
 
 // ---- in-place upgrade of pre-Plan-module databases --------------------------
@@ -656,6 +797,9 @@ function hasColumn(db, table, column) {
 }
 
 function migrate(db) {
+  // Spend is logged, not queued (services.js createExpense): anything still
+  // waiting for a vote from before is on the books.
+  db.exec(`UPDATE expenses SET status = 'approved' WHERE status = 'pending'`);
   if (!hasColumn(db, 'expenses', 'is_capital')) {
     // The status CHECK gains 'draft' and vendor/amount become draft-nullable,
     // so the table is rebuilt. submitted_at backfills from created_at (every

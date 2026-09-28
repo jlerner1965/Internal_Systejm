@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { all } from '../db.js';
 import { requireRole } from '../auth.js';
 import { today } from '../validate.js';
+import * as svc from '../services.js';
 
 // On D1 there is no database file to download, so the backup is a JSON export
 // of every table, listed so that each comes after the tables it references: a
@@ -19,8 +20,10 @@ export const BACKUP_TABLES = [
   // where every version of every file is kept.
   'brand_config', 'doc_sequences', 'documents', 'document_revisions',
   'document_approvals', 'document_files',
-  'domains', 'asset_links',
+  'domains', 'asset_links', 'asset_files',
   'web_reports', 'ad_campaigns', 'ad_results',
+  'notify_recipients', 'settings',
+  'lead_details', 'customer_activities', 'quote_outcomes',
 ];
 
 // Left out on purpose. These hold file bytes inside the row (receipt photos,
@@ -28,8 +31,10 @@ export const BACKUP_TABLES = [
 // turn every stored scan into megabytes of JSON; Time Travel covers them.
 // worker/test/smoke.mjs fails on any table in neither list, so a new table
 // cannot go missing from the export the way the documents module did.
-// login_attempts is a 15-minute sign-in back-off, nothing worth restoring.
-export const NOT_IN_BACKUP = ['attachments', 'sample_documents', 'login_attempts'];
+// login_attempts is a 15-minute sign-in back-off, nothing worth restoring;
+// notifications is the log of mails already sent; web_daily, web_pages and
+// sync_runs are what the Google Analytics pull fills in again every morning.
+export const NOT_IN_BACKUP = ['attachments', 'sample_documents', 'login_attempts', 'notifications', 'web_daily', 'web_pages', 'sync_runs'];
 
 const router = new Hono();
 
@@ -92,18 +97,17 @@ function rangeFilter(c, column) {
   return { where: clauses.length ? clauses.join(' AND ') : '1=1', params, stamp: 'all' };
 }
 
-// Pulled samples are marketing spend: the material left stock (movement tagged
-// source='sample'), valued at the price snapshot taken at pull. They export as
-// Marketing lines under one "Sample program" vendor — non-cash, so they appear
-// here and never in the bank feed.
+// Pulled samples are marketing spend: the material given away, in the
+// product's unit, valued at the list-price snapshot taken at pull. They export
+// as Marketing lines under one "Sample program" vendor — non-cash, so they
+// appear here and never in the bank feed.
 async function sampleExpenseLines(range) {
   const rows = await all(
     `SELECT s.sample_no, s.pulled_at, s.site_code, s.lot_no, s.quantity_lb, s.unit_value,
-            c.name AS customer, m.name AS mineral, sm.quantity AS qty
+            c.name AS customer, m.name AS mineral, m.unit AS unit
      FROM samples s
      JOIN customers c ON c.id = s.customer_id
      JOIN minerals m ON m.id = s.mineral_id
-     JOIN stock_movements sm ON sm.source = 'sample' AND sm.reference = s.sample_no
      WHERE s.pulled_at IS NOT NULL AND ${range.where}
      ORDER BY s.pulled_at, s.id`,
     ...range.params
@@ -113,7 +117,7 @@ async function sampleExpenseLines(range) {
     ref: s.sample_no,
     csv: [
       mdy(s.pulled_at), s.sample_no, 'Sample program', 'Marketing',
-      (s.qty * (s.unit_value || 0)).toFixed(2),
+      (svc.sampleDeduction({ unit: s.unit }, s.quantity_lb) * (s.unit_value || 0)).toFixed(2),
       `${s.quantity_lb} lb ${s.mineral} to ${s.customer} — sample material at pull-time list value`,
       s.site_code, s.lot_no,
     ],

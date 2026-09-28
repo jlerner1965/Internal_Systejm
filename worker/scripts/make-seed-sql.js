@@ -70,8 +70,9 @@ const TABLES = [
   // it, and a fresh database needs an active brand row before the register can
   // record anything at all.
   'brand_config', 'doc_sequences', 'documents', 'document_revisions',
-  'domains', 'asset_links',
+  'domains', 'asset_links', 'asset_files',
   'web_reports', 'ad_campaigns', 'ad_results',
+  'lead_details', 'customer_activities',
 ];
 
 function sqlValue(v) {

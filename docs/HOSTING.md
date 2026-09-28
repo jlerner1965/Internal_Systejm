@@ -185,7 +185,7 @@ deploy:
    service page).
 6. Sign in with the demo accounts and **change every password immediately**
    (key icon at the bottom of the sidebar; admins can reset others under
-   Users & Access).
+   Settings → Users & Access).
 
 From then on, every push to the default branch redeploys automatically.
 The database lives on the attached disk and survives deploys and restarts.

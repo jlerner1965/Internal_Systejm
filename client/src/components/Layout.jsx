@@ -1,71 +1,64 @@
 import { useEffect, useRef, useState } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
 import { api } from '../api.js';
 import { Icon, Modal, Field } from './ui.jsx';
+import GlobalSearch from './Search.jsx';
 
+// The pages people work in. The system is the sales and marketing hub:
+// leads, samples, quotes, documents and the marketing feeds. Help.jsx groups
+// its guides the same way (`section` in help.js).
+//
+// Switched off, not removed: the operations pages (Stock & Movements,
+// Production, Shipments, Equipment, Sites, Warehouses), Plan & payment
+// schedule and Sales Orders still answer at their old addresses (App.jsx)
+// with their data intact, but are off the menu, the dashboard and the guide.
+// To bring one back, add its line here and its guide section in help.js.
 const NAV = [
   {
     section: null,
-    items: [
-      { to: '/', label: 'Dashboard', icon: 'dashboard', end: true },
-      // Where everything outside this system lives, and how everything in it
-      // works — next to the dashboard, because that is where people come
-      // looking for things.
-      { to: '/locker', label: 'Asset Locker', icon: 'lock' },
-      { to: '/help', label: 'Help & guides', icon: 'help' },
-    ],
+    items: [{ to: '/', label: 'Dashboard', icon: 'dashboard', end: true }],
   },
   {
-    section: 'Inventory',
+    section: 'Sales & marketing',
     items: [
-      { to: '/stock', label: 'Stock & Movements', icon: 'layers' },
-      { to: '/minerals', label: 'Minerals', icon: 'box' },
-      { to: '/warehouses', label: 'Warehouses', icon: 'warehouse' },
-    ],
-  },
-  {
-    section: 'Sales',
-    items: [
-      { to: '/customers', label: 'Customers', icon: 'users' },
+      { to: '/customers', label: 'Leads & customers', icon: 'users' },
       { to: '/samples', label: 'Samples', icon: 'beaker' },
-      { to: '/orders', label: 'Sales Orders', icon: 'cart' },
-      { to: '/invoices', label: 'Invoices', icon: 'invoice' },
+      { to: '/quotes', label: 'Quotes', icon: 'invoice' },
       { to: '/documents', label: 'Documents', icon: 'folder' },
+      { to: '/invoices', label: 'Invoices', icon: 'invoice' },
+      // Website analytics and Google Ads, a tab each.
+      { to: '/marketing', label: 'Marketing', icon: 'megaphone' },
     ],
   },
   {
-    // Copied in monthly from Google Analytics and Google Ads. The ad money
-    // itself is approved in Expenses, like any other spend.
-    section: 'Marketing',
-    items: [
-      { to: '/marketing/website', label: 'Website analytics', icon: 'globe' },
-      { to: '/marketing/ads', label: 'Google Ads', icon: 'megaphone' },
-    ],
-  },
-  {
-    section: 'Finance',
-    items: [
-      { to: '/expenses', label: 'Expenses & Budgets', icon: 'dollar' },
-      { to: '/plan', label: 'Plan', icon: 'compass' },
-    ],
-  },
-  {
-    section: 'Operations',
-    items: [
-      { to: '/sites', label: 'Sites', icon: 'mountain' },
-      { to: '/production', label: 'Production', icon: 'activity' },
-      { to: '/shipments', label: 'Shipments', icon: 'truck' },
-      { to: '/equipment', label: 'Equipment', icon: 'wrench' },
-    ],
-  },
-  {
-    // Read-only for most people: the brand is what everyone's documents look
-    // like, even though only executives may change it (spec §7).
-    section: 'Settings',
-    items: [{ to: '/brand', label: 'Brand', icon: 'palette' }],
+    section: 'Spend',
+    items: [{ to: '/expenses', label: 'Expenses & Budgets', icon: 'dollar' }],
   },
 ];
+
+// Looked things up in now and then rather than worked in, so they sit at the
+// foot of the menu, out of the way of the daily pages.
+const LOOKUP = [
+  { to: '/assets', label: 'Assets', icon: 'folder' },
+  { to: '/help', label: 'Help & guides', icon: 'help' },
+];
+
+// Set up once and rarely changed, so they wait behind Settings. The brand is
+// here for everyone to see, though only executives may change it (spec §7).
+const SETTINGS = [
+  { to: '/minerals', label: 'Products & prices', icon: 'box' },
+  { to: '/notify', label: 'Notify', icon: 'bell' },
+  { to: '/brand', label: 'Brand', icon: 'palette' },
+  { to: '/users', label: 'Users & Access', icon: 'shield', minRole: 'admin' },
+];
+
+const navLink = (item) => (
+  <NavLink key={item.to} to={item.to} end={item.end}>
+    <Icon name={item.icon} />
+    {item.label}
+  </NavLink>
+);
 
 import brandLogo from '../assets/aragocor-logo.png';
 
@@ -114,6 +107,20 @@ export default function Layout() {
   const menuBtn = useRef(null);
   const closeBtn = useRef(null);
 
+  // Settings starts closed. Landing on one of its pages opens it, so the page
+  // shows as the current one; opening it brings its pages into view, even at
+  // the foot of a short screen.
+  const { pathname } = useLocation();
+  const inSettings = SETTINGS.some((item) => pathname === item.to || pathname.startsWith(`${item.to}/`));
+  const [settingsOpen, setSettingsOpen] = useState(inSettings);
+  const settingsList = useRef(null);
+  useEffect(() => {
+    if (inSettings) setSettingsOpen(true);
+  }, [inSettings]);
+  useEffect(() => {
+    if (settingsOpen) settingsList.current?.scrollIntoView({ block: 'nearest' });
+  }, [settingsOpen]);
+
   // On a phone the sidebar is a drawer. Opening it moves focus into it;
   // Escape or a tap outside closes it and hands focus back to the menu button.
   const closeMenu = () => {
@@ -153,27 +160,31 @@ export default function Layout() {
             <Icon name="x" size={18} />
           </button>
         </div>
-        <nav className="nav" onClick={() => setOpen(false)}>
+        {/* On a phone, choosing a page closes the drawer; opening Settings does not. */}
+        <nav className="nav" onClick={(e) => e.target.closest('a') && setOpen(false)}>
           {NAV.map((group, gi) => (
             <div key={gi}>
               {group.section && <div className="nav-section">{group.section}</div>}
-              {group.items.map((item) => (
-                <NavLink key={item.to} to={item.to} end={item.end}>
-                  <Icon name={item.icon} />
-                  {item.label}
-                </NavLink>
-              ))}
+              {group.items.map(navLink)}
             </div>
           ))}
-          {can('admin') && (
-            <div>
-              <div className="nav-section">Administration</div>
-              <NavLink to="/users">
-                <Icon name="shield" />
-                Users & Access
-              </NavLink>
+          <div className="nav-foot">
+            {LOOKUP.map(navLink)}
+            <button
+              type="button"
+              className={`nav-toggle${inSettings && !settingsOpen ? ' active' : ''}`}
+              aria-expanded={settingsOpen}
+              aria-controls="nav-settings"
+              onClick={() => setSettingsOpen((o) => !o)}
+            >
+              <Icon name="sliders" />
+              Settings
+              <Icon name="chevronDown" size={14} />
+            </button>
+            <div id="nav-settings" className="nav-sub" ref={settingsList} hidden={!settingsOpen}>
+              {SETTINGS.filter((item) => !item.minRole || can(item.minRole)).map(navLink)}
             </div>
-          )}
+          </div>
         </nav>
         <div className="sidebar-user">
           <div className="avatar">{initials}</div>
@@ -192,6 +203,7 @@ export default function Layout() {
       {open && <div className="scrim" onClick={closeMenu} aria-hidden="true" />}
       <main className="main" id="main" tabIndex={-1}>
         <div className="main-inner">
+          <div className="main-top"><GlobalSearch /></div>
           <Outlet />
         </div>
       </main>

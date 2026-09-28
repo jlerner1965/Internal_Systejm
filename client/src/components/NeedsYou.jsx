@@ -1,14 +1,17 @@
 // "Needs you" — what is waiting on whoever is signed in, so nobody has to know
 // where to look. Worked out from the same lists the pages show and by the same
-// rules they apply: an expense someone else submitted that you have not voted
-// on, a document you did not draft, a sample request that is not your own —
-// and last month's marketing figures, for whoever keeps them.
-// Each line links to a view holding exactly those items.
+// rules they apply: a document you did not draft, a sample request that is not your own,
+// your own samples' follow-ups and outcomes — for managers, invoices past due
+// and domains about to lapse — and last month's marketing figures, for
+// whoever keeps them.
+// Each line links to a view holding exactly those items. A line is late when
+// something in it is past its deadline; `area` names the dashboard tile it
+// belongs to, and a tile turns red only for a late line of its own — so red on
+// the dashboard always means late, and yours to act on.
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api.js';
-import { useAuth } from '../auth.jsx';
-import { useLoad, Icon, Badge } from './ui.jsx';
+import { Icon, Badge, RENEWAL_ALERTS, renewalText } from './ui.jsx';
 import { fmtDate, fmtMoneyCompact, fmtMonth, localDate, prevMonth, todayISO } from '../format.js';
 
 const WELCOME_KEY = 'aragocor.welcome.dismissed';
@@ -40,15 +43,18 @@ function plusDays(iso, days) {
 const preview = (items, describe) =>
   items.slice(0, 2).map(describe).join(' · ') + (items.length > 2 ? ` · and ${items.length - 2} more` : '');
 
-async function loadTasks(user, isManager, isAdmin) {
-  const [pending, drafts, samples, docs, webReports, campaigns, adResults] = await Promise.all([
-    isManager ? api('/expenses?status=pending') : [],
+export async function loadTasks(user, isManager, isAdmin) {
+  const [companies, drafts, samples, docs, webReports, campaigns, adResults, invoices, domains, quotes] = await Promise.all([
+    api('/customers'),
     api('/expenses?status=draft'),
     api('/samples'),
     isManager ? api('/documents?status=pending_approval') : [],
     api('/marketing/web-reports'),
     api('/marketing/campaigns'),
     api('/marketing/ad-results'),
+    isManager ? api('/invoices') : [],
+    isManager ? api('/locker/domains') : [],
+    api('/documents?type=quote'),
   ]);
   // A register row carries no votes, so open the few that could be waiting on
   // this person and see whether they have voted already.
@@ -65,14 +71,6 @@ async function loadTasks(user, isManager, isAdmin) {
   const voted = (record) => record.approvals.some((a) => a.approver === user.full_name);
 
   if (isManager) {
-    const expenses = pending.filter((e) => e.submitted_by !== user.id && !voted(e));
-    const alone = isAdmin ? expenses.filter((e) => e.escalationDecidesAlone).length : 0;
-    add('expenses', expenses, 'expense waiting for your approval', 'expenses waiting for your approval', '/expenses?view=pending', {
-      detail: preview(expenses, (e) => `${e.expense_number} · ${e.vendor} ${fmtMoneyCompact(e.amount)}`)
-        + (alone ? ` — ${alone} waited 48 hours, so you can decide ${alone === 1 ? 'it' : 'them'} alone` : ''),
-      late: expenses.some((e) => e.escalated),
-    });
-
     const documents = docDetails.filter((d) => !voted(d));
     add('documents', documents, 'document waiting for your approval', 'documents waiting for your approval', '/documents?status=pending_approval', {
       detail: preview(documents, (d) => d.title),
@@ -80,34 +78,98 @@ async function loadTasks(user, isManager, isAdmin) {
 
     const requests = samples.filter((s) => s.status === 'requested' && s.created_by !== user.id);
     add('sample-requests', requests, 'sample request to approve', 'sample requests to approve', '/samples?status=requested', {
+      area: 'samples',
       detail: preview(requests, (s) => `${s.customer_name} · ${s.quantity_lb} lb`),
       late: requests.some((s) => s.overdue),
     });
 
     const toPull = samples.filter((s) => s.status === 'approved');
-    add('sample-pull', toPull, 'sample to pull from stock', 'samples to pull from stock', '/samples?status=approved', {
+    add('sample-pull', toPull, 'sample to pull', 'samples to pull', '/samples?status=approved', {
+      area: 'samples',
       detail: preview(toPull, (s) => `${s.sample_no} · ${s.customer_name}`),
       late: toPull.some((s) => s.overdue),
     });
 
     const toShip = samples.filter((s) => s.status === 'pulled');
     add('sample-ship', toShip, 'sample to ship', 'samples to ship', '/samples?status=pulled', {
+      area: 'samples',
       detail: 'Attach the COA first — no COA, no shipping',
       late: toShip.some((s) => s.overdue),
+    });
+
+    // Past due, by the invoice list's own flag: record the payment, or chase it.
+    const overdue = invoices.filter((i) => i.overdue);
+    add('invoices', overdue, 'invoice past its due date', 'invoices past their due date', '/invoices', {
+      area: 'invoices',
+      detail: preview(overdue, (i) => `${i.invoice_number} · ${i.customer} ${fmtMoneyCompact(i.total - i.paid)}, due ${fmtDate(i.due_date)}`),
+      late: true,
+    });
+
+    // A lapsed domain takes the website and its mail down with it. "Expiry
+    // not recorded" stays on the Assets page.
+    const renewals = domains.filter((d) => RENEWAL_ALERTS.includes(d.renewal));
+    add('domains', renewals, 'domain needs attention', 'domains need attention', '/assets', {
+      detail: preview(renewals, (d) => `${d.domain} ${renewalText(d)}`),
+      late: renewals.some((d) => d.renewal === 'expired'),
+    });
+  }
+
+  // Your leads: a next step due this week, or already past.
+  const steps = companies.filter((c) => !c.closed_reason && c.owner_id === user.id && c.next_step && c.next_step_at && c.next_step_at <= weekEnd);
+  add('lead-steps', steps, 'lead to follow up this week', 'leads to follow up this week', '/customers?stage=prospect', {
+    area: 'leads',
+    detail: preview(steps, (c) => `${c.name} · ${c.next_step}`),
+    late: steps.some((c) => c.next_step_at < today),
+  });
+  // Leads nobody owns yet — a website form waiting for someone to pick it up.
+  if (isManager) {
+    const unowned = companies.filter((c) => !c.closed_reason && !c.owner_id && (c.pipeline_stage || 'prospect') === 'prospect' && c.source);
+    add('lead-unowned', unowned, 'new lead with no owner', 'new leads with no owner', '/customers?stage=prospect', {
+      area: 'leads',
+      detail: preview(unowned, (c) => c.name),
+    });
+  }
+
+  // Quotes: yours to chase when they have had no answer for a week or run out
+  // inside it; a manager also sees drafts waiting to be issued.
+  const validUntil = (q) => { try { return JSON.parse(q.payload_json || '{}').validUntil || null; } catch { return null; } };
+  const open = quotes.filter((q) => q.status === 'issued' && !q.outcome && !q.converted_to_number);
+  const mineOrAll = (q) => isManager || q.created_by === user.id;
+  const chase = open.filter((q) => mineOrAll(q) && (q.issued_at.slice(0, 10) <= plusDays(today, -7) || (validUntil(q) && validUntil(q) <= weekEnd)));
+  add('quotes-chase', chase, 'quote to chase', 'quotes to chase', '/quotes?state=waiting', {
+    area: 'quotes',
+    detail: preview(chase, (q) => `${q.doc_number} · ${q.customer || q.title}${validUntil(q) && validUntil(q) < today ? ' — expired' : ''}`),
+    late: chase.some((q) => validUntil(q) && validUntil(q) < today),
+  });
+  if (isManager) {
+    const toIssue = quotes.filter((q) => q.status === 'draft');
+    add('quotes-issue', toIssue, 'quote drafted, waiting to be issued', 'quotes drafted, waiting to be issued', '/quotes?state=draft', {
+      area: 'quotes',
+      detail: preview(toIssue, (q) => `${q.title} · ${fmtMoneyCompact(q.amount)}`),
     });
   }
 
   const myDrafts = drafts.filter((e) => e.submitted_by === user.id);
   add('drafts', myDrafts, 'draft expense to finish and submit', 'draft expenses to finish and submit', '/expenses?view=drafts', {
+    area: 'expenses',
     detail: preview(myDrafts, (e) => e.vendor || e.purpose),
   });
 
-  const followups = samples.filter(
-    (s) => s.status === 'shipped' && s.created_by === user.id && s.next_followup_at && s.next_followup_at <= weekEnd
-  );
+  // Your own shipped samples: follow-ups due this week, and — once a sample
+  // has been out over 30 days — closing it with its outcome, which is what it
+  // needs from then on, whatever follow-up was next.
+  const mine = samples.filter((s) => s.status === 'shipped' && s.created_by === user.id);
+  const followups = mine.filter((s) => !s.stale && s.next_followup_at && s.next_followup_at <= weekEnd);
   add('followups', followups, 'sample follow-up due this week', 'sample follow-ups due this week', '/samples?status=shipped', {
+    area: 'samples',
     detail: preview(followups, (s) => `${s.customer_name} · ${fmtDate(s.next_followup_at)}`),
     late: followups.some((s) => s.next_followup_at < today),
+  });
+  const toClose = mine.filter((s) => s.stale);
+  add('sample-close', toClose, 'shipped sample to close with its outcome', 'shipped samples to close with their outcome', '/samples?status=shipped', {
+    area: 'samples',
+    detail: preview(toClose, (s) => `${s.customer_name} · shipped ${fmtDate(s.shipped_at)}`) + ' — out over 30 days',
+    late: true,
   });
 
   // Last month's marketing figures, from the 3rd — by then Google has finished
@@ -140,9 +202,9 @@ async function loadTasks(user, isManager, isAdmin) {
   return tasks.sort((a, b) => Number(!!b.late) - Number(!!a.late));
 }
 
-export default function NeedsYou() {
-  const { user, can } = useAuth();
-  const { data: tasks, error } = useLoad(() => loadTasks(user, can('manager'), can('admin')), [user?.id]);
+// The list itself. The dashboard loads it (loadTasks), because its tiles read
+// the same lines to decide what shows red.
+export default function NeedsYou({ tasks, error }) {
   const [welcomed, setWelcomed] = useState(welcomeDismissed);
 
   return (

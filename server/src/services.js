@@ -1,6 +1,7 @@
 const crypto = require('node:crypto');
 const { get, all, run, tx, N } = require('./db');
 const { today, businessDate, startOfBusinessDay } = require('./validate');
+const leads = require('./leads');
 
 class ApiError extends Error {
   constructor(status, message) {
@@ -405,6 +406,11 @@ function isLateSubmission(expenseDate, submittedISO) {
 }
 
 function createExpense(e, userId, { draft = false } = {}) {
+  // Spend is logged, not queued: a submitted expense is on the books at once
+  // ('approved' — the word the ledger, budgets and exports were built on).
+  // Whoever ticked it on Settings → Notify hears about spend over the review
+  // figure (routes/expenses.js); nothing waits for a vote. A draft is a
+  // placeholder whose figures are still to come.
   // e: { date, vendor?, category, amount?, is_capital?, purpose, site_code?, receipt_ref?, source_status? }
   return tx(() => {
     const number = nextDocNumber('EXP', 'expenses', 'expense_number', e.date);
@@ -416,25 +422,26 @@ function createExpense(e, userId, { draft = false } = {}) {
       e.category === 'Equipment' && e.is_capital ? 1 : 0,
       e.purpose, e.site_code || 'CA-STK-01', N(e.receipt_ref),
       draft ? e.source_status || (e.amount == null ? 'needs_number' : 'estimate') : null,
-      draft ? 'draft' : 'pending', userId, submittedAt,
+      draft ? 'draft' : 'approved', userId, submittedAt,
       draft ? 0 : isLateSubmission(e.date, submittedAt)
     );
     const id = Number(r.lastInsertRowid);
-    if (!draft) evaluateExpense(id); // auto-approves the under-$500, within-budget tier
     return id;
   });
 }
 
-function updateDraftExpense(id, e) {
+function updateExpense(id, e) {
   const expense = get('SELECT * FROM expenses WHERE id = ?', id);
   if (!expense) throw new ApiError(404, 'Expense not found');
-  if (expense.status !== 'draft') throw new ApiError(409, 'Only draft expenses can be edited');
+  const draft = expense.status === 'draft';
+  if (!draft && !e.vendor) throw new ApiError(400, 'Vendor is required');
+  if (!draft && !(e.amount > 0)) throw new ApiError(400, 'Amount must be greater than 0');
   run(
     `UPDATE expenses SET date = ?, vendor = ?, category = ?, amount = ?, is_capital = ?, purpose = ?, site_code = ?, receipt_ref = ?, source_status = ? WHERE id = ?`,
     e.date, N(e.vendor), e.category, N(e.amount),
     e.category === 'Equipment' && e.is_capital ? 1 : 0,
     e.purpose, e.site_code || expense.site_code, N(e.receipt_ref),
-    e.source_status || (e.amount == null ? 'needs_number' : 'estimate'), id
+    draft ? e.source_status || (e.amount == null ? 'needs_number' : 'estimate') : null, id
   );
 }
 
@@ -447,10 +454,9 @@ function submitDraftExpense(id) {
   return tx(() => {
     const submittedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
     run(
-      `UPDATE expenses SET status = 'pending', source_status = NULL, submitted_at = ?, late_submission = ? WHERE id = ?`,
+      `UPDATE expenses SET status = 'approved', source_status = NULL, submitted_at = ?, late_submission = ? WHERE id = ?`,
       submittedAt, isLateSubmission(expense.date, submittedAt), id
     );
-    evaluateExpense(id);
   });
 }
 
@@ -793,6 +799,10 @@ const SAMPLE_STATUSES = ['requested', 'approved', 'rejected', 'pulled', 'shipped
 const SAMPLE_OUTCOMES = ['spec_approved', 'trial_order', 'rejected', 'no_response'];
 const SAMPLE_REJECTION_REASONS = ['spec', 'price', 'freight', 'timing', 'competitor', 'other'];
 const SAMPLE_SEGMENTS = ['aquaculture', 'ag_poultry', 'oilfield', 'water_treatment', 'filler', 'cement', 'other'];
+const SEGMENT_LABELS = {
+  aquaculture: 'Aquaculture / reef', ag_poultry: 'Ag & poultry', oilfield: 'Oilfield',
+  water_treatment: 'Water treatment', filler: 'Fillers / industrial', cement: 'Cement', other: 'Other',
+};
 const SAMPLE_FOLLOWUP_METHODS = ['call', 'email', 'visit', 'other'];
 const SAMPLE_AUTO_APPROVE_MAX_LB = 50;
 // Follow-ups run at +7/+14/+30 days after ship; the first is auto-scheduled,
@@ -879,6 +889,7 @@ function createSample(s, userId) {
         a.name, N(a.contact_name), N(a.email), N(a.phone), N(a.country), N(a.notes)
       );
       customerId = Number(r.lastInsertRowid);
+      leads.upsertLead(customerId, { source: 'sample_request', segment: SEGMENT_LABELS[s.segment] || null, owner_id: userId, ask: s.purpose || null }, userId);
     }
     let contactId = s.contact_id || null;
     if (!contactId && s.new_contact) {
@@ -901,6 +912,7 @@ function createSample(s, userId) {
       N(s.notes), userId
     );
     bumpPipelineStage(customerId, 'sampling');
+    leads.addActivity(customerId, { kind: 'system', summary: `Sample ${number} requested: ${s.quantity_lb} lb of ${mineral.name}` }, userId);
     return Number(r.lastInsertRowid);
   });
 }
@@ -937,19 +949,15 @@ function pullSample(id, { warehouse_id, lot_no, date }, userId) {
   if (!isNonEmpty(lot_no)) {
     throw new ApiError(400, 'A lot number is required when pulling a sample — it goes on the COA');
   }
+  // The pull records the lot (it goes on the COA) and the list price at the
+  // time, which values the sample as marketing spend in the QuickBooks export.
+  // It moves no stock: the stock ledger is not kept day to day, so a pull must
+  // never be refused for want of a recorded balance.
   const mineral = get('SELECT * FROM minerals WHERE id = ?', sample.mineral_id);
-  const qty = sampleDeduction(mineral, sample.quantity_lb);
-  return tx(() => {
-    createMovement({
-      mineral_id: sample.mineral_id, warehouse_id, type: 'out', quantity: qty, date,
-      source: 'sample', reference: sample.sample_no,
-      notes: `Lot ${String(lot_no).trim()} — ${sample.quantity_lb} lb sample`,
-    }, userId);
-    run(
-      `UPDATE samples SET status = 'pulled', warehouse_id = ?, lot_no = ?, unit_value = ?, pulled_by = ?, pulled_at = ? WHERE id = ?`,
-      warehouse_id, String(lot_no).trim(), mineral.price_per_unit, userId, date, id
-    );
-  });
+  run(
+    `UPDATE samples SET status = 'pulled', warehouse_id = ?, lot_no = ?, unit_value = ?, pulled_by = ?, pulled_at = ? WHERE id = ?`,
+    warehouse_id ?? null, String(lot_no).trim(), mineral.price_per_unit, userId, date, id
+  );
 }
 
 function shipSample(id, { ship_to, carrier, tracking_number, date }, userId) {
@@ -1042,7 +1050,7 @@ module.exports = {
   businessDaysBetween,
   isLateSubmission,
   createExpense,
-  updateDraftExpense,
+  updateExpense,
   submitDraftExpense,
   decideExpense,
   retractApproval,

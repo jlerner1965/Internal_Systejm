@@ -52,13 +52,15 @@ test.after(() => {
 
 // ---- who may do what ----------------------------------------------------------
 
-test('anyone may look in the locker; only a manager may change it', async () => {
+test('anyone may look; domains are a manager\'s to change, links and files anyone\'s to add', async () => {
   assert.equal((await andrew('GET', '/locker/domains')).status, 200);
   assert.equal((await andrew('GET', '/locker/links')).status, 200);
+  assert.equal((await andrew('GET', '/locker/files')).status, 200);
   assert.equal((await andrew('POST', '/locker/domains', { domain: 'staff-try.com' })).status, 403);
-  assert.equal((await andrew('POST', '/locker/links', {
-    title: 'Mine', url: 'https://example.com', category: 'Sales',
-  })).status, 403);
+  const mine = await andrew('POST', '/locker/links', { title: 'Mine', url: 'https://example.com', category: 'Sales' });
+  assert.equal(mine.status, 201, JSON.stringify(mine.body));
+  assert.equal((await andrew('DELETE', `/locker/links/${mine.body.id}`)).status, 403, 'deleting is a manager\'s');
+  assert.equal((await shane('DELETE', `/locker/links/${mine.body.id}`)).status, 200);
 });
 
 // ---- domains ------------------------------------------------------------------
@@ -75,7 +77,7 @@ test('a pasted address is reduced to the domain it names, and a repeat is caught
   for (const again of ['aragocorminerals.com', 'ARAGOCORMINERALS.COM.', 'http://aragocorminerals.com:8080/']) {
     const dup = await shane('POST', '/locker/domains', { domain: again });
     assert.equal(dup.status, 409, `${again} is the same domain`);
-    assert.equal(dup.body.error, 'That domain is already in the locker');
+    assert.equal(dup.body.error, 'That domain is already listed');
   }
 });
 
@@ -149,7 +151,7 @@ test('renaming a domain onto one already held is a conflict, not an overwrite', 
   const other = await shane('POST', '/locker/domains', { domain: 'aragocor.net' });
   const r = await shane('PUT', `/locker/domains/${other.body.id}`, { domain: 'www.aragocor.com' });
   assert.equal(r.status, 409);
-  assert.equal(r.body.error, 'That domain is already in the locker');
+  assert.equal(r.body.error, 'That domain is already listed');
 });
 
 // ---- links ----------------------------------------------------------------------
@@ -176,7 +178,7 @@ test('a login inside a link is refused — the locker never stores passwords', a
     title: 'RFP tracker', url: 'https://andrew:hunter2@tracker.example.com/', category: 'Sales & bids',
   });
   assert.equal(r.status, 400);
-  assert.match(r.body.error, /never stores passwords/);
+  assert.match(r.body.error, /passwords are never stored/);
 });
 
 test('an address pasted without a scheme is taken as https', async () => {
@@ -209,12 +211,11 @@ test('links list by category then title, whatever case they were typed in', asyn
   assert.equal(list.find((l) => l.title === 'RFP tracker').updated_by_name, 'Shane (Site Lead — Stockton)');
 });
 
-test('a manager edits and removes a link; staff can do neither', async () => {
+test('anyone edits a link; only a manager removes one', async () => {
   const change = { title: 'RFP tracker (2027)', url: 'https://docs.google.com/spreadsheets/d/xyz', category: 'Sales & bids' };
-  assert.equal((await andrew('PUT', `/locker/links/${global.rfpId}`, change)).status, 403);
   assert.equal((await andrew('DELETE', `/locker/links/${global.rfpId}`)).status, 403);
 
-  const edited = await nick('PUT', `/locker/links/${global.rfpId}`, change);
+  const edited = await andrew('PUT', `/locker/links/${global.rfpId}`, change);
   assert.equal(edited.status, 200);
   assert.equal(edited.body.title, 'RFP tracker (2027)');
   assert.equal(edited.body.owner, null, 'an edit replaces the whole record, blanks included');
@@ -224,3 +225,64 @@ test('a manager edits and removes a link; staff can do neither', async () => {
   const list = (await andrew('GET', '/locker/links')).body;
   assert.ok(!list.some((l) => l.id === global.rfpId));
 });
+
+// ---- files --------------------------------------------------------------------
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+const PDF = Buffer.from('%PDF-1.4\n%fake\n');
+
+test('a file goes on a shelf: through the vault, found by shelf and name, open from Documents too', async () => {
+  assert.equal((await andrew('POST', '/locker/files', { title: 'Logo', shelf: 'Brand' })).status, 400, 'a file is needed');
+  assert.equal((await andrew('POST', '/locker/files', { title: '', shelf: 'Brand', file_base64: PNG.toString('base64'), file_format: 'png' })).status, 400);
+  assert.equal((await andrew('POST', '/locker/files', { title: 'Logo', shelf: 'Brand', file_base64: PNG.toString('base64'), file_format: 'exe' })).status, 400, 'only what the vault takes');
+  const logo = await andrew('POST', '/locker/files', {
+    title: 'Logo — dark', shelf: ' Brand ', owner: 'Andrew', tags: 'logo, dark', notes: 'Use on light backgrounds',
+    file_base64: PNG.toString('base64'), file_format: 'png', filename: 'aragocor-dark.png',
+  });
+  assert.equal(logo.status, 201, JSON.stringify(logo.body));
+  assert.equal(logo.body.shelf, 'Brand');
+  assert.equal(logo.body.file_format, 'png');
+  assert.equal(logo.body.file_size, PNG.length);
+  assert.match(logo.body.updated_by_name, /^Andrew/);
+  global.logoId = logo.body.id;
+  global.logoDoc = logo.body.document_id;
+
+  const raw = await fetch(`${base}/api/documents/${logo.body.document_id}/file`, { headers: { Cookie: (await cookieFor('andrew')) } });
+  assert.equal(raw.status, 200);
+  assert.equal(raw.headers.get('content-type'), 'image/png');
+  assert.match(raw.headers.get('content-disposition'), /aragocor-dark\.png/);
+  const inRegister = (await andrew('GET', '/documents?type=uploaded')).body.find((d) => d.id === logo.body.document_id);
+  assert.equal(inRegister.title, 'Logo — dark', 'the vault row carries the same name');
+});
+
+test('editing a file keeps its bytes unless a new file is given, which becomes a new version', async () => {
+  const renamed = await andrew('PUT', `/locker/files/${global.logoId}`, { title: 'Logo — dark, PNG', shelf: 'Brand', owner: 'Andrew' });
+  assert.equal(renamed.status, 200, JSON.stringify(renamed.body));
+  assert.equal(renamed.body.file_size, PNG.length, 'same bytes');
+  assert.equal(renamed.body.tags, null, 'an edit replaces the whole record');
+  assert.equal((await andrew('GET', `/documents/${global.logoDoc}`)).body.title, 'Logo — dark, PNG');
+
+  const replaced = await andrew('PUT', `/locker/files/${global.logoId}`, {
+    title: 'Logo — dark, PDF', shelf: 'Brand', file_base64: PDF.toString('base64'), file_format: 'pdf', filename: 'logo.pdf',
+  });
+  assert.equal(replaced.status, 200, JSON.stringify(replaced.body));
+  assert.equal(replaced.body.file_format, 'png', 'the document keeps its format field; the file itself is the new version');
+  assert.equal(replaced.body.file_size, PDF.length);
+  const versions = (await andrew('GET', `/documents/${global.logoDoc}`)).body.revisions || [];
+  assert.ok(versions.length >= 1, 'the old file is still a version in the vault');
+});
+
+test('removing a file from a shelf leaves it in Documents; only a manager removes', async () => {
+  assert.equal((await andrew('DELETE', `/locker/files/${global.logoId}`)).status, 403);
+  assert.equal((await shane('DELETE', `/locker/files/${global.logoId}`)).status, 200);
+  assert.equal((await shane('DELETE', `/locker/files/${global.logoId}`)).status, 404);
+  assert.ok(!(await andrew('GET', '/locker/files')).body.some((f) => f.id === global.logoId));
+  assert.equal((await andrew('GET', `/documents/${global.logoDoc}`)).status, 200, 'the vault still has it');
+});
+
+async function cookieFor(username) {
+  const res = await fetch(`${base}/api/auth/login`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password: `${username}123` }),
+  });
+  return String(res.headers.get('set-cookie')).split(';')[0];
+}

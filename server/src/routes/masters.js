@@ -12,11 +12,13 @@ const { bad, isStr, isNonNeg, isNum, isDate, isId } = require('../validate');
 // the 409 message when a UNIQUE column collides. `listParams` supplies the
 // values for any `?` in `listSql` at request time (today's date, for one).
 function crudRouter({
-  table, orderBy = 'name', listSql, listParams, parse, inUse,
+  table, orderBy = 'name', listSql, listParams, parse, inUse, after,
   conflict = 'A record with that name/code already exists',
   writeRole = 'manager', deleteRole = writeRole,
 }) {
   const router = express.Router();
+  // `after(row, req)` runs once a write has landed — for a table whose writes
+  // can raise a notification.
 
   const byId = (id) => get(`SELECT * FROM ${table} WHERE id = ?`, id);
 
@@ -33,7 +35,9 @@ function crudRouter({
         `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`,
         ...cols.map((c) => N(row[c]))
       );
-      res.status(201).json(byId(Number(r.lastInsertRowid)));
+      const saved = byId(Number(r.lastInsertRowid));
+      if (after) after(saved, req);
+      res.status(201).json(saved);
     } catch (err) {
       if (/UNIQUE constraint/.test(err.message)) return res.status(409).json({ error: conflict });
       throw err;
@@ -48,7 +52,9 @@ function crudRouter({
     const cols = Object.keys(row);
     try {
       run(`UPDATE ${table} SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, ...cols.map((c) => N(row[c])), id);
-      res.json(byId(id));
+      const saved = byId(id);
+      if (after) after(saved, req);
+      res.json(saved);
     } catch (err) {
       if (/UNIQUE constraint/.test(err.message)) return res.status(409).json({ error: conflict });
       throw err;
@@ -186,8 +192,21 @@ sites.post('/bootstrap', requireRole('admin'), (req, res) => {
 });
 
 // ---- customers --------------------------------------------------------------
+// The lead fields a company form may carry, saved beside the row (leads.js).
+const leadFields = (b) => {
+  const out = {};
+  for (const k of ['source', 'segment', 'owner_id', 'ask', 'website', 'next_step', 'next_step_at']) if (k in b) out[k] = b[k] === '' ? null : b[k];
+  return out;
+};
+const leads = require('../leads');
 const customers = crudRouter({
   table: 'customers',
+  // Every company with its lead details and what has happened with it.
+  listSql: `SELECT * FROM (${leads.LIST_SQL}) ORDER BY name COLLATE NOCASE`,
+  // Adding a company is a sales step: anyone. Managers delete.
+  writeRole: 'staff',
+  deleteRole: 'manager',
+  after: (row, req) => leads.upsertLead(row.id, { ...(get('SELECT * FROM lead_details WHERE customer_id = ?', row.id) || {}), ...leadFields(req.body || {}) }, req.user.id),
   parse(b, res) {
     if (!isStr(b.name)) return bad(res, 'Name is required');
     return {

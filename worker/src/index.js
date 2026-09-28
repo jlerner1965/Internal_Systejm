@@ -6,8 +6,8 @@ import { authRequired } from './auth.js';
 import authRoutes from './routes/auth-routes.js';
 import usersRoutes from './routes/users.js';
 import { minerals, warehouses, sites, customers, equipment } from './routes/masters.js';
-import { domains, links } from './routes/locker.js';
-import { webReports, campaigns, adResults, approvedAdSpend } from './routes/marketing.js';
+import { domains, links, files as assetFiles } from './routes/locker.js';
+import { webReports, campaigns, adResults, approvedAdSpend, ga } from './routes/marketing.js';
 import inventoryRoutes from './routes/inventory.js';
 import productionRoutes from './routes/production.js';
 import ordersRoutes from './routes/orders.js';
@@ -21,6 +21,12 @@ import brandRoutes from './routes/brand.js';
 import attachmentsRoutes from './routes/attachments.js';
 import backupRoutes from './routes/backup.js';
 import dashboardRoutes from './routes/dashboard.js';
+import notifyRoutes from './routes/notify.js';
+import searchRoutes from './routes/search.js';
+import leadsRoutes from './routes/leads.js';
+import inboundRoutes from './routes/inbound.js';
+import { sweep } from './notify.js';
+import * as ga4 from './ga4.js';
 
 const app = new Hono();
 
@@ -53,7 +59,8 @@ app.use('/api/*', async (c, next) => {
 // send those as Content-Length: 0, which the runtime may hand over as an
 // empty body stream rather than none, so the label is what is checked.
 app.use('/api/*', async (c, next) => {
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
+  // The website's form posts from another origin, with its own key (routes/inbound.js).
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) && !new URL(c.req.url).pathname.startsWith('/api/inbound/')) {
     const site = c.req.header('Sec-Fetch-Site');
     if (site && site !== 'same-origin' && site !== 'none') {
       return c.json({ error: 'Requests from other sites are refused' }, 403);
@@ -68,6 +75,7 @@ app.use('/api/*', async (c, next) => {
 
 app.get('/api/health', (c) => c.json({ ok: true }));
 app.route('/api/auth', authRoutes);
+app.route('/api/inbound', inboundRoutes);
 
 // Everything below requires a session.
 app.use('/api/*', authRequired);
@@ -75,14 +83,17 @@ app.route('/api/users', usersRoutes);
 app.route('/api/minerals', minerals);
 app.route('/api/warehouses', warehouses);
 app.route('/api/sites', sites);
+app.route('/api/customers', leadsRoutes);
 app.route('/api/customers', customers);
 app.route('/api/equipment', equipment);
 app.route('/api/locker/domains', domains);
 app.route('/api/locker/links', links);
+app.route('/api/locker/files', assetFiles);
 app.route('/api/marketing/web-reports', webReports);
 app.route('/api/marketing/campaigns', campaigns);
 app.route('/api/marketing/ad-results', adResults);
 app.route('/api/marketing/approved-ad-spend', approvedAdSpend);
+app.route('/api/marketing/ga', ga);
 app.route('/api/inventory', inventoryRoutes);
 app.route('/api/production', productionRoutes);
 app.route('/api/orders', ordersRoutes);
@@ -97,6 +108,8 @@ app.route('/api/brand', brandRoutes);
 app.route('/api/attachments', attachmentsRoutes);
 app.route('/api/backup', backupRoutes);
 app.route('/api/dashboard', dashboardRoutes);
+app.route('/api/notify', notifyRoutes);
+app.route('/api/search', searchRoutes);
 app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));
 
 // Non-/api paths are served by Workers Assets (SPA fallback configured in
@@ -112,4 +125,10 @@ app.onError((err, c) => {
 
 export default {
   fetch: (request, env, ctx) => runWithEnv(env, () => app.fetch(request, env, ctx)),
+  // The morning cron (wrangler.toml): the notifications sweep, then the
+  // Google Analytics pull when a service account is set.
+  scheduled: (event, env, ctx) => ctx.waitUntil(runWithEnv(env, async () => {
+    await sweep();
+    if (ga4.serviceAccount()) await ga4.sync();
+  })),
 };

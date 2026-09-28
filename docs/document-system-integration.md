@@ -180,8 +180,8 @@ foreign key held, and `PRAGMA integrity_check` returned `ok`.
 `GET /api/brand` returns the active config, the editable field list, and the
 version history with a document count per version — a version with documents
 behind it can never be tidied away. Everyone can read it: the brand is what
-everyone's documents will look like, so it sits under a **Settings** section in
-the sidebar rather than under admin-only Administration.
+everyone's documents will look like, so it sits in the sidebar's **Settings**
+group, which everyone can open (only Users & Access in it is admin-only).
 
 `POST /api/brand` is restricted to the top approval tier (admin — a manager
 approves expenses but does not set the brand, spec §7). It **writes a new row

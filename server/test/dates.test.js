@@ -120,6 +120,26 @@ test('the dashboard months end at the current California month', async () => {
   assert.deepEqual(months, ['2030-09', '2030-10', '2030-11', '2030-12', '2031-01', '2031-02']);
 });
 
+test('the dashboard counts overdue invoices exactly as the invoice list flags them', async () => {
+  // Due today in California is not overdue tonight, though UTC is already
+  // tomorrow; due yesterday is.
+  const customers = await manager('GET', '/customers');
+  for (const [due_date, overdue] of [['2031-02-28', false], ['2031-02-27', true]]) {
+    const made = await manager('POST', '/invoices', {
+      customer_id: customers.body[0].id, issue_date: '2031-02-01', due_date,
+      items: [{ description: `Due ${due_date}`, quantity: 1, unit_price: 10 }],
+    });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    assert.equal(made.body.overdue, overdue, `due ${due_date}`);
+  }
+  const [dash, list] = await Promise.all([manager('GET', '/dashboard'), manager('GET', '/invoices')]);
+  const flagged = list.body.filter((i) => i.overdue);
+  assert.ok(flagged.length > 0);
+  assert.equal(dash.body.kpis.overdueInvoiceCount, flagged.length);
+  const owed = flagged.reduce((sum, i) => sum + i.total - i.paid, 0);
+  assert.ok(Math.abs(dash.body.kpis.overdueInvoiceAmount - owed) < 0.005, `${dash.body.kpis.overdueInvoiceAmount} vs ${owed}`);
+});
+
 test('a follow-up due tomorrow is not late tonight', () => {
   const shipped = { status: 'shipped', shipped_at: '2031-02-20', next_followup_at: '2031-03-01' };
   assert.equal(svc.sampleFlags(shipped, clock).overdue, false);

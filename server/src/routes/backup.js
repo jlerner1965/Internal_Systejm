@@ -4,6 +4,7 @@ const path = require('node:path');
 const { db, all, DATA_DIR } = require('../db');
 const { requireRole } = require('../auth');
 const { today } = require('../validate');
+const svc = require('../services');
 
 const router = express.Router();
 
@@ -60,18 +61,17 @@ function rangeFilter(req, column) {
   return { where: clauses.length ? clauses.join(' AND ') : '1=1', params, stamp: 'all' };
 }
 
-// Pulled samples are marketing spend: the material left stock (movement tagged
-// source='sample'), valued at the price snapshot taken at pull. They export as
-// Marketing lines under one "Sample program" vendor — non-cash, so they appear
-// here and never in the bank feed.
+// Pulled samples are marketing spend: the material given away, in the
+// product's unit, valued at the list-price snapshot taken at pull. They export
+// as Marketing lines under one "Sample program" vendor — non-cash, so they
+// appear here and never in the bank feed.
 function sampleExpenseLines(range) {
   const rows = all(
     `SELECT s.sample_no, s.pulled_at, s.site_code, s.lot_no, s.quantity_lb, s.unit_value,
-            c.name AS customer, m.name AS mineral, sm.quantity AS qty
+            c.name AS customer, m.name AS mineral, m.unit AS unit
      FROM samples s
      JOIN customers c ON c.id = s.customer_id
      JOIN minerals m ON m.id = s.mineral_id
-     JOIN stock_movements sm ON sm.source = 'sample' AND sm.reference = s.sample_no
      WHERE s.pulled_at IS NOT NULL AND ${range.where}
      ORDER BY s.pulled_at, s.id`,
     ...range.params
@@ -81,7 +81,7 @@ function sampleExpenseLines(range) {
     ref: s.sample_no,
     csv: [
       mdy(s.pulled_at), s.sample_no, 'Sample program', 'Marketing',
-      (s.qty * (s.unit_value || 0)).toFixed(2),
+      (svc.sampleDeduction({ unit: s.unit }, s.quantity_lb) * (s.unit_value || 0)).toFixed(2),
       `${s.quantity_lb} lb ${s.mineral} to ${s.customer} — sample material at pull-time list value`,
       s.site_code, s.lot_no,
     ],

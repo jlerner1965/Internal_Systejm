@@ -60,6 +60,18 @@ npx wrangler deploy
 # 3. Session signing secret (auto-redeploys)
 openssl rand -hex 32 | npx wrangler secret put JWT_SECRET
 
+# Notifications (Settings → Notify) go out as mail through resend.com once
+# this is set; until then they are logged in the app, not sent. NOTIFY_FROM
+# and APP_URL are optional (see wrangler.toml).
+npx wrangler secret put RESEND_API_KEY
+
+# Google Analytics (Marketing → Website) fills itself in each morning once a
+# service account key is set: in Google Cloud make a service account, download
+# its JSON key, and in Google Analytics → Admin → Property access management
+# add the account's email as Viewer. Then paste the whole file in here, and
+# type the property id (Admin → Property details) into the page.
+npx wrangler secret put GA_SERVICE_ACCOUNT_JSON < service-account.json
+
 # 4. Verify
 curl https://aragocor.<subdomain>.workers.dev/api/health
 ```

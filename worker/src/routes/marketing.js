@@ -6,7 +6,10 @@
 import { Hono } from 'hono';
 import { get, all } from '../db.js';
 import { crudRouter } from './masters.js';
-import { badReq, isStr, isNum, isNonNeg, isDate, isMonth, isId, sqlNow, parseLink } from '../validate.js';
+import { requireRole } from '../auth.js';
+import * as notify from '../notify.js';
+import * as ga4 from '../ga4.js';
+import { badReq, isStr, isNum, isNonNeg, isDate, isMonth, isId, sqlNow, parseLink, readBody } from '../validate.js';
 
 const blank = (v) => v === undefined || v === null || v === '';
 const isCount = (v) => Number.isInteger(v) && v >= 0;
@@ -117,6 +120,7 @@ export const adResults = crudRouter({
   conflict: 'That campaign already has results for that month — edit them instead',
   writeRole: 'staff',
   deleteRole: 'manager',
+  after: (row, c) => adSpendChecked(row.month, c.get('user')),
   async parse(b, c) {
     if (!isId(b.campaign_id) || !(await get('SELECT id FROM ad_campaigns WHERE id = ?', b.campaign_id))) {
       throw badReq('Choose the campaign');
@@ -143,6 +147,24 @@ export const adResults = crudRouter({
   },
 });
 
+// Once a month's results are in, the month's spend against the budgets of the
+// campaigns that ran — raised once per month, as a heads-up.
+async function adSpendChecked(month, user) {
+  const totals = await get(
+    `SELECT IFNULL(SUM(r.cost), 0) AS cost, IFNULL(SUM(c.monthly_budget), 0) AS budget,
+            SUM(CASE WHEN c.monthly_budget IS NULL THEN 1 ELSE 0 END) AS unbudgeted
+       FROM ad_results r JOIN ad_campaigns c ON c.id = r.campaign_id
+      WHERE r.month = ?`,
+    month
+  );
+  if (!totals || totals.unbudgeted > 0 || !(totals.cost > totals.budget + 0.005)) return;
+  await notify.raise('ads.over_budget', {
+    once: true, ref: { type: 'ad_month', id: Number(month.replace('-', '')) },
+    subject: `Google Ads spent $${totals.cost.toFixed(2)} in ${month}, over the $${totals.budget.toFixed(2)} budgeted`,
+    body: `The results ${user.full_name} entered put ${month}'s Google Ads spend at $${totals.cost.toFixed(2)}, against $${totals.budget.toFixed(2)} budgeted across the campaigns that ran.\n\nOpen it: ${notify.link('/marketing/ads')}`,
+  });
+}
+
 // ---- what Expenses has approved for Google Ads -------------------------------
 // Google charges the card by itself, which is exactly how ad spend could slip
 // past the approval policy. So the Ads page sets each month's spend against
@@ -158,3 +180,23 @@ approvedAdSpend.get('/', async (c) => c.json(await all(
     GROUP BY month
     ORDER BY month DESC`
 )));
+
+// ---- Google Analytics, pulled (ga4.js) ------------------------------------
+export const ga = new Hono();
+ga.get('/status', async (c) => c.json(await ga4.status()));
+ga.put('/settings', requireRole('manager'), async (c) => {
+  const id = String((await readBody(c)).property_id ?? '').trim();
+  if (id && !/^\d{5,15}$/.test(id)) throw badReq('A GA4 property id is a number — Admin → Property details in Google Analytics');
+  await ga4.setPropertyId(id, c.get('user').id);
+  return c.json(await ga4.status());
+});
+ga.post('/sync', requireRole('manager'), async (c) => {
+  const result = await ga4.sync();
+  return c.json({ ...result, status: await ga4.status() }, result.ok ? 200 : 502);
+});
+ga.get('/daily', async (c) => c.json(await all(`SELECT * FROM web_daily WHERE date >= date('now', '-90 days') ORDER BY date`)));
+ga.get('/pages', async (c) => {
+  const q = c.req.query('month');
+  const month = isMonth(q) ? q : (await get(`SELECT MAX(month) AS m FROM web_pages`))?.m;
+  return c.json(month ? await all(`SELECT * FROM web_pages WHERE month = ? ORDER BY views DESC`, month) : []);
+});

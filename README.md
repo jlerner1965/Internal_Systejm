@@ -55,18 +55,49 @@ npm run dev:client    # UI on :5173 (proxies /api to :4000)
 
 ## Modules
 
+**The menu** — the system is the sales and marketing hub, and the menu says
+so: *Sales & marketing* (Customers, Samples, Documents, Invoices, Marketing)
+and *Spend* (Expenses & Budgets). At its foot, below a rule: Assets,
+Help & guides, and **Settings** (Products & prices, Brand, and Users & Access
+for admins), closed until someone opens it or is on one of its pages. The
+operations pages — Stock & Movements, Production, Shipments, Equipment, Sites,
+Warehouses — and Plan & payment schedule and Sales Orders are switched off,
+not removed: they still answer at their old addresses with their data intact,
+and one line in `client/src/components/Layout.jsx` brings any of them back. A
+sample pull no longer moves stock; it records the lot and values the material
+at list price for the QuickBooks export, so a pull is never refused for want
+of a stock count.
+
 **Dashboard** — opens on **Needs you**: what is waiting on whoever is signed
 in — expenses and documents awaiting their vote, sample requests to approve,
-samples to pull or ship, their own drafts and sample follow-ups — each line
-linking to exactly those items, with one-click starts for the everyday jobs
-(submit an expense, request a sample, file a document). Below it, headline
-tiles that each open their page — stock on hand & value, production this
-month, open orders, outstanding receivables, shipments in transit, samples in
-the pipeline and the expense-approval queue — then two columns: the production
-and sample-conversion charts (last 6 months, each led by its headline figure)
-and recent stock movements; beside them the short lists — low stock, active
-shipments, overdue sample steps, follow-ups due and shipped samples with no
-outcome. On a phone the columns become one, short lists first.
+samples to pull or ship, their own drafts, follow-ups on their own samples and
+the ones out over 30 days to close with an outcome, and for managers invoices
+past their due date and domains about to lapse — each line linking to exactly
+those items, late ones first, with one-click starts for the everyday jobs
+(submit an expense, request a sample, file a document). Below it, **the
+company at a glance**: headline tiles that each open their page — stock on
+hand & value, production this month, open orders, outstanding receivables
+(and how many are overdue), shipments in transit, samples in the pipeline and
+the expense-approval queue. A tile turns red only for a late **Needs you**
+line of its own, so red means late and the viewer's to act on — nobody sees
+red for approvals or receivables their role cannot touch. Then two columns:
+the production and sample-conversion charts (last 6 months, each led by its
+headline figure); beside them low stock, active shipments and recent stock
+movements. On a phone the columns become one, short lists first. Every late
+sample, whoever it is waiting on, is on Samples under **Overdue**.
+
+**Notify** (Settings → Notify) — nothing in the system waits for an approval
+vote. When something happens that a team member asked to hear about — a new
+lead, a sample request (or one left waiting over a day), a quote sent,
+accepted or unanswered for a week, spend logged at or over an editable review
+figure, Google Ads spend past what was budgeted, an invoice past due, a domain
+about to lapse — they get an email, and every notification is logged on the
+page with who it went to and whether it was sent. Mail goes through Resend
+(`RESEND_API_KEY`, `NOTIFY_FROM`, `APP_URL`); without a key notifications are
+logged rather than sent, so the flow can be watched first. The time-based
+checks run every morning (a Worker cron; every six hours on Express) and raise
+each thing once. `server/src/notify.js` and `worker/src/notify.js` hold the
+event list and wording, kept the same in both.
 
 **Help & guides** — the guide lives in the app, not only in this repo: a
 start for each role, how every page works (using the real button names), how
@@ -75,30 +106,71 @@ header has **How this page works**, which opens that page's entry. The content
 is one file, `client/src/help.js` — when a button or a rule changes, change it
 there too.
 
-**Asset Locker** — what the company holds outside this system, in one place.
+**Search everything** — one box at the top of every page (`/` or Ctrl+K
+from anywhere) finds a company, a document or quote, a sample, a file, a
+link, a domain, spend or a guide page by any word in it, grouped and capped
+at six a group, and Enter opens the first hit (`GET /api/search?q=`, two
+letters or more; each page reads `?q=` into its own search box). The
+dashboard's **What's happening** panel (`GET /api/dashboard/feed`) is the
+newest lines on every company's timeline — a lead arriving, a sample
+requested, a quote sent or answered, a call logged.
+
+**Assets** (the asset locker, in the code and the API) — everything the
+company reaches for, in one place. *Files*: the logo files, product photos,
+website images, brochures, certificates — each added on a shelf (Brand,
+Website, Product photos, Sales material, Certifications, or one you name)
+with a name, an owner, tags for search and notes. The bytes go through the
+Documents vault as an uploaded file (versioned, backed up, open from Documents
+too; `asset_files` is the shelf, `POST|PUT|DELETE /api/locker/files`), so
+replacing a file keeps the old one as a version, and taking a file off a shelf
+leaves it in Documents. Images preview on the shelf; **Copy link** gives an
+address any signed-in colleague can open, for a message instead of an
+attachment.
 *Domains*: every domain AragoCor owns, with its registrar, DNS host, expiry
 date, auto-renew and who holds the registrar login. A pasted web address is
 reduced to its domain (`https://www.AragoCorMinerals.com/about` →
 `aragocorminerals.com`), so the same domain cannot be listed twice. Renewal
-status is computed from the dates, and the dashboard warns when a domain has
-expired, expires within 30 days with auto-renew off, or has passed its
-auto-renew date with no new date recorded (a declined card is how auto-renew
+status is computed from the dates, and managers' **Needs you** warns when a
+domain has expired, expires within 30 days with auto-renew off, or has passed
+its auto-renew date with no new date recorded (a declined card is how auto-renew
 fails). *Links*: a library of links to where things live — the RFP tracker,
 the audit history, shared folders — on free-text category shelves, each with an
 owner and notes. Every entry is clickable, so a link must be http(s): a
 `javascript:` or `data:` link is refused, and so is one with a login embedded
 in it. The locker records who holds a login, never the password. Everyone can
-look; managers add and edit. Files themselves belong in Documents.
+look; anyone adds and edits files and links; deleting, and anything about a
+domain, is a manager's.
 
-**Inventory** — product catalog (bulk / super sacks / 50 lb bags / fines, each
-with price and low-stock threshold), warehouses, current stock by warehouse,
-and a full movement ledger (receipts, issues, adjustments, transfers). Stock
+**Inventory** — product catalog (**Settings → Products & prices**: bulk /
+super sacks / 50 lb bags / fines, each with price and low-stock threshold),
+warehouses (**Settings → Warehouses**), current stock by warehouse, and a full
+movement ledger (receipts, issues, adjustments, transfers). Stock
 can never go negative — every issue is validated against the ledger.
 
-**Sales** — customers, sales orders (draft → confirmed → fulfilled;
-fulfillment issues stock automatically), invoices (created from orders or
-standalone), payments with automatic unpaid/partial/paid status and overdue
-flags.
+**Leads & customers** — every company the sales work runs through, from
+first contact to customer, on one list. A lead is a company at its first
+stage with what makes it qualified: where it came from (the website form, a
+sample request, a trade show, a referral, outreach, ads), what it asked for,
+who owns it and what happens next, with a date that shows in the owner's
+**Needs you**. The stage moves by itself — a sample request makes it
+Sampling, a spec approval or a trial order moves it on — and **Not a fit**
+closes it with the reason, keeping the history. Each company has a
+timeline: calls, emails, meetings and notes anyone logs, website forms as
+they arrive, and the system's own moves. Anyone adds a company; managers
+delete. The lead fields live beside the customers table (`lead_details`,
+`customer_activities`) so the live table needed no rebuild.
+
+**The website form** — `POST /api/inbound/lead` with the key shown on
+Settings → Notify (header `X-Inbound-Key` or `?key=`), as JSON or a plain
+form post: `company`, `name`, `email`, `phone`, `message`, `segment`,
+`website`. It creates the lead (or matches an existing company by name or
+email), files what they wrote on its timeline, sets "reply to their enquiry"
+as the next step, and emails whoever ticked *a new lead arrives*. Any form
+tool that can send a web request works. The key can be rotated on the page.
+
+**Sales** — invoices (created from an accepted quote or standalone), payments
+with automatic unpaid/partial/paid status and overdue flags. Sales orders are
+switched off with the operations pages.
 
 **Samples** — the sample program (Andrew), per
 [docs/sample-program.md](docs/sample-program.md): trial quantities to
@@ -122,11 +194,10 @@ brand record (palette, type, logo constraints, company block) that every
 template reads, so no document hardcodes a color or an address. Phase 1 ships
 invoice generation end to end — Generate on an invoice maps the Sales record
 into the template, previews the PDF in the browser (rendered client-side, no
-headless browser), routes issue through the **same policy §4 approval matrix**
-the expense module uses, then stores the file and writes the register row. The
-amount that picks the approval tier is worked out on the server — from the
-invoice's own lines, or a quote's priced lines — never taken from the browser,
-and only a manager issues. An invoice document carries **its invoice's own
+headless browser), then a manager issues it — that is the sign-off, no vote in between — and it
+stores the file and writes the register row. The amount the document commits
+to is worked out on the server — from the invoice's own lines, or a quote's
+priced lines — never taken from the browser, and only a manager issues. An invoice document carries **its invoice's own
 number** rather than a second identifier. Numbers are allocated at issue so
 abandoned drafts burn none: the number is reserved when the manager clicks
 Issue, just before the final PDF is drawn, so the issued file prints it;
@@ -145,8 +216,19 @@ the index: object key, original filename, size, content type, uploader, when,
 and version. Every version is kept and stays downloadable; a reissue never
 overwrites the file a customer already has.
 
-**Quotations** are built in the Documents module (customer, validity period,
-priced line items), previewed live, and issued through the same approval matrix.
+**Quotes** — every quotation and what the customer said to it. Anyone drafts
+one (the preview is the document); a manager issues it, and that is the
+sign-off — no vote in between, which is also true of invoices now. Then it
+waits on an answer: **accepted** (an invoice is raised from it, the company
+moves on to Customer), **declined** with the reason, or **expired** when its
+validity runs out. The answer lives beside the register row
+(`quote_outcomes`); the company's timeline records the quote sent, answered
+and invoiced; Needs you chases a quote with no answer for a week or about to
+run out. A technical data sheet still needs a review before issue, because it
+carries lab claims.
+
+**Quotations** are built on the Quotes page (customer, validity period,
+priced line items), previewed live, and issued by a manager.
 A quote has no Sales record behind it — it commits to nothing and bills nobody —
 so its line items live on the document, which is what lets an accepted quote
 **convert to an invoice**: a real invoice with its own Sales number, carrying
@@ -171,23 +253,30 @@ overwriting: documents already issued keep rendering with the version they were
 generated under. Integration notes and open items:
 [docs/document-system-integration.md](docs/document-system-integration.md).
 
-**Marketing** — the website and Google Ads, month by month. *Website
-analytics*: each month's figures from Google Analytics — users, sessions,
-views, engagement rate, key events, the top traffic sources and what happened
-that month — with the exported report (PDF, CSV, Excel or an image) filed in
-the Documents vault and a link to the live report. The latest month is set
-against the month before, each change signed and colored by whether it is
-better or worse. *Google Ads*: campaigns (planned → active → paused → ended)
+**Marketing** — the website and Google Ads, a tab each, month by month. *Website
+analytics* pulls itself from Google Analytics every morning once a Google
+service account key is set (`GA_SERVICE_ACCOUNT_JSON`, or a file path in
+`GA_SERVICE_ACCOUNT_FILE`; the GA4 property id is typed into the page once —
+`worker/DEPLOY.md` has the five-minute setup): the last 13 months by month —
+users, sessions, views, engagement rate, key events and the top traffic
+sources — the last 90 days by day, and each month's top pages with the
+enquiries they led to (`server/src/ga4.js`, mirrored in the Worker; every run
+is logged, a failed pull is a line on the page, not a broken morning, and a
+manager can **Sync now**). Until it is connected the same months are typed in
+by hand, with the exported report (PDF, CSV, Excel or an image) filed in the
+Documents vault and a link to the live report; a person's notes survive the
+pull. The latest month is set against the month before, each change signed
+and colored by whether it is better or worse. *Google Ads*: campaigns (planned → active → paused → ended)
 with their goal, landing page and monthly budget, and each campaign's monthly
 impressions, clicks, cost and conversions, from which CTR, average CPC and cost
 per conversion are worked out. Google charges the card by itself, so the page
 sets each month's spend against the Marketing expenses approved (or pending)
 with Google as the vendor: it warns when spend has run past them, or when
 campaigns are running with nothing approved for the month, and its button
-opens the expense form already filled in. Figures are typed in monthly — the
-Google APIs need developer access that Google has to approve, and a month's
-figures take minutes to copy. Links refuse `javascript:`/`data:` addresses and
-embedded logins, as the locker's do. Anyone can add and edit; deleting is a
+opens the expense form already filled in. Ad figures are typed in monthly —
+the Google Ads API needs developer access that Google has to approve, and a
+month's figures take minutes to copy. Links refuse `javascript:`/`data:` addresses and
+embedded logins, as Domains & links does. Anyone can add and edit; deleting is a
 manager's call, and a campaign with results can be ended but not deleted.
 **Needs you** reminds whoever keeps each record, from the 3rd of the month.
 
@@ -195,57 +284,37 @@ manager's call, and a campaign with results can be ended but not deleted.
 (each one adds its output into warehouse stock), shipments (scheduled →
 in transit → delivered), equipment registry with maintenance history.
 
-**Finance — Expenses & Budgets** (implements the Expense Authorization &
-Approval Policy **v1.1** — the code is authoritative; see
-[docs/POLICY-CHANGELOG-v1.1.md](docs/POLICY-CHANGELOG-v1.1.md)):
+**Expenses & Budgets** — the spend log. Log what was spent, on what, with
+the receipt, and it is on the books at once: there is no approval queue, no
+tiers and no votes. Spend at or over the review figure on Settings → Notify
+emails whoever asked to hear about it — a heads-up, not a gate. Anything can
+be edited in place (managers any entry, staff their own); drafts hold a
+place for figures still to come and go on the books when logged; late
+logging (over 10 business days after the date) is marked for the
+bookkeeper. Monthly budgets per category still show live meters, red when
+over, blocking nothing. Paid marking and the QuickBooks exports are
+unchanged. The old policy machinery (`docs/POLICY-CHANGELOG-v1.1.md`) is
+kept in the code but no longer on the path: `expense_approvals` holds the
+history of entries decided before the change.
 
-- The six policy expense categories, a validated site code on every
-  submission, business-purpose justification required (§5), receipt/invoice
-  reference and in-app receipt uploads.
-- Approval matrix (§4), enforced server-side:
-  - under $500 — auto-approved, subject to budget availability
-  - $500–$2,500 — one approver (manager)
-  - $2,501–$10,000 — two approvers
-  - over $10,000, or **any capital equipment purchase (any amount)** —
-    **three approvers, at least two executives (admins)**, written
-    justification required. Equipment **rentals/leases** follow the normal
-    amount tiers.
-- **No self-approval**, one vote per approver, rejections require an
-  explanation returned to the submitter (§6).
-- **Related series (§4):** same vendor + category within 7 days approves at
-  the combined tier; the approval view shows the linked entries.
-- **48-hour escalation (§6):** with no decision for 48 h a request escalates —
-  an executive can then complete the approval alone (never on the capital
-  tier). Escalated decisions are recorded in the approval history.
-- **Late submissions (§5):** more than 10 business days after the expense
-  date — accepted but flagged.
-- Monthly budgets **per site** per category (§7) with live meters, each cap
-  carrying a source status (**Confirmed / Estimate / Needs a number**) and a
-  source note; a "Needs a number" cap warns but never blocks. Over-budget
-  spend requires an **executive override**, recorded on the approval.
-- **Draft expenses** — planning placeholders (vendor/amount may still need a
-  number) that only enter the approval queue on submission; the Phase 2
-  equipment intake ships as drafts for the Site Lead to complete.
-- Paid marking on approved expenses (approved = commitment, paid = cash out),
-  full auditable approval history (§9).
-
-**Plan** — the structured planning tables that used to live only in the Excel
-operating model: per-site **site inputs** (run rates, packaging mix — must
-total 100% —, per-ton costs), **markets & price points** (% of tons must
-total 100%), the **equipment schedule** (each line links to the expense that
-pays for it), the **FOB & freight obligation** (two opening totals; drawdown
-computed from approved FOB & Freight expenses), and **plan vs actual**
-(budget vs approved vs paid, per category per month). Every planning figure
-carries Confirmed / Estimate / Needs a number plus a source note. Scenarios
-and forecasting stay in Excel; money is approved here; books are in
+**Plan & payment schedule** — the structured planning tables that used to live
+only in the Excel operating model: per-site **site inputs** (run rates,
+packaging mix — must total 100% —, per-ton costs), **markets & price points**
+(% of tons must total 100%), the **equipment schedule** (each line links to the
+expense that pays for it), the **FOB & freight obligation** (two opening
+totals; drawdown computed from approved FOB & Freight expenses), and **plan vs
+actual** (budget vs approved vs paid, per category per month). Every planning
+figure carries Confirmed / Estimate / Needs a number plus a source note.
+Scenarios and forecasting stay in Excel; money is approved here; books are in
 QuickBooks ([docs/EXPLAINER.md](docs/EXPLAINER.md)).
 
-**Monthly payment schedule** — the "Stockton California Payment Schedule"
-the team exchanges is produced by the system (per site, per month, XLSX and
-CSV): approved expenses grouped by vendor with a running committed total,
-approval references, customer receipts as negative lines, the month's
-shortfall/surplus, and a "Held" section for pending items. First-run
-reconciliation against the hand-built 7/15/2026 sheet:
+**Monthly payment schedule** — the "Stockton California Payment Schedule" the
+team exchanges is produced by the system (per site, per month, XLSX and CSV;
+managers download it from **Plan & payment schedule → Payment schedule**, or
+from **Export** on Expenses & Budgets): approved expenses grouped by vendor
+with a running committed total, approval references, customer receipts as
+negative lines, the month's shortfall/surplus, and a "Held" section for pending
+items. First-run reconciliation against the hand-built 7/15/2026 sheet:
 [docs/JULY-2026-RECONCILIATION.md](docs/JULY-2026-RECONCILIATION.md).
 
 ## Roles
@@ -254,16 +323,16 @@ reconciliation against the hand-built 7/15/2026 sheet:
 |---|---|---|---|
 | View all modules | ✓ | ✓ | ✓ |
 | Record movements, production, shipments, maintenance | ✓ | ✓ | ✓ |
-| Submit expenses (and own drafts) | ✓ | ✓ | ✓ |
+| Log spend, edit own entries, keep own drafts | ✓ | ✓ | ✓ |
 | Create/edit master data, orders, invoices, payments | | ✓ | ✓ |
-| Add, edit & remove Asset Locker domains and links | | ✓ | ✓ |
+| Add & edit files and links (Assets) | ✓ | ✓ | ✓ |
+| Remove files and links; add, edit & remove domains (Assets) | | ✓ | ✓ |
 | Add & edit website reports, ad campaigns and ad results | ✓ | ✓ | ✓ |
-| Approve/reject expenses, mark them paid | | ✓ | ✓ |
+| Edit or remove anyone's spend, mark it paid | | ✓ | ✓ |
 | Edit plan tables, budgets & payment-schedule exports | | ✓ | ✓ |
 | Draft documents; view the brand | ✓ | ✓ | ✓ |
 | Approve & issue documents, void, reissue | | ✓ | ✓ |
 | Edit the brand (new version each save) | | | ✓ |
-| Executive tier, budget overrides & 48h escalated decisions | | | ✓ |
 | New site (full setup) | | | ✓ |
 | Delete records | | ✓ | ✓ |
 | Manage users & reset passwords | | | ✓ |
@@ -320,7 +389,7 @@ worker/            Cloudflare Workers + D1 port (production) — same rules
 grades auto-approve; ship requires a COA + tracking; closing requires an outcome) · `GET /api/samples/metrics`
 `GET|POST /api/documents` (+ `/upload`, `/:id/submit /approve /reject /revise /void`, manager-only `/:id/number /issue`,
 `/:id/convert`, `GET /:id/file[?version=]`, `GET /:id/files`, `GET /invoice-data/:invoiceId`, `GET /tds-format`; list filters `?type= &status= &customer_id= &from= &to= &q=`) · `GET /api/brand` (+ `POST` admin, `/versions/:v`, `/versions/:v/restore`)
-`GET|POST|PUT|DELETE /api/locker/domains|links` (domains list with `renewal` — `expired`, `check`, `due`, `unknown`, `ok` — and `days_left`)
+`GET|POST|PUT|DELETE /api/locker/domains|links|files` (domains manager-only, with `renewal` — `expired`, `check`, `due`, `unknown`, `ok` — and `days_left`; links and files staff write, manager delete; a file is posted as `file_base64` + `file_format` and lands in the vault)
 `GET|POST|PUT|DELETE /api/marketing/web-reports|campaigns|ad-results` (staff write, manager delete) · `GET /api/marketing/approved-ad-spend`
 `GET /api/dashboard` · `GET|POST|PUT /api/users` (admin)
 

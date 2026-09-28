@@ -151,21 +151,21 @@ assert.equal((await call('POST', `/api/samples/${s3.data.id}/reject`, { cookie: 
 const rej = await call('POST', `/api/samples/${s3.data.id}/reject`, { cookie: nick, body: { reason: 'Hold for next cargo' } });
 assert.equal(rej.data.status, 'rejected');
 
-// pull: staff blocked; lot required; deducts tagged stock
+// pull: staff blocked; lot required; values the material; stock untouched
 assert.equal((await call('POST', `/api/samples/${s1.data.id}/pull`, { cookie: andrew, body: { warehouse_id: plant.id, lot_no: 'L1' } })).status, 403);
 assert.equal((await call('POST', `/api/samples/${s1.data.id}/pull`, { cookie: shane, body: { warehouse_id: plant.id } })).status, 400);
 const stockBefore = raw.prepare(
   `SELECT IFNULL(SUM(CASE type WHEN 'in' THEN quantity WHEN 'out' THEN -quantity ELSE quantity END),0) s FROM stock_movements WHERE mineral_id=? AND warehouse_id=?`
 ).get(bulk.id, plant.id).s;
-const pulled = await call('POST', `/api/samples/${s1.data.id}/pull`, { cookie: shane, body: { warehouse_id: plant.id, lot_no: 'LOT-81', date: '2026-08-20' } });
+const pulled = await call('POST', `/api/samples/${s1.data.id}/pull`, { cookie: shane, body: { lot_no: 'LOT-81', date: '2026-08-20' } });
 assert.equal(pulled.status, 200, JSON.stringify(pulled.data));
 assert.equal(pulled.data.status, 'pulled');
+assert.equal(pulled.data.unit_value, bulk.price_per_unit, 'value snapshot taken at pull');
 const stockAfter = raw.prepare(
   `SELECT IFNULL(SUM(CASE type WHEN 'in' THEN quantity WHEN 'out' THEN -quantity ELSE quantity END),0) s FROM stock_movements WHERE mineral_id=? AND warehouse_id=?`
 ).get(bulk.id, plant.id).s;
-assert.equal(Math.round((stockBefore - stockAfter) * 1e4) / 1e4, 0.0227);
-const mv = raw.prepare(`SELECT * FROM stock_movements WHERE source='sample' AND reference=?`).get(s1.data.sample_no);
-assert.ok(mv && mv.type === 'out');
+assert.equal(stockAfter, stockBefore, 'a pull moves no stock');
+assert.ok(!raw.prepare(`SELECT id FROM stock_movements WHERE source='sample' AND reference=?`).get(s1.data.sample_no), 'no movement written');
 
 // ship: tracking + COA gates, +7 day follow-up
 assert.equal((await call('POST', `/api/samples/${s1.data.id}/ship`, { cookie: shane, body: {} })).status, 400);
@@ -230,7 +230,7 @@ assert.ok(metrics.data.overdue.some((s) => s.sample_no === 'SMP-CA-STK-01-0003')
 assert.ok(metrics.data.staleShipped.some((s) => s.sample_no === 'SMP-CA-STK-01-0001'));
 assert.ok(metrics.data.followupsDue.some((s) => s.sample_no === 'SMP-CA-STK-01-0002'));
 
-// QuickBooks export: the pulled sample becomes a Marketing line; its movement is protected
+// QuickBooks export: the pulled sample becomes a Marketing line, valued from the sample itself
 const sQb = await call('POST', '/api/samples', { cookie: andrew, body: { customer_id: geo.id, mineral_id: bulk.id, quantity_lb: 50, purpose: 'QB export check' } });
 assert.equal(sQb.status, 201);
 await call('POST', `/api/samples/${sQb.data.id}/pull`, { cookie: shane, body: { warehouse_id: plant.id, lot_no: 'LOT-QB', date: '2026-03-15' } });
@@ -240,9 +240,6 @@ const csvText = await csvRes.text();
 assert.ok(csvText.includes(`${sQb.data.sample_no},Sample program,Marketing,5.90`), csvText);
 const bankText = await (await worker.fetch(new Request('https://aragocor.test/api/backup/quickbooks/bank.csv?month=2026-03', { headers: { Cookie: nick } }), env, {})).text();
 assert.ok(!bankText.includes(sQb.data.sample_no), 'non-cash lines stay out of the bank feed');
-const mvQb = raw.prepare(`SELECT id FROM stock_movements WHERE source='sample' AND reference=?`).get(sQb.data.sample_no);
-const delMv = await call('DELETE', `/api/inventory/movements/${mvQb.id}`, { cookie: shane });
-assert.equal(delMv.status, 409);
 
 // ---- documents module: the invoice flow, same rules as the Express side ----
 // A stand-in for what @react-pdf/renderer produces in the browser.
@@ -287,20 +284,9 @@ assert.equal(dDoc.status, 200, JSON.stringify(dDoc.data));
 assert.equal(dDoc.data.amount, 3000, 'the amount is read from the invoice, not taken from the request');
 assert.equal(dDoc.data.doc_number, null, 'no number at draft');
 assert.equal(dDoc.data.brand_version, 1, 'brand pinned at generation');
-assert.equal(dDoc.data.requirement.count, 2, '$3,000 needs two approvers');
-
-// issue is refused until the tier is satisfied
-const early = await call('POST', `/api/documents/${dDoc.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } });
-assert.equal(early.status, 409);
-
-await call('POST', `/api/documents/${dDoc.data.id}/submit`, { cookie: shane });
-const selfApprove = await call('POST', `/api/documents/${dDoc.data.id}/approve`, { cookie: shane });
-assert.equal(selfApprove.status, 409, 'no self-approval (policy §4)');
-
-const donald = await login('donald'); // an executive, for the two-approver tier
-await call('POST', `/api/documents/${dDoc.data.id}/approve`, { cookie: donald });
-const second = await call('POST', `/api/documents/${dDoc.data.id}/approve`, { cookie: nick });
-assert.equal(second.data.satisfied, true);
+assert.equal(dDoc.data.requirement.count, 0, 'an invoice waits for no vote — the manager issuing it is the sign-off');
+assert.equal((await call('POST', `/api/documents/${dDoc.data.id}/approve`, { cookie: nick })).status, 409, 'a vote is refused, not counted');
+const donald = await login('donald');
 
 assert.equal((await call('POST', `/api/documents/${dDoc.data.id}/issue`, { cookie: andrew, body: { file_base64: FAKE_PDF, file_format: 'pdf' } })).status,
   403, 'staff cannot issue');
@@ -338,7 +324,7 @@ const bigClaim = await call('POST', '/api/documents', { cookie: andrew, body: {
   payload: { lines: [{ description: 'Bulk', quantity: 1000, unitPrice: 250 }], total: 0 },
 } });
 assert.equal(bigClaim.data.amount, 250000, 'a quote is priced from its lines');
-assert.equal(bigClaim.data.requirement.count, 3, 'so a $250,000 quote cannot claim the no-approval tier');
+assert.equal(bigClaim.data.requirement.count, 0, 'and waits for no vote');
 const quote = await call('POST', '/api/documents', { cookie: shane, body: {
   doc_type: 'quote', title: 'Quotation', payload: { lines: [{ description: 'Pallet', quantity: 1, unitPrice: 200 }] },
 } });
@@ -416,11 +402,6 @@ assert.equal(qDoc.data.payload.lines.length, 2, 'the quote keeps its lines on th
 assert.equal(raw.prepare('SELECT COUNT(*) c FROM invoices').get().c, invoicesBeforeQuote,
   'drafting a quote bills nobody');
 
-// $25,850 needs three approvals, two of them executives
-await call('POST', `/api/documents/${qDoc.data.id}/submit`, { cookie: shane });
-for (const who of [donald, nick, await login('amit')]) {
-  await call('POST', `/api/documents/${qDoc.data.id}/approve`, { cookie: who, body: {} });
-}
 const qIssued = await call('POST', `/api/documents/${qDoc.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } });
 assert.equal(qIssued.status, 200, JSON.stringify(qIssued.data));
 assert.match(qIssued.data.doc_number, /^QTE-\d{4}-\d{4}$/, 'a quote takes a QTE number from the register');
@@ -579,7 +560,7 @@ assert.equal(domain.status, 201, JSON.stringify(domain.data));
 assert.equal(domain.data.domain, 'aragocorminerals.com', 'a pasted address reduces to its domain');
 const repeat = await call('POST', '/api/locker/domains', { cookie: nick, body: { domain: 'ARAGOCORMINERALS.COM' } });
 assert.equal(repeat.status, 409);
-assert.equal(repeat.data.error, 'That domain is already in the locker');
+assert.equal(repeat.data.error, 'That domain is already listed');
 await call('POST', '/api/locker/domains', { cookie: shane, body: { domain: 'lapsed.example', expires_on: inDays(-2), auto_renew: true } });
 const lockerDomains = Object.fromEntries(
   (await call('GET', '/api/locker/domains', { cookie: andrew })).data.map((d) => [d.domain, d])
@@ -650,19 +631,27 @@ assert.equal(adsExpense.status, 201, JSON.stringify(adsExpense.data));
 const adSpend = (await call('GET', '/api/marketing/approved-ad-spend', { cookie: andrew })).data.find((r) => r.month === '2031-10');
 assert.equal(adSpend.approved + adSpend.pending, 300, 'the Google Ads expense counts against October');
 
-// ---- Drafts: only whoever drafted one edits or submits it -------------------
-// A manager who could rewrite someone else's draft could then approve it,
-// since approval only excludes the owner.
+// ---- Spend is logged, not queued ---------------------------------------------
+// A logged entry is on the books at once; a draft holds a place; anything can
+// be edited in place — managers any entry, staff their own.
 const draftBody = { date: '2031-09-01', vendor: 'Consultant', category: 'Other Operating', amount: 2500, purpose: 'Planning placeholder', site_code: 'CA-STK-01', draft: true };
 const andrewsDraft = await call('POST', '/api/expenses', { cookie: andrew, body: draftBody });
 assert.equal(andrewsDraft.status, 201, JSON.stringify(andrewsDraft.data));
 assert.equal(andrewsDraft.data.status, 'draft');
+const shanesEntry = await call('POST', '/api/expenses', { cookie: shane, body: { ...draftBody, draft: false, vendor: 'Lab' } });
+assert.equal(shanesEntry.data.status, 'approved', 'logged spend is on the books at once');
+assert.equal((await call('PUT', `/api/expenses/${shanesEntry.data.id}`, { cookie: andrew, body: { ...draftBody, vendor: 'Andrew edits' } })).status,
+  403, "staff cannot edit someone else's entry");
 assert.equal((await call('PUT', `/api/expenses/${andrewsDraft.data.id}`, { cookie: nick, body: { ...draftBody, vendor: 'Nick Consulting LLC' } })).status,
-  403, "a manager cannot rewrite someone else's draft");
-assert.equal((await call('POST', `/api/expenses/${andrewsDraft.data.id}/submit`, { cookie: nick, body: {} })).status,
-  403, "…or submit it");
+  200, 'a manager can edit anyone’s');
 assert.equal((await call('PUT', `/api/expenses/${andrewsDraft.data.id}`, { cookie: andrew, body: { ...draftBody, amount: 2400 } })).status, 200, 'its owner can');
-assert.equal((await call('POST', `/api/expenses/${andrewsDraft.data.id}/submit`, { cookie: andrew, body: {} })).status, 200);
+const edited = await call('PUT', `/api/expenses/${shanesEntry.data.id}`, { cookie: shane, body: { ...draftBody, draft: false, vendor: 'Lab', amount: 2600 } });
+assert.equal(edited.status, 200, JSON.stringify(edited.data));
+assert.equal(edited.data.amount, 2600, 'a logged entry is edited in place');
+assert.equal((await call('PUT', `/api/expenses/${shanesEntry.data.id}`, { cookie: shane, body: { ...draftBody, draft: false, vendor: '' } })).status, 400, 'but keeps its vendor');
+assert.equal((await call('POST', `/api/expenses/${andrewsDraft.data.id}/submit`, { cookie: andrew, body: {} })).status, 200, 'a draft goes on the books when logged');
+assert.equal((await call('DELETE', `/api/expenses/${shanesEntry.data.id}`, { cookie: andrew })).status, 403, 'staff cannot remove logged spend');
+assert.equal((await call('DELETE', `/api/expenses/${shanesEntry.data.id}`, { cookie: shane })).status, 200, 'a manager can');
 
 // ---- Write paths D1 cannot wrap in a transaction ---------------------------
 // Two lines of one product draw on the same stock: together they must not pass
@@ -710,8 +699,8 @@ assert.equal(raw.prepare('SELECT COUNT(*) c FROM documents').get().c, docsBefore
 
 // ---- Query budget: D1 allows 50 queries per request on the Free plan --------
 // A month's expense list once cost five or six queries per row and failed on
-// D1 past about ten expenses. Fill one month well past that — pending ones,
-// approved ones, related series from repeat vendors — and hold every read the
+// D1 past about ten expenses. Fill one month well past that — with
+// related series from repeat vendors — and hold every read the
 // app makes under the cap.
 const busyMonth = '2031-07';
 const categories = ['Other Operating', 'Processing Supplies', 'Marketing', 'Travel & Entertainment'];
@@ -721,14 +710,11 @@ for (let i = 0; i < 30; i++) {
     category: categories[i % categories.length], amount: 120 + i * 180, purpose: 'Volume check', site_code: 'CA-STK-01',
   } });
   assert.equal(r.status, 201, JSON.stringify(r.data));
-  if (r.data.status === 'pending' && i % 3 === 0) {
-    await call('POST', `/api/expenses/${r.data.id}/approve`, { cookie: i % 2 ? nick : adminC, body: {} });
-  }
 }
 const QUERY_BUDGET = 45; // a margin under the cap
 const reads = [
   '/api/auth/me', '/api/dashboard', `/api/expenses?month=${busyMonth}&site=CA-STK-01`, `/api/expenses?month=${busyMonth}`,
-  '/api/expenses?status=pending', '/api/expenses?status=draft', `/api/budgets?month=${busyMonth}&site=CA-STK-01`,
+  '/api/expenses?status=draft', `/api/budgets?month=${busyMonth}&site=CA-STK-01`,
   '/api/plan/sites', '/api/plan/CA-STK-01', '/api/plan/CA-STK-01/actual', '/api/plan/CA-STK-01/actual?months=24',
   `/api/plan/CA-STK-01/payment-schedule.csv?month=${busyMonth}`, `/api/plan/CA-STK-01/payment-schedule.xlsx?month=${busyMonth}`,
   `/api/backup/quickbooks/expenses.csv?month=${busyMonth}`, `/api/backup/quickbooks/bank.csv?month=${busyMonth}`,
@@ -852,6 +838,21 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
     const dash = (await call('GET', '/api/dashboard', { cookie: lead })).data;
     assert.equal(dash.productionByMonth.at(-1).month, '2031-02', 'the dashboard months end at the California month');
 
+    // Overdue on the dashboard is exactly the invoice list's flag.
+    for (const [due_date, overdue] of [['2031-02-28', false], ['2031-02-27', true]]) {
+      const due = await call('POST', '/api/invoices', { cookie: lead, body: {
+        customer_id: geo.id, issue_date: '2031-02-01', due_date,
+        items: [{ description: `Due ${due_date}`, quantity: 1, unit_price: 10 }],
+      } });
+      assert.equal(due.status, 201, JSON.stringify(due.data));
+      assert.equal(due.data.overdue, overdue, `an invoice due ${due_date} is ${overdue ? '' : 'not '}overdue tonight`);
+    }
+    const flagged = (await call('GET', '/api/invoices', { cookie: lead })).data.filter((i) => i.overdue);
+    const owing = (await call('GET', '/api/dashboard', { cookie: lead })).data.kpis;
+    assert.ok(flagged.length > 0);
+    assert.equal(owing.overdueInvoiceCount, flagged.length, 'the dashboard counts overdue invoices as the list flags them');
+    assert.ok(Math.abs(owing.overdueInvoiceAmount - flagged.reduce((sum, i) => sum + i.total - i.paid, 0)) < 0.005);
+
     const { sampleFlags } = await import(path.join(workerDir, 'src/services.js'));
     assert.equal(sampleFlags({ status: 'shipped', shipped_at: '2031-02-20', next_followup_at: '2031-03-01' }, clock).overdue, false,
       'a follow-up due tomorrow is not late tonight');
@@ -863,6 +864,245 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   } finally {
     Date.now = realNow;
   }
+}
+
+// ---- Notifications: who hears about what --------------------------------------
+// Every sample request so far was raised with nobody listening; add a listener
+// and the next one goes to them (logged — the smoke env has no mail key).
+{
+  const log0 = (await call('GET', '/api/notify/log', { cookie: andrew })).data;
+  assert.ok(log0.some((n) => n.event === 'sample.requested' && n.status === 'nobody'), 'requests were raised with nobody listening');
+  assert.equal((await call('POST', '/api/notify/recipients', { cookie: andrew, body: { name: 'A', email: 'a@example.com', events: [] } })).status, 403, 'staff cannot add listeners');
+  const nickRow = await call('POST', '/api/notify/recipients', { cookie: shane, body: { name: 'Nick', email: 'Nick@Example.com', events: ['sample.requested', 'spend.over', 'nope'] } });
+  assert.equal(nickRow.status, 201, JSON.stringify(nickRow.data));
+  assert.deepEqual(nickRow.data.events, ['sample.requested', 'spend.over']);
+  assert.equal(nickRow.data.email, 'nick@example.com');
+  const sN = await call('POST', '/api/samples', { cookie: andrew, body: { customer_id: geo.id, mineral_id: bulk.id, quantity_lb: 900, purpose: 'Notify check' } });
+  assert.equal(sN.status, 201, JSON.stringify(sN.data));
+  const raised = (await call('GET', '/api/notify/log', { cookie: andrew })).data.find((n) => n.event === 'sample.requested' && n.ref_id === sN.data.id);
+  assert.ok(raised, 'the request was raised');
+  assert.equal(raised.status, 'logged');
+  assert.deepEqual(raised.to_emails, ['nick@example.com']);
+
+  // The spend figure is editable; at or over it, a submission is raised.
+  assert.equal((await call('GET', '/api/notify/settings', { cookie: andrew })).data.spend_review_amount, 2500);
+  assert.equal((await call('PUT', '/api/notify/settings', { cookie: shane, body: { spend_review_amount: 1000 } })).status, 200);
+  const over = await call('POST', '/api/expenses', { cookie: andrew, body: {
+    date: '2031-08-20', vendor: 'Expo booth', category: 'Marketing', amount: 1000, purpose: 'Booth at the aquaculture expo', site_code: 'CA-STK-01',
+  } });
+  assert.equal(over.status, 201, JSON.stringify(over.data));
+  const spend = (await call('GET', '/api/notify/log', { cookie: andrew })).data.find((n) => n.event === 'spend.over' && n.ref_id === over.data.id);
+  assert.ok(spend && spend.status === 'logged', 'spend at the figure is raised');
+
+  // The sweep raises a request left waiting once, and only once.
+  raw.prepare(`UPDATE samples SET created_at = datetime('now', '-2 days') WHERE id = ?`).run(sN.data.id);
+  const sweep1 = await call('POST', '/api/notify/sweep', { cookie: shane });
+  assert.equal(sweep1.status, 200, JSON.stringify(sweep1.data));
+  assert.ok(sweep1.data.some((n) => n.event === 'sample.waiting' && n.ref_id === sN.data.id), 'waiting request raised');
+  const sweep2 = await call('POST', '/api/notify/sweep', { cookie: shane });
+  assert.ok(!sweep2.data.some((n) => n.event === 'sample.waiting' && n.ref_id === sN.data.id), 'raised once');
+
+  // A test send goes to the one address given.
+  const t = await call('POST', '/api/notify/test', { cookie: shane, body: { email: 'me@example.com' } });
+  assert.equal(t.status, 200, JSON.stringify(t.data));
+  assert.equal(t.data.status, 'logged');
+  // The scheduled handler is the same sweep.
+  await worker.scheduled({}, env, { waitUntil: (p) => p });
+}
+
+// ---- Leads: one list from first contact to customer ----------------------------
+{
+  const list = (await call('GET', '/api/customers', { cookie: andrew })).data;
+  const western = list.find((c) => c.name === 'Western Landscape Supply');
+  assert.equal(western.source, 'website', 'the demo lead carries where it came from');
+  assert.ok(western.owner_name && western.next_step, 'and who owns it, and what happens next');
+  const owners = (await call('GET', '/api/customers/owners', { cookie: andrew })).data;
+  const andrewId = owners.find((u) => u.full_name.startsWith('Andrew')).id;
+  const made = await call('POST', '/api/customers', { cookie: andrew, body: {
+    name: 'Blue Reef Aquatics', email: 'mia@bluereef.example', source: 'trade_show', segment: 'Aquaculture / reef', owner_id: andrewId,
+    ask: 'Reef-safe substrate', next_step: 'Send the TDS', next_step_at: '2031-01-10',
+  } });
+  assert.equal(made.status, 201, JSON.stringify(made.data));
+  let view = (await call('GET', `/api/customers/${made.data.id}`, { cookie: andrew })).data;
+  assert.equal(view.source, 'trade_show');
+  assert.equal(view.owner_id, andrewId);
+  assert.deepEqual(view.activities, []);
+  const note = await call('POST', `/api/customers/${made.data.id}/activities`, { cookie: andrew, body: { kind: 'call', summary: 'Wants a bag first', next_step: 'Ship a bag', next_step_at: '2031-01-15' } });
+  assert.equal(note.status, 201, JSON.stringify(note.data));
+  view = (await call('GET', `/api/customers/${made.data.id}`, { cookie: andrew })).data;
+  assert.equal(view.next_step, 'Ship a bag');
+  assert.equal(view.activities[0].kind, 'call');
+  assert.equal((await call('DELETE', `/api/customers/${made.data.id}/activities/${note.data.id}`, { cookie: nick })).status, 200, 'a manager removes any entry');
+  const closed = await call('POST', `/api/customers/${made.data.id}/close`, { cookie: andrew, body: { reason: 'Freight makes it uneconomic' } });
+  assert.equal(closed.data.closed_reason, 'Freight makes it uneconomic');
+  assert.equal(closed.data.next_step, null);
+  assert.equal((await call('POST', `/api/customers/${made.data.id}/reopen`, { cookie: andrew, body: {} })).data.closed_reason, null);
+
+  // A sample request against a new account is a lead from the request.
+  const sLead = await call('POST', '/api/samples', { cookie: andrew, body: {
+    new_account: { name: 'Delta Hydroponics' }, mineral_id: bulk.id, quantity_lb: 20, purpose: 'pH buffering', segment: 'aquaculture',
+  } });
+  assert.equal(sLead.status, 201, JSON.stringify(sLead.data));
+  const delta = (await call('GET', '/api/customers', { cookie: andrew })).data.find((c) => c.name === 'Delta Hydroponics');
+  assert.equal(delta.source, 'sample_request');
+  assert.equal(delta.pipeline_stage, 'sampling');
+  const deltaView = (await call('GET', `/api/customers/${delta.id}`, { cookie: andrew })).data;
+  assert.match(deltaView.activities[0].summary, /Sample SMP-.* requested: 20 lb/);
+
+  // The website's way in: key required; creates the lead, logs the message, tells the team.
+  const { key } = (await call('GET', '/api/notify/inbound', { cookie: shane })).data;
+  assert.equal((await call('GET', '/api/notify/inbound', { cookie: andrew })).status, 403);
+  const inbound = (body, headers = {}) => worker.fetch(new Request('https://aragocor.test/api/inbound/lead', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'cross-site', ...headers }, body: JSON.stringify(body),
+  }), env, {});
+  assert.equal((await inbound({ company: 'Nope Inc' })).status, 401, 'no key, no lead');
+  const first = await inbound({ company: 'Coastal Cement Co', name: 'Lee Park', email: 'lee@coastalcement.example', segment: 'Cement', message: 'Spec and pricing per ton?' }, { 'X-Inbound-Key': key });
+  const firstText = await first.text();
+  assert.equal(first.status, 201, firstText);
+  const madeLead = JSON.parse(firstText);
+  const coastal = (await call('GET', `/api/customers/${madeLead.id}`, { cookie: andrew })).data;
+  assert.equal(coastal.source, 'website');
+  assert.equal(coastal.next_step, 'Reply to their enquiry');
+  assert.equal(coastal.contacts[0].name, 'Lee Park');
+  assert.equal(coastal.activities[0].kind, 'form');
+  const leadRaised = (await call('GET', '/api/notify/log', { cookie: andrew })).data.find((n) => n.event === 'lead.new' && n.ref_id === madeLead.id);
+  assert.ok(leadRaised, 'the team is told');
+  const again = await inbound({ company: 'coastal cement co', message: 'Following up' }, { 'X-Inbound-Key': key });
+  assert.equal(again.status, 200, 'the same company again is not a duplicate');
+  const asForm = await worker.fetch(new Request(`https://aragocor.test/api/inbound/lead?key=${encodeURIComponent(key)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Sec-Fetch-Site': 'cross-site' },
+    body: new URLSearchParams({ email: 'lee@coastalcement.example', name: 'Lee Park', message: 'Any update?' }).toString(),
+  }), env, {});
+  assert.equal(asForm.status, 200, `form post → ${asForm.status}`);
+  assert.equal((await call('GET', `/api/customers/${madeLead.id}`, { cookie: andrew })).data.activities.length, 3, 'a plain form post, matched by email');
+  const rotated = (await call('POST', '/api/notify/inbound/rotate', { cookie: shane, body: {} })).data;
+  assert.equal((await inbound({ company: 'X' }, { 'X-Inbound-Key': key })).status, 401, 'the old key is retired');
+  assert.equal((await inbound({ company: 'Rotated Co' }, { 'X-Inbound-Key': rotated.key })).status, 201);
+}
+
+// ---- Quotes: the customer's answer ------------------------------------------------
+{
+  const western = (await call('GET', '/api/customers', { cookie: andrew })).data.find((c) => c.name === 'Western Landscape Supply');
+  const draftQ = await call('POST', '/api/documents', { cookie: andrew, body: {
+    doc_type: 'quote', title: 'Quotation — Western', linked_type: 'customer', linked_id: western.id,
+    payload: { validUntil: '2031-03-01', lines: [{ description: 'Pallet', quantity: 2, unitPrice: 600 }] },
+  } });
+  assert.equal(draftQ.status, 200, JSON.stringify(draftQ.data));
+  assert.equal(draftQ.data.requirement.count, 0, 'staff draft; nobody votes');
+  assert.equal((await call('POST', `/api/documents/${draftQ.data.id}/outcome`, { cookie: andrew, body: { outcome: 'accepted' } })).status, 409, 'no answer before it goes out');
+  await call('POST', `/api/documents/${draftQ.data.id}/number`, { cookie: shane });
+  const sentQ = await call('POST', `/api/documents/${draftQ.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } });
+  assert.equal(sentQ.status, 200, JSON.stringify(sentQ.data));
+  assert.equal((await call('POST', `/api/documents/${draftQ.data.id}/outcome`, { cookie: andrew, body: { outcome: 'declined' } })).status, 400, 'declined needs a reason');
+  const declinedQ = await call('POST', `/api/documents/${draftQ.data.id}/outcome`, { cookie: andrew, body: { outcome: 'declined', reason: 'Freight too high' } });
+  assert.equal(declinedQ.data.outcome, 'declined');
+  assert.equal(declinedQ.data.outcome_reason, 'Freight too high');
+  assert.equal((await call('DELETE', `/api/documents/${draftQ.data.id}/outcome`, { cookie: andrew })).status, 403);
+  assert.equal((await call('DELETE', `/api/documents/${draftQ.data.id}/outcome`, { cookie: shane })).data.outcome, null, 'a manager takes a slip back');
+  const acceptedQ = await call('POST', `/api/documents/${draftQ.data.id}/outcome`, { cookie: andrew, body: { outcome: 'accepted' } });
+  assert.equal(acceptedQ.data.outcome, 'accepted');
+  const westernView = (await call('GET', `/api/customers/${western.id}`, { cookie: andrew })).data;
+  assert.equal(westernView.pipeline_stage, 'customer', 'an accepted quote makes the company a customer');
+  assert.match(westernView.activities[0].summary, /accepted/);
+  assert.ok((await call('GET', '/api/notify/log', { cookie: andrew })).data.some((n) => n.event === 'quote.declined' && n.ref_id === draftQ.data.id), 'the team heard it was declined');
+  const listedQ = (await call('GET', '/api/documents?type=quote', { cookie: andrew })).data.find((q) => q.id === draftQ.data.id);
+  assert.equal(listedQ.outcome, 'accepted', 'the register carries the answer');
+}
+
+// ---- Assets: files on shelves -------------------------------------------------------
+{
+  const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  assert.equal((await call('POST', '/api/locker/files', { cookie: andrew, body: { title: 'Logo', shelf: 'Brand' } })).status, 400, 'a file is needed');
+  const logoA = await call('POST', '/api/locker/files', { cookie: andrew, body: {
+    title: 'Logo — dark', shelf: 'Brand', owner: 'Andrew', tags: 'logo, dark', file_base64: PNG_B64, file_format: 'png', filename: 'logo-dark.png',
+  } });
+  assert.equal(logoA.status, 201, JSON.stringify(logoA.data));
+  assert.equal(logoA.data.file_format, 'png');
+  assert.equal(logoA.data.file_size, 70);
+  const shelfList = (await call('GET', '/api/locker/files', { cookie: nick })).data;
+  assert.ok(shelfList.some((f) => f.id === logoA.data.id && f.shelf === 'Brand'));
+  const fileRes = await worker.fetch(new Request(`https://aragocor.test/api/documents/${logoA.data.document_id}/file`, { headers: { Cookie: andrew } }), env, {});
+  assert.equal(fileRes.status, 200);
+  assert.equal(fileRes.headers.get('content-type'), 'image/png');
+  const renamedA = await call('PUT', `/api/locker/files/${logoA.data.id}`, { cookie: andrew, body: { title: 'Logo — dark, PNG', shelf: 'Brand' } });
+  assert.equal(renamedA.status, 200, JSON.stringify(renamedA.data));
+  assert.equal((await call('GET', `/api/documents/${logoA.data.document_id}`, { cookie: andrew })).data.title, 'Logo — dark, PNG', 'the vault row follows the name');
+  const replacedA = await call('PUT', `/api/locker/files/${logoA.data.id}`, { cookie: andrew, body: { title: 'Logo — dark, PNG', shelf: 'Brand', file_base64: FAKE_PDF, file_format: 'pdf', filename: 'logo.pdf' } });
+  assert.equal(replacedA.status, 200, JSON.stringify(replacedA.data));
+  assert.ok(replacedA.data.file_size !== 70, 'the new file is the current version');
+  assert.equal((await call('DELETE', `/api/locker/files/${logoA.data.id}`, { cookie: andrew })).status, 403, 'deleting is a manager\'s');
+  assert.equal((await call('DELETE', `/api/locker/files/${logoA.data.id}`, { cookie: shane })).status, 200);
+  assert.equal((await call('GET', `/api/documents/${logoA.data.document_id}`, { cookie: andrew })).status, 200, 'the vault still has it');
+  // Links are anyone's to add now; deleting stays a manager's.
+  const staffLink = await call('POST', '/api/locker/links', { cookie: andrew, body: { title: 'Brand guide (Canva)', url: 'https://www.canva.com/x', category: 'Marketing' } });
+  assert.equal(staffLink.status, 201, JSON.stringify(staffLink.data));
+  assert.equal((await call('DELETE', `/api/locker/links/${staffLink.data.id}`, { cookie: andrew })).status, 403);
+}
+
+// ---- Search everything, and the feed -----------------------------------------------
+{
+  assert.deepEqual((await call('GET', '/api/search?q=w', { cookie: andrew })).data, [], 'one letter is nothing');
+  const foundW = (await call('GET', '/api/search?q=western', { cookie: andrew })).data;
+  const companiesW = foundW.find((g) => g.kind === 'company');
+  assert.ok(companiesW && companiesW.items.some((i) => i.title === 'Western Landscape Supply' && /^\/customers\?open=\d+$/.test(i.to)), JSON.stringify(foundW));
+  const foundLink = (await call('GET', '/api/search?q=brand%20guide', { cookie: andrew })).data;
+  assert.ok(foundLink.find((g) => g.kind === 'link')?.items.some((i) => i.href === 'https://www.canva.com/x'), JSON.stringify(foundLink));
+  assert.deepEqual((await call('GET', '/api/search?q=%25%25', { cookie: andrew })).data, [], '% is a letter here');
+  assert.equal((await call('GET', '/api/search?q=western')).status, 401);
+  const feed = (await call('GET', '/api/dashboard/feed', { cookie: andrew })).data;
+  assert.ok(feed.length > 0 && feed[0].customer && feed.length <= 30, 'the feed is company timeline lines');
+}
+
+// ---- Google Analytics, pulled -----------------------------------------------------
+// Google stood in for by a fake fetch on the env: the Worker signs in with the
+// service-account key, asks the four reports, and stores them.
+{
+  const nodeCrypto = await import('node:crypto');
+  const { publicKey, privateKey } = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const account = { client_email: 'reports@test.iam.gserviceaccount.com', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
+  const jsonRes = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  const report = (dims, mets, rows) => ({
+    dimensionHeaders: dims.map((name) => ({ name })), metricHeaders: mets.map((name) => ({ name })),
+    rows: rows.map((r) => ({ dimensionValues: r.slice(0, dims.length).map((value) => ({ value })), metricValues: r.slice(dims.length).map((value) => ({ value: String(value) })) })),
+  });
+  const google = async (url, opts) => {
+    if (String(url).includes('oauth2.googleapis.com/token')) {
+      const [header, claims, sig] = new URLSearchParams(opts.body).get('assertion').split('.');
+      assert.ok(nodeCrypto.verify('sha256', Buffer.from(`${header}.${claims}`), publicKey, Buffer.from(sig, 'base64url')), 'the JWT is signed with the account key');
+      return jsonRes({ access_token: 'tok-w' });
+    }
+    assert.match(String(url), /properties\/555000:runReport$/);
+    const dims = JSON.parse(opts.body).dimensions.map((d) => d.name).join(',');
+    if (dims === 'yearMonth') return jsonRes(report(['yearMonth'], ['activeUsers', 'sessions', 'screenPageViews', 'engagementRate', 'keyEvents'], [['202609', 800, 900, 2000, 0.55, 7]]));
+    if (dims === 'yearMonth,sessionDefaultChannelGroup') return jsonRes(report(['yearMonth', 'sessionDefaultChannelGroup'], ['sessions'], [['202609', 'Direct', 300], ['202609', 'Organic Search', 600]]));
+    if (dims === 'date') return jsonRes(report(['date'], ['activeUsers', 'sessions', 'screenPageViews', 'keyEvents'], [['20260927', 30, 33, 80, 0], ['20260928', 35, 40, 90, 1]]));
+    return jsonRes(report(['yearMonth', 'pagePath'], ['screenPageViews', 'keyEvents'], [['202609', '/', 700, 4], ['202609', '/aragonite', 300, 2]]));
+  };
+
+  assert.equal((await call('GET', '/api/marketing/ga/status', { cookie: andrew })).data.configured, false, 'no key yet');
+  assert.equal((await call('PUT', '/api/marketing/ga/settings', { cookie: andrew, body: { property_id: '555000' } })).status, 403, 'staff cannot set the property');
+  assert.equal((await call('PUT', '/api/marketing/ga/settings', { cookie: shane, body: { property_id: 'G-XYZ' } })).status, 400);
+  assert.equal((await call('PUT', '/api/marketing/ga/settings', { cookie: shane, body: { property_id: '555000' } })).data.property_id, '555000');
+  const noKey = await call('POST', '/api/marketing/ga/sync', { cookie: shane });
+  assert.equal(noKey.status, 502);
+  assert.match(noKey.data.message, /No Google service account/);
+
+  const { runWithEnv } = await import(path.join(workerDir, 'src/db.js'));
+  const ga4 = await import(path.join(workerDir, 'src/ga4.js'));
+  const pulled = await runWithEnv({ ...env, GA_SERVICE_ACCOUNT_JSON: JSON.stringify(account) }, () => ga4.sync({ fetchImpl: google }));
+  assert.equal(pulled.ok, true, pulled.message);
+  assert.deepEqual(pulled.months, ['2026-09']);
+  const gaStatus = (await call('GET', '/api/marketing/ga/status', { cookie: andrew })).data;
+  assert.equal(gaStatus.last_run.ok, 1);
+  assert.match(gaStatus.last_run.message, /1 months, 2 days, 2 page rows/);
+  const sepW = (await call('GET', '/api/marketing/web-reports', { cookie: andrew })).data.find((r) => r.month === '2026-09');
+  assert.equal(sepW.users, 800);
+  assert.equal(sepW.engagement_rate, 55);
+  assert.equal(sepW.top_sources, 'Organic Search 67%, Direct 33%');
+  assert.equal((await call('GET', '/api/marketing/ga/daily', { cookie: andrew })).data.length, 2);
+  const topW = (await call('GET', '/api/marketing/ga/pages', { cookie: andrew })).data;
+  assert.equal(topW[0].path, '/');
+  assert.equal(topW[1].key_events, 2);
 }
 
 // ---- Backup: every table, in an order that restores -------------------------

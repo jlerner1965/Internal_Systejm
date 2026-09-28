@@ -13,7 +13,7 @@ import { useAuth } from '../auth.jsx';
 import {
   useLoad, PageHeader, Modal, Field, SelectInput, SearchBox,
   StatusBadge, Badge, EmptyState, Icon,
-} from '../components/ui.jsx';
+ useUrlSearch } from '../components/ui.jsx';
 import { fmtDate, todayISO } from '../format.js';
 import { prepareFile, toBase64 } from '../components/Attachments.jsx';
 
@@ -398,7 +398,7 @@ export default function Documents() {
   const [filters, setFilters] = useState({
     type: '', status: searchParams.get('status') || '', customer_id: '', from: '', to: '',
   });
-  const [q, setQ] = useState('');
+  const [q, setQ] = useUrlSearch(searchParams);
   const [openId, setOpenId] = useState(null);
   const [voiding, setVoiding] = useState(null);
   const [uploading, setUploading] = useState(searchParams.get('new') === 'file');
@@ -436,8 +436,7 @@ export default function Documents() {
         actions={
           <>
             <button className="btn" onClick={() => setUploading(true)} disabled={!customers}>Add a file</button>
-            {can('manager') && <button className="btn" onClick={() => setSheeting(true)}>New data sheet</button>}
-            {can('manager') && <button className="btn primary" onClick={() => setQuoting(true)}>New quotation</button>}
+            {can('manager') && <button className="btn primary" onClick={() => setSheeting(true)}>New data sheet</button>}
           </>
         }
       />
@@ -503,11 +502,7 @@ export default function Documents() {
                       Open
                     </button>
                   )}
-                  {can('manager') && d.doc_type === 'quote' && d.status === 'issued' && !d.converted_to_number && (
-                    <button className="btn small" onClick={() => setConverting(d)} title="Raise an invoice from this quotation">
-                      To invoice
-                    </button>
-                  )}
+
                   {can('manager') && d.status === 'issued' && (
                     <button className="btn small danger" onClick={() => setVoiding(d)} title="Void — reason required">Void</button>
                   )}

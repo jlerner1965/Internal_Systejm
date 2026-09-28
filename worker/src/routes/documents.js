@@ -5,6 +5,8 @@ import { badReq, isStr, readBody } from '../validate.js';
 import * as docs from '../documents.js';
 import TDS_FORMAT from '../../../server/src/tds-format.json' with { type: 'json' };
 import { loadActiveBrand, loadBrandVersion } from '../brand.js';
+import * as notify from '../notify.js';
+import * as leads from '../leads.js';
 
 const router = new Hono();
 
@@ -213,8 +215,21 @@ router.post('/:id/reject', requireRole('manager'), async (c) => {
 // number is reserved first so the rendered file can carry it.
 router.post('/:id/number', requireRole('manager'), async (c) => c.json(await docs.reserveNumber(Number(c.req.param('id')))));
 
-router.post('/:id/issue', requireRole('manager'), async (c) =>
-  c.json(await docs.issueDocument(Number(c.req.param('id')), decodeFile(await readBody(c)), c.get('user').id)));
+router.post('/:id/issue', requireRole('manager'), async (c) => {
+  const user = c.get('user');
+  const doc = await docs.issueDocument(Number(c.req.param('id')), decodeFile(await readBody(c)), user.id);
+  if (doc.doc_type === 'quote') {
+    await notify.raise('quote.sent', {
+      ref: { type: 'document', id: doc.id },
+      subject: `Quote sent: ${doc.title} (${doc.doc_number})`,
+      body: `${user.full_name} issued ${doc.title}, ${doc.doc_number}, for $${Number(doc.amount || 0).toFixed(2)}.\n\nOpen it: ${notify.link('/quotes')}`,
+    });
+    if (doc.linked_type === 'customer' && doc.linked_id) {
+      await leads.addActivity(doc.linked_id, { kind: 'system', summary: `Quote ${doc.doc_number} sent (${fmtMoney(doc.amount)})` }, user.id);
+    }
+  }
+  return c.json(doc);
+});
 
 router.post('/:id/revise', requireRole('manager'), async (c) => {
   const b = await readBody(c);
@@ -225,8 +240,45 @@ router.post('/:id/revise', requireRole('manager'), async (c) => {
 // quote stays in the register and the two rows are linked.
 router.post('/:id/convert', requireRole('manager'), async (c) => {
   const b = await readBody(c).catch(() => ({}));
-  return c.json(await docs.convertQuoteToInvoice(Number(c.req.param('id')), b || {}, c.get('user').id));
+  const quote = await get('SELECT id, doc_number, title, amount, linked_type, linked_id FROM documents WHERE id = ?', Number(c.req.param('id')));
+  const answered = quote && (await get('SELECT outcome FROM quote_outcomes WHERE document_id = ?', quote.id))?.outcome === 'accepted';
+  const made = await docs.convertQuoteToInvoice(Number(c.req.param('id')), b || {}, c.get('user').id);
+  const user = c.get('user');
+  if (!answered) await quoteTold(quote, 'accepted', null, user);
+  if (quote.linked_type === 'customer' && quote.linked_id) {
+    await leads.addActivity(quote.linked_id, { kind: 'system', summary: `Invoice ${made.invoice_number} raised from quote ${quote.doc_number}` }, user.id);
+  }
+  return c.json(made);
 });
+
+// What the customer said. Anyone records it — it is a sales step; a manager
+// takes a slip back.
+router.post('/:id/outcome', async (c) => {
+  const b = await readBody(c);
+  const doc = await docs.recordOutcome(Number(c.req.param('id')), b?.outcome, b?.reason, c.get('user').id);
+  await quoteTold(doc, b?.outcome, b?.reason, c.get('user'));
+  return c.json(doc);
+});
+router.delete('/:id/outcome', requireRole('manager'), async (c) => c.json(await docs.clearOutcome(Number(c.req.param('id')))));
+
+const fmtMoney = (n) => `$${Number(n || 0).toFixed(2)}`;
+async function quoteTold(doc, outcome, reason, user) {
+  if (doc.linked_type === 'customer' && doc.linked_id) {
+    await leads.addActivity(doc.linked_id, {
+      kind: 'system',
+      summary: outcome === 'accepted' ? `Quote ${doc.doc_number} accepted (${fmtMoney(doc.amount)})`
+        : outcome === 'declined' ? `Quote ${doc.doc_number} declined: ${reason}`
+          : `Quote ${doc.doc_number} expired`,
+    }, user.id);
+  }
+  if (outcome === 'accepted' || outcome === 'declined') {
+    await notify.raise(`quote.${outcome}`, {
+      ref: { type: 'document', id: doc.id },
+      subject: `Quote ${outcome}: ${doc.title} (${doc.doc_number})`,
+      body: `${doc.doc_number} for ${fmtMoney(doc.amount)} was ${outcome}${reason ? ` — ${reason}` : ''}.\n\nOpen it: ${notify.link('/quotes')}`,
+    });
+  }
+}
 
 router.post('/:id/void', requireRole('manager'), async (c) => {
   const b = await readBody(c).catch(() => ({}));
@@ -234,3 +286,5 @@ router.post('/:id/void', requireRole('manager'), async (c) => {
 });
 
 export default router;
+// The Assets page takes a file the same way (routes/locker.js).
+export { decodeFile, UPLOADED };

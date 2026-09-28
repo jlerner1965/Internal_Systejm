@@ -19,10 +19,12 @@ import Equipment from './pages/Equipment.jsx';
 import Users from './pages/Users.jsx';
 import Brand from './pages/Brand.jsx';
 import Documents from './pages/Documents.jsx';
-import Locker from './pages/Locker.jsx';
+import Assets from './pages/Assets.jsx';
 import Website from './pages/Website.jsx';
 import Ads from './pages/Ads.jsx';
 import Help from './pages/Help.jsx';
+import Notify from './pages/Notify.jsx';
+import Quotes from './pages/Quotes.jsx';
 
 function Protected() {
   const { user, loading } = useAuth();
@@ -40,7 +42,8 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route element={<Protected />}>
           <Route path="/" element={<Dashboard />} />
-          <Route path="/locker" element={<Locker />} />
+          <Route path="/assets" element={<Assets />} />
+          <Route path="/locker" element={<Navigate to="/assets" replace />} />
           <Route path="/help" element={<Help />} />
           <Route path="/stock" element={<Stock />} />
           <Route path="/minerals" element={<Minerals />} />
@@ -49,6 +52,8 @@ export default function App() {
           <Route path="/samples" element={<Samples />} />
           <Route path="/orders" element={<Orders />} />
           <Route path="/invoices" element={<Invoices />} />
+          {/* One Marketing page, a tab each; it opens on the website tab. */}
+          <Route path="/marketing" element={<Navigate to="/marketing/website" replace />} />
           <Route path="/marketing/website" element={<Website />} />
           <Route path="/marketing/ads" element={<Ads />} />
           <Route path="/expenses" element={<Expenses />} />
@@ -58,6 +63,8 @@ export default function App() {
           <Route path="/shipments" element={<Shipments />} />
           <Route path="/equipment" element={<Equipment />} />
           <Route path="/users" element={<Users />} />
+          <Route path="/notify" element={<Notify />} />
+          <Route path="/quotes" element={<Quotes />} />
           <Route path="/documents" element={<Documents />} />
           <Route path="/brand" element={<Brand />} />
           <Route path="*" element={<Navigate to="/" replace />} />

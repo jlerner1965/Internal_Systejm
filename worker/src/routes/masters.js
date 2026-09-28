@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { get, all, run, N } from '../db.js';
 import { requireRole } from '../auth.js';
 import { badReq, isStr, isNum, isNonNeg, isDate, isId, readBody } from '../validate.js';
+import * as leads from '../leads.js';
 
 // Generic CRUD router for master-data entities, mirroring the Express factory.
 // Reads are open to all roles; writes require manager unless `writeRole` says
@@ -13,11 +14,13 @@ import { badReq, isStr, isNum, isNonNeg, isDate, isId, readBody } from '../valid
 // supplies the values for any `?` in `listSql` at request time (today's date,
 // for one).
 export function crudRouter({
-  table, orderBy = 'name', listSql, listParams, parse, inUse,
+  table, orderBy = 'name', listSql, listParams, parse, inUse, after,
   conflict = 'A record with that name/code already exists',
   writeRole = 'manager', deleteRole = writeRole,
 }) {
   const router = new Hono();
+  // `after(row, c)` runs once a write has landed — for a table whose writes
+  // can raise a notification.
 
   const byId = (id) => get(`SELECT * FROM ${table} WHERE id = ?`, id);
 
@@ -35,7 +38,9 @@ export function crudRouter({
         `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`,
         ...cols.map((col) => N(row[col]))
       );
-      return c.json(await byId(Number(r.lastInsertRowid)), 201);
+      const saved = await byId(Number(r.lastInsertRowid));
+      if (after) await after(saved, c);
+      return c.json(saved, 201);
     } catch (err) {
       if (/UNIQUE constraint/.test(String(err?.message))) return c.json({ error: conflict }, 409);
       throw err;
@@ -49,7 +54,9 @@ export function crudRouter({
     const cols = Object.keys(row);
     try {
       await run(`UPDATE ${table} SET ${cols.map((col) => `${col} = ?`).join(', ')} WHERE id = ?`, ...cols.map((col) => N(row[col])), id);
-      return c.json(await byId(id));
+      const saved = await byId(id);
+      if (after) await after(saved, c);
+      return c.json(saved);
     } catch (err) {
       if (/UNIQUE constraint/.test(String(err?.message))) return c.json({ error: conflict }, 409);
       throw err;
@@ -187,8 +194,17 @@ sites.post('/bootstrap', requireRole('admin'), async (c) => {
 });
 
 // ---- customers --------------------------------------------------------------
+const leadFields = (b) => {
+  const out = {};
+  for (const k of ['source', 'segment', 'owner_id', 'ask', 'website', 'next_step', 'next_step_at']) if (k in b) out[k] = b[k] === '' ? null : b[k];
+  return out;
+};
 export const customers = crudRouter({
   table: 'customers',
+  listSql: `SELECT * FROM (${leads.LIST_SQL}) ORDER BY name COLLATE NOCASE`,
+  writeRole: 'staff',
+  deleteRole: 'manager',
+  after: async (row, c) => leads.upsertLead(row.id, { ...((await get('SELECT * FROM lead_details WHERE customer_id = ?', row.id)) || {}), ...leadFields(await readBody(c)) }, c.get('user').id),
   parse(b) {
     if (!isStr(b.name)) throw badReq('Name is required');
     return {

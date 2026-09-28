@@ -25,5 +25,21 @@ database_id = "7184b950-dcb3-44c0-85a7-a594fb997d21"
 binding = "VAULT"
 bucket_name = "aragocor-documents"
 
+# The notification sweep (src/notify.js): sample requests left waiting, quotes
+# with no answer, invoices past due, domains about to lapse. 15:00 UTC is
+# 7am/8am in California.
+[triggers]
+crons = ["0 15 * * *"]
+
 # Secrets (set with `wrangler secret put`):
-#   JWT_SECRET — session signing key (required)
+#   JWT_SECRET      — session signing key (required)
+#   RESEND_API_KEY  — notifications go out as mail through resend.com; without
+#                     it they are only logged (Settings → Notify shows which)
+#   NOTIFY_FROM     — the From address, e.g. "AragoCor System <system@aragocorminerals.com>"
+#                     (a domain verified in Resend); optional
+#   APP_URL         — https://aragocor.jameslerner7.workers.dev, for the links
+#                     in notification mails; optional
+#   GA_SERVICE_ACCOUNT_JSON — a Google Cloud service account key (the whole
+#                     JSON file), given Viewer on the GA4 property; with it the
+#                     morning cron pulls the website figures (src/ga4.js).
+#                     The property id itself is set on Marketing → Website.

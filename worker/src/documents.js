@@ -9,24 +9,22 @@ import { allocateDocNumber } from './doc-numbering.js';
 import { today } from './validate.js';
 import { loadActiveBrand } from './brand.js';
 import * as store from './vault-store.js';
-import { approvalRequirement, ApiError, nextDocNumber, withDocNumberRetry } from './services.js';
+import { approvalRequirement, ApiError, nextDocNumber, withDocNumberRetry, bumpPipelineStage } from './services.js';
 
 export const DOC_TYPES = [
   'invoice', 'quote', 'purchase_order', 'sample_dispatch',
   'tds', 'presentation', 'letter', 'uploaded',
 ];
 
-// Types whose issue is gated by the matrix (spec §7). Marketing output carries
-// no gate.
-export const APPROVAL_GATED = ['invoice', 'quote', 'purchase_order', 'tds'];
+// Types whose issue waits for a review vote. Only the technical data sheet:
+// it carries lab claims, so someone other than its author reads it first. A
+// quote or an invoice is signed off by the manager who issues it (server/src/
+// documents.js says why); the amount is still worked out on the server.
+export const APPROVAL_GATED = ['tds'];
 
 export function requirementFor(doc) {
   if (!APPROVAL_GATED.includes(doc.doc_type)) return { count: 0, minAdmin: 0 };
-  const req = approvalRequirement(Number(doc.amount) || 0, null, false);
-  // A technical data sheet commits to no money but carries lab claims, so it
-  // still needs a reviewer (spec §7).
-  if (doc.doc_type === 'tds') return { count: Math.max(req.count, 1), minAdmin: req.minAdmin };
-  return req;
+  return { count: 1, minAdmin: 0 };
 }
 
 export async function approvalState(doc) {
@@ -76,8 +74,10 @@ const LIST_SQL = `
          -- is issued, and until then "To invoice" must not be offered again.
          (SELECT COALESCE(c.doc_number, conv_inv.invoice_number) FROM documents c
             LEFT JOIN invoices conv_inv ON c.linked_type = 'invoice' AND conv_inv.id = c.linked_id
-           WHERE c.source_document_id = d.id AND c.status != 'void' LIMIT 1) AS converted_to_number
+           WHERE c.source_document_id = d.id AND c.status != 'void' LIMIT 1) AS converted_to_number,
+         qo.outcome, qo.reason AS outcome_reason, qo.decided_at AS outcome_at
     FROM documents d
+    LEFT JOIN quote_outcomes qo ON qo.document_id = d.id
     JOIN users u ON u.id = d.created_by
     LEFT JOIN users v ON v.id = d.voided_by
     LEFT JOIN invoices  i  ON d.linked_type = 'invoice'  AND i.id  = d.linked_id
@@ -479,9 +479,43 @@ export async function convertQuoteToInvoice(id, opts, userId) {
       site_code: siteCode, amount: payload.total,
       source_document_id: quote.id,
     }, userId);
+    // An invoice raised from it is the customer's yes.
+    await run(
+      `INSERT INTO quote_outcomes (document_id, outcome, reason, decided_at, decided_by) VALUES (?, 'accepted', NULL, date('now'), ?)
+       ON CONFLICT (document_id) DO UPDATE SET outcome = 'accepted', reason = NULL, decided_at = excluded.decided_at, decided_by = excluded.decided_by`,
+      quote.id, userId ?? null
+    );
 
     return { invoice_id: invoiceId, invoice_number: number, document: doc };
   });
+}
+
+/**
+ * What the customer said to a quote: accepted, declined (with the reason), or
+ * expired. Only an issued quote has an answer; converting it records
+ * 'accepted' by itself. Clearing takes the answer back (a slip).
+ */
+export async function recordOutcome(id, outcome, reason, userId) {
+  const doc = await get('SELECT * FROM documents WHERE id = ?', id);
+  if (!doc) throw new ApiError(404, 'Document not found');
+  if (doc.doc_type !== 'quote') throw new ApiError(409, 'Only a quote has an answer');
+  if (doc.status !== 'issued') throw new ApiError(409, 'Only a quote that has gone out can have an answer');
+  if (!['accepted', 'declined', 'expired'].includes(outcome)) throw new ApiError(400, 'The answer is accepted, declined or expired');
+  if (outcome === 'declined' && !(reason && String(reason).trim())) throw new ApiError(400, 'Say why they declined — spec, price, freight, timing, competitor');
+  await run(
+    `INSERT INTO quote_outcomes (document_id, outcome, reason, decided_at, decided_by) VALUES (?, ?, ?, date('now'), ?)
+     ON CONFLICT (document_id) DO UPDATE SET outcome = excluded.outcome, reason = excluded.reason, decided_at = excluded.decided_at, decided_by = excluded.decided_by`,
+    id, outcome, reason ? String(reason).trim() : null, userId ?? null
+  );
+  if (outcome === 'accepted' && doc.linked_type === 'customer' && doc.linked_id) await bumpPipelineStage(doc.linked_id, 'customer');
+  return getDocument(id);
+}
+
+export async function clearOutcome(id) {
+  const doc = await get('SELECT * FROM documents WHERE id = ?', id);
+  if (!doc) throw new ApiError(404, 'Document not found');
+  await run('DELETE FROM quote_outcomes WHERE document_id = ?', id);
+  return getDocument(id);
 }
 
 export async function voidDocument(id, reason, userId) {

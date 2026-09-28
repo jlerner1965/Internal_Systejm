@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, StatusBadge, Badge, EmptyState, num } from '../components/ui.jsx';
+import { useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, StatusBadge, Badge, EmptyState, num, useUrlSearch } from '../components/ui.jsx';
 import { prepareFile, toBase64 } from '../components/Attachments.jsx';
 import { fmtMoney, fmtDate, todayISO } from '../format.js';
 
@@ -23,7 +23,7 @@ const SEGMENT_LABELS = {
   aquaculture: 'Aquaculture / reef', ag_poultry: 'Ag & poultry', oilfield: 'Oilfield',
   water_treatment: 'Water treatment', filler: 'Fillers / industrial', cement: 'Cement', other: 'Other',
 };
-const STAGE_LABELS = { prospect: 'Prospect', sampling: 'Sampling', spec_approved: 'Spec approved', customer: 'Customer' };
+const STAGE_LABELS = { prospect: 'Lead', sampling: 'Sampling', spec_approved: 'Spec approved', customer: 'Customer' };
 
 const lbToUnit = (unit, lb) => {
   if (unit !== 'bag') return `${Math.round((lb / 2204.62) * 10000) / 10000} t`;
@@ -325,11 +325,11 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
 
       {/* ---- lot & COA ---- */}
       <div className="section-label">Lot &amp; COA</div>
-      {sample.status === 'requested' && <div className="dim" style={{ fontSize: 12.5, marginBottom: 10 }}>Waiting for approval — the lot is assigned when operations pulls the material.</div>}
+      {sample.status === 'requested' && <div className="dim" style={{ fontSize: 12.5, marginBottom: 10 }}>Waiting for approval — the lot is recorded when the material is pulled.</div>}
       {sample.lot_no && (
         <dl className="kv">
           <dt>Lot</dt><dd>{sample.lot_no}</dd>
-          <dt>Pulled from</dt><dd>{sample.warehouse_name} — {fmtDate(sample.pulled_at)} by {sample.pulled_by_name}</dd>
+          <dt>Pulled</dt><dd>{fmtDate(sample.pulled_at)} by {sample.pulled_by_name}{sample.warehouse_name ? ` · from ${sample.warehouse_name}` : ''}</dd>
           <dt>Material value</dt>
           <dd>{fmtMoney((sample.unit_value || 0) * (sample.mineral_unit === 'bag' ? sample.quantity_lb / 50 : sample.quantity_lb / 2204.62))}
             <span className="dim"> at {fmtMoney(sample.unit_value)}/{sample.mineral_unit}</span></dd>
@@ -373,22 +373,20 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
       )}
 
       {isManager && sample.status === 'approved' && pane !== 'pull' && (
-        <button className="btn" style={{ marginBottom: 12 }} onClick={() => openPane('pull', { date: todayISO() })}>Pull from stock…</button>
+        <button className="btn" style={{ marginBottom: 12 }} onClick={() => openPane('pull', { date: todayISO() })}>Record the pull…</button>
       )}
       {pane === 'pull' && (
         <>
           <div className="form-grid">
-            <Field label="Warehouse">
-              <SelectInput value={form.warehouse_id || ''} onChange={(v) => set('warehouse_id', v)} placeholder="Pick a warehouse…"
-                options={(warehouses || []).map((w) => ({ value: w.id, label: w.name }))} />
-            </Field>
             <Field label="Lot number" hint="Goes on the COA">
-              <input className="input" value={form.lot_no || ''} onChange={(e) => set('lot_no', e.target.value)} placeholder="e.g. STK-2026-08-B4" />
+              <input className="input" value={form.lot_no || ''} onChange={(e) => set('lot_no', e.target.value)} placeholder="e.g. STK-2026-08-B4" autoFocus />
             </Field>
             <Field label="Date"><input className="input" type="date" value={form.date || ''} onChange={(e) => set('date', e.target.value)} /></Field>
-            <Field label="Deducted from stock"><div style={{ paddingTop: 8 }}>{lbToUnit(sample.mineral_unit, sample.quantity_lb)} <span className="dim">tagged as sample — never counted as sales</span></div></Field>
+            <Field label="Material" hint="Valued at today’s list price as marketing spend — stock is not adjusted">
+              <div style={{ paddingTop: 8 }}>{lbToUnit(sample.mineral_unit, sample.quantity_lb)}</div>
+            </Field>
           </div>
-          {paneFoot('Pull sample', () => act('/pull', { warehouse_id: num(form.warehouse_id), lot_no: form.lot_no, date: form.date }))}
+          {paneFoot('Record pull', () => act('/pull', { lot_no: form.lot_no, date: form.date }))}
         </>
       )}
 
@@ -544,7 +542,7 @@ export default function Samples() {
   const [mineralId, setMineralId] = useState('');
   const [segment, setSegment] = useState(searchParams.get('segment') || '');
   const [owner, setOwner] = useState('');
-  const [q, setQ] = useState('');
+  const [q, setQ] = useUrlSearch(searchParams);
   const [overdueOnly, setOverdueOnly] = useState(searchParams.get('overdue') === '1');
   const [creating, setCreating] = useState(searchParams.get('new') === '1');
   const [openId, setOpenId] = useState(null);
