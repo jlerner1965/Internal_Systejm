@@ -46,6 +46,7 @@ const LOOKUP = [
 // here for everyone to see, though only executives may change it (spec §7).
 const SETTINGS = [
   { to: '/minerals', label: 'Products & prices', icon: 'box' },
+  { to: '/notify', label: 'Notify', icon: 'bell' },
   { to: '/brand', label: 'Brand', icon: 'palette' },
   { to: '/users', label: 'Users & Access', icon: 'shield', minRole: 'admin' },
 ];

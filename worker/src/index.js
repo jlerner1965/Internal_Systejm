@@ -21,6 +21,8 @@ import brandRoutes from './routes/brand.js';
 import attachmentsRoutes from './routes/attachments.js';
 import backupRoutes from './routes/backup.js';
 import dashboardRoutes from './routes/dashboard.js';
+import notifyRoutes from './routes/notify.js';
+import { sweep } from './notify.js';
 
 const app = new Hono();
 
@@ -97,6 +99,7 @@ app.route('/api/brand', brandRoutes);
 app.route('/api/attachments', attachmentsRoutes);
 app.route('/api/backup', backupRoutes);
 app.route('/api/dashboard', dashboardRoutes);
+app.route('/api/notify', notifyRoutes);
 app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));
 
 // Non-/api paths are served by Workers Assets (SPA fallback configured in
@@ -112,4 +115,6 @@ app.onError((err, c) => {
 
 export default {
   fetch: (request, env, ctx) => runWithEnv(env, () => app.fetch(request, env, ctx)),
+  // The time-based notifications (notify.js sweep), on the cron in wrangler.toml.
+  scheduled: (event, env, ctx) => ctx.waitUntil(runWithEnv(env, () => sweep())),
 };

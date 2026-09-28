@@ -86,6 +86,19 @@ headline figure); beside them low stock, active shipments and recent stock
 movements. On a phone the columns become one, short lists first. Every late
 sample, whoever it is waiting on, is on Samples under **Overdue**.
 
+**Notify** (Settings → Notify) — nothing in the system waits for an approval
+vote. When something happens that a team member asked to hear about — a new
+lead, a sample request (or one left waiting over a day), a quote sent,
+accepted or unanswered for a week, spend logged at or over an editable review
+figure, Google Ads spend past what was budgeted, an invoice past due, a domain
+about to lapse — they get an email, and every notification is logged on the
+page with who it went to and whether it was sent. Mail goes through Resend
+(`RESEND_API_KEY`, `NOTIFY_FROM`, `APP_URL`); without a key notifications are
+logged rather than sent, so the flow can be watched first. The time-based
+checks run every morning (a Worker cron; every six hours on Express) and raise
+each thing once. `server/src/notify.js` and `worker/src/notify.js` hold the
+event list and wording, kept the same in both.
+
 **Help & guides** — the guide lives in the app, not only in this repo: a
 start for each role, how every page works (using the real button names), how
 to undo a mistake, and a glossary of the terms the system uses. Every page

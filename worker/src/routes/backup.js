@@ -22,6 +22,7 @@ export const BACKUP_TABLES = [
   'document_approvals', 'document_files',
   'domains', 'asset_links',
   'web_reports', 'ad_campaigns', 'ad_results',
+  'notify_recipients', 'settings',
 ];
 
 // Left out on purpose. These hold file bytes inside the row (receipt photos,
@@ -29,8 +30,9 @@ export const BACKUP_TABLES = [
 // turn every stored scan into megabytes of JSON; Time Travel covers them.
 // worker/test/smoke.mjs fails on any table in neither list, so a new table
 // cannot go missing from the export the way the documents module did.
-// login_attempts is a 15-minute sign-in back-off, nothing worth restoring.
-export const NOT_IN_BACKUP = ['attachments', 'sample_documents', 'login_attempts'];
+// login_attempts is a 15-minute sign-in back-off, nothing worth restoring;
+// notifications is the log of mails already sent.
+export const NOT_IN_BACKUP = ['attachments', 'sample_documents', 'login_attempts', 'notifications'];
 
 const router = new Hono();
 

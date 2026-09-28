@@ -13,11 +13,13 @@ import { badReq, isStr, isNum, isNonNeg, isDate, isId, readBody } from '../valid
 // supplies the values for any `?` in `listSql` at request time (today's date,
 // for one).
 export function crudRouter({
-  table, orderBy = 'name', listSql, listParams, parse, inUse,
+  table, orderBy = 'name', listSql, listParams, parse, inUse, after,
   conflict = 'A record with that name/code already exists',
   writeRole = 'manager', deleteRole = writeRole,
 }) {
   const router = new Hono();
+  // `after(row, c)` runs once a write has landed — for a table whose writes
+  // can raise a notification.
 
   const byId = (id) => get(`SELECT * FROM ${table} WHERE id = ?`, id);
 
@@ -35,7 +37,9 @@ export function crudRouter({
         `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`,
         ...cols.map((col) => N(row[col]))
       );
-      return c.json(await byId(Number(r.lastInsertRowid)), 201);
+      const saved = await byId(Number(r.lastInsertRowid));
+      if (after) await after(saved, c);
+      return c.json(saved, 201);
     } catch (err) {
       if (/UNIQUE constraint/.test(String(err?.message))) return c.json({ error: conflict }, 409);
       throw err;
@@ -49,7 +53,9 @@ export function crudRouter({
     const cols = Object.keys(row);
     try {
       await run(`UPDATE ${table} SET ${cols.map((col) => `${col} = ?`).join(', ')} WHERE id = ?`, ...cols.map((col) => N(row[col])), id);
-      return c.json(await byId(id));
+      const saved = await byId(id);
+      if (after) await after(saved, c);
+      return c.json(saved);
     } catch (err) {
       if (/UNIQUE constraint/.test(String(err?.message))) return c.json({ error: conflict }, 409);
       throw err;

@@ -50,7 +50,7 @@ export const ROLE_STARTS = [
     steps: [
       'Your approval is required on spend over $10,000, on every capital equipment purchase, and on anything over budget.',
       'An expense that has waited 48 hours escalates, and you may then decide it alone — except a capital purchase, which always needs two executives.',
-      'Add people and reset passwords in **Settings → Users & Access**, and download a backup there every week.',
+      'Add people and reset passwords in **Settings → Users & Access**, and download a backup there every week. Who gets emailed about what is **Settings → Notify**.',
       'Edit the brand under **Settings → Brand**.',
     ],
   },
@@ -228,6 +228,21 @@ export const GUIDES = [
       'Each save creates a new version. Documents already issued keep the version they were made with, so an old invoice still prints the way it was sent.',
     ],
     rules: [],
+  },
+  {
+    id: 'notify', path: '/notify', section: 'Settings',
+    title: 'Notify',
+    summary: 'Who hears about what. Nothing in the system waits for an approval: when something happens that someone asked to hear about, they get an email.',
+    steps: [
+      'Managers: **Add a person** — their name and email, then tick what they want to hear about: new leads, sample requests, quotes sent or accepted, spend over the review figure, ad spend past budget, invoices past due, domains about to lapse.',
+      'Set the **spend review figure** — spend logged at or over it emails whoever ticked it. It is a heads-up, not a gate.',
+      '**Send a test** to check mail arrives. **Check for overdue things now** runs the morning check straight away.',
+      'The list at the bottom is every notification the system raised, with who it went to and whether it was sent.',
+    ],
+    rules: [
+      'Until a mail service is connected, notifications are logged here rather than sent — the flow can be watched first.',
+      'The overdue checks — a sample request waiting over a day, a quote with no answer for a week, an invoice past due, a domain about to lapse — run by themselves every morning, and each thing is raised once.',
+    ],
   },
   {
     id: 'users', path: '/users', section: 'Settings', minRole: 'admin',

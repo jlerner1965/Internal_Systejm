@@ -12,11 +12,13 @@ const { bad, isStr, isNonNeg, isNum, isDate, isId } = require('../validate');
 // the 409 message when a UNIQUE column collides. `listParams` supplies the
 // values for any `?` in `listSql` at request time (today's date, for one).
 function crudRouter({
-  table, orderBy = 'name', listSql, listParams, parse, inUse,
+  table, orderBy = 'name', listSql, listParams, parse, inUse, after,
   conflict = 'A record with that name/code already exists',
   writeRole = 'manager', deleteRole = writeRole,
 }) {
   const router = express.Router();
+  // `after(row, req)` runs once a write has landed — for a table whose writes
+  // can raise a notification.
 
   const byId = (id) => get(`SELECT * FROM ${table} WHERE id = ?`, id);
 
@@ -33,7 +35,9 @@ function crudRouter({
         `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`,
         ...cols.map((c) => N(row[c]))
       );
-      res.status(201).json(byId(Number(r.lastInsertRowid)));
+      const saved = byId(Number(r.lastInsertRowid));
+      if (after) after(saved, req);
+      res.status(201).json(saved);
     } catch (err) {
       if (/UNIQUE constraint/.test(err.message)) return res.status(409).json({ error: conflict });
       throw err;
@@ -48,7 +52,9 @@ function crudRouter({
     const cols = Object.keys(row);
     try {
       run(`UPDATE ${table} SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, ...cols.map((c) => N(row[c])), id);
-      res.json(byId(id));
+      const saved = byId(id);
+      if (after) after(saved, req);
+      res.json(saved);
     } catch (err) {
       if (/UNIQUE constraint/.test(err.message)) return res.status(409).json({ error: conflict });
       throw err;

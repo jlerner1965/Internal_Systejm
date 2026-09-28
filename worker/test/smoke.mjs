@@ -877,6 +877,50 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   }
 }
 
+// ---- Notifications: who hears about what --------------------------------------
+// Every sample request so far was raised with nobody listening; add a listener
+// and the next one goes to them (logged — the smoke env has no mail key).
+{
+  const log0 = (await call('GET', '/api/notify/log', { cookie: andrew })).data;
+  assert.ok(log0.some((n) => n.event === 'sample.requested' && n.status === 'nobody'), 'requests were raised with nobody listening');
+  assert.equal((await call('POST', '/api/notify/recipients', { cookie: andrew, body: { name: 'A', email: 'a@example.com', events: [] } })).status, 403, 'staff cannot add listeners');
+  const nickRow = await call('POST', '/api/notify/recipients', { cookie: shane, body: { name: 'Nick', email: 'Nick@Example.com', events: ['sample.requested', 'spend.over', 'nope'] } });
+  assert.equal(nickRow.status, 201, JSON.stringify(nickRow.data));
+  assert.deepEqual(nickRow.data.events, ['sample.requested', 'spend.over']);
+  assert.equal(nickRow.data.email, 'nick@example.com');
+  const sN = await call('POST', '/api/samples', { cookie: andrew, body: { customer_id: geo.id, mineral_id: bulk.id, quantity_lb: 900, purpose: 'Notify check' } });
+  assert.equal(sN.status, 201, JSON.stringify(sN.data));
+  const raised = (await call('GET', '/api/notify/log', { cookie: andrew })).data.find((n) => n.event === 'sample.requested' && n.ref_id === sN.data.id);
+  assert.ok(raised, 'the request was raised');
+  assert.equal(raised.status, 'logged');
+  assert.deepEqual(raised.to_emails, ['nick@example.com']);
+
+  // The spend figure is editable; at or over it, a submission is raised.
+  assert.equal((await call('GET', '/api/notify/settings', { cookie: andrew })).data.spend_review_amount, 2500);
+  assert.equal((await call('PUT', '/api/notify/settings', { cookie: shane, body: { spend_review_amount: 1000 } })).status, 200);
+  const over = await call('POST', '/api/expenses', { cookie: andrew, body: {
+    date: '2031-08-20', vendor: 'Expo booth', category: 'Marketing', amount: 1000, purpose: 'Booth at the aquaculture expo', site_code: 'CA-STK-01',
+  } });
+  assert.equal(over.status, 201, JSON.stringify(over.data));
+  const spend = (await call('GET', '/api/notify/log', { cookie: andrew })).data.find((n) => n.event === 'spend.over' && n.ref_id === over.data.id);
+  assert.ok(spend && spend.status === 'logged', 'spend at the figure is raised');
+
+  // The sweep raises a request left waiting once, and only once.
+  raw.prepare(`UPDATE samples SET created_at = datetime('now', '-2 days') WHERE id = ?`).run(sN.data.id);
+  const sweep1 = await call('POST', '/api/notify/sweep', { cookie: shane });
+  assert.equal(sweep1.status, 200, JSON.stringify(sweep1.data));
+  assert.ok(sweep1.data.some((n) => n.event === 'sample.waiting' && n.ref_id === sN.data.id), 'waiting request raised');
+  const sweep2 = await call('POST', '/api/notify/sweep', { cookie: shane });
+  assert.ok(!sweep2.data.some((n) => n.event === 'sample.waiting' && n.ref_id === sN.data.id), 'raised once');
+
+  // A test send goes to the one address given.
+  const t = await call('POST', '/api/notify/test', { cookie: shane, body: { email: 'me@example.com' } });
+  assert.equal(t.status, 200, JSON.stringify(t.data));
+  assert.equal(t.data.status, 'logged');
+  // The scheduled handler is the same sweep.
+  await worker.scheduled({}, env, { waitUntil: (p) => p });
+}
+
 // ---- Backup: every table, in an order that restores -------------------------
 // The JSON export is the restore path on D1, and for a while it left out the
 // whole document register. So rather than check tables one at a time, check

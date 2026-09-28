@@ -5,6 +5,7 @@ import { badReq, isStr, readBody } from '../validate.js';
 import * as docs from '../documents.js';
 import TDS_FORMAT from '../../../server/src/tds-format.json' with { type: 'json' };
 import { loadActiveBrand, loadBrandVersion } from '../brand.js';
+import * as notify from '../notify.js';
 
 const router = new Hono();
 
@@ -213,8 +214,18 @@ router.post('/:id/reject', requireRole('manager'), async (c) => {
 // number is reserved first so the rendered file can carry it.
 router.post('/:id/number', requireRole('manager'), async (c) => c.json(await docs.reserveNumber(Number(c.req.param('id')))));
 
-router.post('/:id/issue', requireRole('manager'), async (c) =>
-  c.json(await docs.issueDocument(Number(c.req.param('id')), decodeFile(await readBody(c)), c.get('user').id)));
+router.post('/:id/issue', requireRole('manager'), async (c) => {
+  const user = c.get('user');
+  const doc = await docs.issueDocument(Number(c.req.param('id')), decodeFile(await readBody(c)), user.id);
+  if (doc.doc_type === 'quote') {
+    await notify.raise('quote.sent', {
+      ref: { type: 'document', id: doc.id },
+      subject: `Quote sent: ${doc.title} (${doc.doc_number})`,
+      body: `${user.full_name} issued ${doc.title}, ${doc.doc_number}, for $${Number(doc.amount || 0).toFixed(2)}.\n\nOpen it: ${notify.link('/documents?type=quote')}`,
+    });
+  }
+  return c.json(doc);
+});
 
 router.post('/:id/revise', requireRole('manager'), async (c) => {
   const b = await readBody(c);
@@ -225,7 +236,14 @@ router.post('/:id/revise', requireRole('manager'), async (c) => {
 // quote stays in the register and the two rows are linked.
 router.post('/:id/convert', requireRole('manager'), async (c) => {
   const b = await readBody(c).catch(() => ({}));
-  return c.json(await docs.convertQuoteToInvoice(Number(c.req.param('id')), b || {}, c.get('user').id));
+  const quote = await get('SELECT id, doc_number, title, amount FROM documents WHERE id = ?', Number(c.req.param('id')));
+  const made = await docs.convertQuoteToInvoice(Number(c.req.param('id')), b || {}, c.get('user').id);
+  await notify.raise('quote.accepted', {
+    ref: { type: 'document', id: quote.id },
+    subject: `Quote accepted: ${quote.title} (${quote.doc_number})`,
+    body: `${quote.doc_number} for $${Number(quote.amount || 0).toFixed(2)} was accepted and is now invoice ${made.invoice_number}.\n\nOpen it: ${notify.link('/invoices')}`,
+  });
+  return c.json(made);
 });
 
 router.post('/:id/void', requireRole('manager'), async (c) => {

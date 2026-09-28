@@ -3,6 +3,7 @@ import { get, all, run } from '../db.js';
 import { requireRole } from '../auth.js';
 import { badReq, isStr, isPos, isNonNeg, isDate, today, readBody } from '../validate.js';
 import * as svc from '../services.js';
+import * as notify from '../notify.js';
 
 // ---- /api/expenses ----------------------------------------------------------
 export const expenses = new Hono();
@@ -87,8 +88,23 @@ expenses.post('/', async (c) => {
     c.get('user').id,
     { draft }
   );
-  return c.json(await withMeta(await fullRow(id)), 201);
+  const made = await withMeta(await fullRow(id));
+  if (!draft) await spendRaised(made, c.get('user'));
+  return c.json(made, 201);
 });
+
+// Spend at or over the review figure (Settings → Notify) earns an email — a
+// heads-up to whoever wants one, not a gate.
+async function spendRaised(e, user) {
+  const figure = await notify.spendReviewAmount();
+  if (!(figure > 0) || !(e.amount >= figure)) return;
+  await notify.raise('spend.over', {
+    ref: { type: 'expense', id: e.id },
+    subject: `Spend to review: ${e.vendor} $${Number(e.amount).toFixed(2)}`,
+    body: `${user.full_name} logged $${Number(e.amount).toFixed(2)} to ${e.vendor} (${e.category}, ${e.expense_number}) — over the $${figure} review figure.\n`
+      + `Purpose: ${e.purpose}\n\nOpen it: ${notify.link('/expenses')}`,
+  });
+}
 
 // Drafts stay editable (planning placeholders — e.g. the Phase 2 equipment
 // intake) until they are submitted into the approval queue.
@@ -136,7 +152,9 @@ expenses.post('/:id/submit', async (c) => {
     throw badReq('Purchases over $10,000 or capital equipment purchases need a written justification before submission');
   }
   await svc.submitDraftExpense(id);
-  return c.json(await withMeta(await fullRow(id)));
+  const made = await withMeta(await fullRow(id));
+  await spendRaised(made, user);
+  return c.json(made);
 });
 
 expenses.post('/:id/approve', requireRole('manager'), async (c) => {

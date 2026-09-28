@@ -3,6 +3,7 @@ const { get, all, run } = require('../db');
 const { requireRole } = require('../auth');
 const { bad, isStr, isPos, isDate, isId, today, addDays, businessDate } = require('../validate');
 const svc = require('../services');
+const notify = require('../notify');
 
 // Samples program: sales steps (request, follow-ups, close) are open to every
 // signed-in user; approve/reject and pull/ship are manager+ — the operations
@@ -306,7 +307,16 @@ router.post('/', (req, res) => {
     }
     throw err;
   }
-  res.status(201).json(detail(id));
+  const made = detail(id);
+  notify.raise('sample.requested', {
+    ref: { type: 'sample', id },
+    subject: `Sample request: ${made.customer_name}, ${made.quantity_lb} lb ${made.mineral_name}`,
+    body: `${req.user.full_name} requested ${made.quantity_lb} lb of ${made.mineral_name} for ${made.customer_name} (${made.sample_no}).\n`
+      + `Evaluating: ${made.purpose}\n`
+      + (made.status === 'requested' ? 'It needs a manager to approve or decline it.' : 'It was approved automatically (a standard grade, 50 lb or under).')
+      + `\n\nOpen it: ${notify.link('/samples?status=' + made.status)}`,
+  });
+  res.status(201).json(made);
 });
 
 router.post('/:id/approve', requireRole('manager'), (req, res) => {

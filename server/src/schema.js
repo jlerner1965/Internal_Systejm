@@ -639,6 +639,50 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   count INTEGER NOT NULL,
   first_at INTEGER NOT NULL
 );
+
+-- ---- Notifications (notify.js) ----------------------------------------------
+-- Nothing in the system waits for a vote: when something happens that a team
+-- member asked to hear about, they get an email. Who hears about what is
+-- Settings → Notify; events is a JSON list of event keys (notify.js EVENTS).
+CREATE TABLE IF NOT EXISTS notify_recipients (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE,
+  events TEXT NOT NULL DEFAULT '[]',
+  active INTEGER NOT NULL DEFAULT 1,
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Every notification the system raised, whether or not it went out as mail:
+-- 'sent' through the mail service, 'logged' when no service is configured (so
+-- the log shows what would have been sent), 'failed' with the error, 'nobody'
+-- when no recipient had the event ticked. ref_type/ref_id name the record it
+-- was about; the sweep (notify.js) uses them so a thing is raised once.
+CREATE TABLE IF NOT EXISTS notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  event TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  body TEXT NOT NULL,
+  to_emails TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL CHECK (status IN ('sent','logged','failed','nobody')),
+  error TEXT,
+  ref_type TEXT,
+  ref_id INTEGER,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_ref ON notifications(event, ref_type, ref_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(created_at);
+
+-- Small editable numbers the system reads at run time — the spend figure that
+-- earns an email, for one. Key/value, edited on Settings → Notify.
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `;
 
 // ---- in-place upgrade of pre-Plan-module databases --------------------------

@@ -4,6 +4,7 @@ const { requireRole } = require('../auth');
 const { bad, isStr, isId } = require('../validate');
 const docs = require('../documents');
 const { loadBrandVersion, loadActiveBrand } = require('../brand');
+const notify = require('../notify');
 
 const router = express.Router();
 
@@ -224,7 +225,17 @@ router.post('/:id/reject', requireRole('manager'), (req, res) => {
 router.post('/:id/number', requireRole('manager'), (req, res) => handle(res, () => docs.reserveNumber(Number(req.params.id))));
 
 router.post('/:id/issue', requireRole('manager'), (req, res) =>
-  handle(res, () => docs.issueDocument(Number(req.params.id), decodeFile(req.body || {}), req.user.id)));
+  handle(res, () => {
+    const doc = docs.issueDocument(Number(req.params.id), decodeFile(req.body || {}), req.user.id);
+    if (doc.doc_type === 'quote') {
+      notify.raise('quote.sent', {
+        ref: { type: 'document', id: doc.id },
+        subject: `Quote sent: ${doc.title} (${doc.doc_number})`,
+        body: `${req.user.full_name} issued ${doc.title}, ${doc.doc_number}, for $${Number(doc.amount || 0).toFixed(2)}.\n\nOpen it: ${notify.link('/documents?type=quote')}`,
+      });
+    }
+    return doc;
+  }));
 
 router.post('/:id/revise', requireRole('manager'), (req, res) =>
   handle(res, () => docs.reviseDocument(Number(req.params.id), decodeFile(req.body || {}), req.body?.note, req.user.id)));
@@ -232,7 +243,16 @@ router.post('/:id/revise', requireRole('manager'), (req, res) =>
 // An accepted quote becomes a real invoice, with its own number from the Sales
 // module. The quote stays in the register and the two rows are linked.
 router.post('/:id/convert', requireRole('manager'), (req, res) =>
-  handle(res, () => docs.convertQuoteToInvoice(Number(req.params.id), req.body || {}, req.user.id)));
+  handle(res, () => {
+    const quote = get('SELECT id, doc_number, title, amount FROM documents WHERE id = ?', Number(req.params.id));
+    const made = docs.convertQuoteToInvoice(Number(req.params.id), req.body || {}, req.user.id);
+    notify.raise('quote.accepted', {
+      ref: { type: 'document', id: quote.id },
+      subject: `Quote accepted: ${quote.title} (${quote.doc_number})`,
+      body: `${quote.doc_number} for $${Number(quote.amount || 0).toFixed(2)} was accepted and is now invoice ${made.invoice_number}.\n\nOpen it: ${notify.link('/invoices')}`,
+    });
+    return made;
+  }));
 
 router.post('/:id/void', requireRole('manager'), (req, res) =>
   handle(res, () => docs.voidDocument(Number(req.params.id), req.body?.reason, req.user.id)));

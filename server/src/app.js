@@ -74,6 +74,16 @@ app.use('/api/brand', authRequired, require('./routes/brand'));
 app.use('/api/attachments', authRequired, require('./routes/attachments'));
 app.use('/api/backup', authRequired, require('./routes/backup'));
 app.use('/api/dashboard', authRequired, require('./routes/dashboard'));
+app.use('/api/notify', authRequired, require('./routes/notify'));
+
+// The time-based notifications (notify.js sweep): shortly after boot, then
+// every six hours. Skipped under test, where the tests call it directly.
+if (process.env.NODE_ENV !== 'test' && !process.env.NOTIFY_NO_SWEEP) {
+  const { sweep } = require('./notify');
+  const runSweep = () => sweep().catch((err) => console.error('notification sweep failed:', err));
+  setTimeout(runSweep, 5000).unref();
+  setInterval(runSweep, 6 * 3600 * 1000).unref();
+}
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
 // Serve the built client (client/dist) with an SPA fallback.

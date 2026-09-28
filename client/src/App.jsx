@@ -23,6 +23,7 @@ import Locker from './pages/Locker.jsx';
 import Website from './pages/Website.jsx';
 import Ads from './pages/Ads.jsx';
 import Help from './pages/Help.jsx';
+import Notify from './pages/Notify.jsx';
 
 function Protected() {
   const { user, loading } = useAuth();
@@ -60,6 +61,7 @@ export default function App() {
           <Route path="/shipments" element={<Shipments />} />
           <Route path="/equipment" element={<Equipment />} />
           <Route path="/users" element={<Users />} />
+          <Route path="/notify" element={<Notify />} />
           <Route path="/documents" element={<Documents />} />
           <Route path="/brand" element={<Brand />} />
           <Route path="*" element={<Navigate to="/" replace />} />

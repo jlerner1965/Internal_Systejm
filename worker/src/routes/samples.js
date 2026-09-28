@@ -3,6 +3,7 @@ import { get, all, run, blobBytes } from '../db.js';
 import { requireRole } from '../auth.js';
 import { badReq, isStr, isPos, isDate, isId, today, addDays, businessDate, readBody } from '../validate.js';
 import * as svc from '../services.js';
+import * as notify from '../notify.js';
 
 // Samples program: sales steps (request, follow-ups, close) are open to every
 // signed-in user; approve/reject and pull/ship are manager+ — the operations
@@ -323,7 +324,17 @@ router.post('/', async (c) => {
     }
     throw err;
   }
-  return c.json(await detail(id), 201);
+  const made = await detail(id);
+  const user = c.get('user');
+  await notify.raise('sample.requested', {
+    ref: { type: 'sample', id },
+    subject: `Sample request: ${made.customer_name}, ${made.quantity_lb} lb ${made.mineral_name}`,
+    body: `${user.full_name} requested ${made.quantity_lb} lb of ${made.mineral_name} for ${made.customer_name} (${made.sample_no}).\n`
+      + `Evaluating: ${made.purpose}\n`
+      + (made.status === 'requested' ? 'It needs a manager to approve or decline it.' : 'It was approved automatically (a standard grade, 50 lb or under).')
+      + `\n\nOpen it: ${notify.link('/samples?status=' + made.status)}`,
+  });
+  return c.json(made, 201);
 });
 
 router.post('/:id/approve', requireRole('manager'), async (c) => {

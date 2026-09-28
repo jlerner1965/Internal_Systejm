@@ -6,6 +6,7 @@
 const express = require('express');
 const { get, all } = require('../db');
 const { crudRouter } = require('./masters');
+const notify = require('../notify');
 const { bad, isStr, isNum, isNonNeg, isDate, isMonth, isId, sqlNow, parseLink } = require('../validate');
 
 const blank = (v) => v === undefined || v === null || v === '';
@@ -121,6 +122,7 @@ const adResults = crudRouter({
   conflict: 'That campaign already has results for that month — edit them instead',
   writeRole: 'staff',
   deleteRole: 'manager',
+  after: (row, req) => adSpendChecked(row.month, req.user),
   parse(b, res, req) {
     if (!isId(b.campaign_id) || !get('SELECT id FROM ad_campaigns WHERE id = ?', b.campaign_id)) {
       return bad(res, 'Choose the campaign');
@@ -146,6 +148,24 @@ const adResults = crudRouter({
     };
   },
 });
+
+// Once a month's results are in, the month's spend against the budgets of the
+// campaigns that ran — raised once per month, as a heads-up.
+function adSpendChecked(month, user) {
+  const totals = get(
+    `SELECT IFNULL(SUM(r.cost), 0) AS cost, IFNULL(SUM(c.monthly_budget), 0) AS budget,
+            SUM(CASE WHEN c.monthly_budget IS NULL THEN 1 ELSE 0 END) AS unbudgeted
+       FROM ad_results r JOIN ad_campaigns c ON c.id = r.campaign_id
+      WHERE r.month = ?`,
+    month
+  );
+  if (!totals || totals.unbudgeted > 0 || !(totals.cost > totals.budget + 0.005)) return;
+  notify.raise('ads.over_budget', {
+    once: true, ref: { type: 'ad_month', id: Number(month.replace('-', '')) },
+    subject: `Google Ads spent $${totals.cost.toFixed(2)} in ${month}, over the $${totals.budget.toFixed(2)} budgeted`,
+    body: `The results ${user.full_name} entered put ${month}'s Google Ads spend at $${totals.cost.toFixed(2)}, against $${totals.budget.toFixed(2)} budgeted across the campaigns that ran.\n\nOpen it: ${notify.link('/marketing/ads')}`,
+  });
+}
 
 // ---- what Expenses has approved for Google Ads -------------------------------
 // Google charges the card by itself, which is exactly how ad spend could slip

@@ -3,6 +3,7 @@ const { get, all, run } = require('../db');
 const { requireRole } = require('../auth');
 const { bad, isStr, isPos, isNonNeg, isDate, today } = require('../validate');
 const svc = require('../services');
+const notify = require('../notify');
 
 // ---- /api/expenses ----------------------------------------------------------
 const expenses = express.Router();
@@ -106,8 +107,23 @@ expenses.post('/', (req, res) => {
     req.user.id,
     { draft }
   );
-  res.status(201).json(withMeta(fullRow(id)));
+  const made = withMeta(fullRow(id));
+  if (!draft) spendRaised(made, req.user);
+  res.status(201).json(made);
 });
+
+// Spend at or over the review figure (Settings → Notify) earns an email — a
+// heads-up to whoever wants one, not a gate.
+function spendRaised(e, user) {
+  const figure = notify.spendReviewAmount();
+  if (!(figure > 0) || !(e.amount >= figure)) return;
+  notify.raise('spend.over', {
+    ref: { type: 'expense', id: e.id },
+    subject: `Spend to review: ${e.vendor} $${Number(e.amount).toFixed(2)}`,
+    body: `${user.full_name} logged $${Number(e.amount).toFixed(2)} to ${e.vendor} (${e.category}, ${e.expense_number}) — over the $${figure} review figure.\n`
+      + `Purpose: ${e.purpose}\n\nOpen it: ${notify.link('/expenses')}`,
+  });
+}
 
 // Drafts stay editable (planning placeholders — e.g. the Phase 2 equipment
 // intake) until they are submitted into the approval queue.
@@ -154,7 +170,9 @@ expenses.post('/:id/submit', (req, res) => {
     return bad(res, 'Purchases over $10,000 or capital equipment purchases need a written justification before submission');
   }
   svc.submitDraftExpense(id);
-  res.json(withMeta(fullRow(id)));
+  const made = withMeta(fullRow(id));
+  spendRaised(made, req.user);
+  res.json(made);
 });
 
 expenses.post('/:id/approve', requireRole('manager'), (req, res) => {

@@ -39,6 +39,7 @@ const ICON_PATHS = {
   chevronDown: 'M6 9l6 6 6-6',
   check: 'M20 6 9 17l-5-5',
   sliders: 'M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4',
+  bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0',
 };
 
 export function Icon({ name, size = 16 }) {
