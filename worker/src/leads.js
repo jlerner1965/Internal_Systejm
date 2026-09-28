@@ -34,7 +34,7 @@ export const company = (id) => get(`${LIST_SQL} WHERE c.id = ?`, id);
 export async function companyView(id) {
   const row = await company(id);
   if (!row) return null;
-  const [contacts, activities, samples, quotes, invoices, attribution] = await Promise.all([
+  const [contacts, activities, samples, quotes, invoices, attribution, adsReported] = await Promise.all([
     all('SELECT * FROM contacts WHERE customer_id = ? ORDER BY name', id),
     all(
       `SELECT a.*, u.full_name AS created_by_name FROM customer_activities a LEFT JOIN users u ON u.id = a.created_by
@@ -60,8 +60,9 @@ export async function companyView(id) {
       id
     ),
     get('SELECT * FROM lead_attribution WHERE customer_id = ?', id),
+    all('SELECT milestone, status, note, value, converted_at, sent_at FROM ads_conversions WHERE customer_id = ? ORDER BY id', id),
   ]);
-  return { ...row, contacts, activities, samples, quotes, invoices, attribution: attribution || null };
+  return { ...row, contacts, activities, samples, quotes, invoices, attribution: attribution || null, ads_reported: adsReported };
 }
 
 export async function upsertLead(customerId, f, userId) {

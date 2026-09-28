@@ -1,0 +1,54 @@
+// Google Ads, connected — the Worker port of server/src/routes/ads.js. Two
+// routers: `sync`, which the script in the Google Ads account calls with its
+// key, mounted before sign-in is required; and the rest, for people signed in.
+import { Hono } from 'hono';
+import { get } from '../db.js';
+import { requireRole } from '../auth.js';
+import { badReq, readBody } from '../validate.js';
+import * as ads from '../ads.js';
+
+const constantEqual = (a, b) => {
+  const x = String(a || ''); const y = String(b || '');
+  if (!x.length || x.length !== y.length) return false;
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x.charCodeAt(i) ^ y.charCodeAt(i);
+  return diff === 0;
+};
+
+const keyOk = async (c) => constantEqual(c.req.header('X-Ads-Key') || c.req.query('key'), await ads.scriptKey(false));
+const refused = (c) => c.json({ error: 'Bad or missing Google Ads script key' }, 401);
+
+export const sync = new Hono();
+sync.get('/', async (c) => ((await keyOk(c)) ? c.json(await ads.pending()) : refused(c)));
+sync.post('/', async (c) => {
+  if (!(await keyOk(c))) return refused(c);
+  return c.json(await ads.store(await c.req.json().catch(() => ({}))));
+});
+
+export const router = new Hono();
+
+router.get('/status', async (c) => c.json(await ads.status()));
+router.get('/returns', async (c) => c.json(await ads.returns(c.req.query('days'))));
+router.get('/search-terms', async (c) => c.json(await ads.searchTerms()));
+router.get('/conversions', async (c) => c.json(await ads.recentConversions()));
+
+// The key the script carries, for a manager setting it up.
+router.get('/setup', requireRole('manager'), async (c) => c.json({ key: await ads.scriptKey(true), path: '/api/ads/sync' }));
+router.post('/setup/rotate', requireRole('manager'), async (c) => c.json({ key: await ads.rotateScriptKey(c.get('user').id), path: '/api/ads/sync' }));
+
+router.post('/conversions/resend', requireRole('manager'), async (c) => c.json({ queued: await ads.resendRecent() }));
+
+router.put('/conversion-names', requireRole('manager'), async (c) => {
+  const b = await readBody(c);
+  await ads.setConversionNames(b?.names, c.get('user').id);
+  return c.json(await ads.status());
+});
+
+// A lead qualified by hand — a good call, a real spec, a buyer with budget.
+router.post('/qualify/:customerId{[0-9]+}', async (c) => {
+  const id = Number(c.req.param('customerId'));
+  if (!(await get('SELECT id FROM customers WHERE id = ?', id))) return c.json({ error: 'Company not found' }, 404);
+  const made = await ads.milestone(id, 'qualified');
+  if (!made) throw badReq('This company did not come from a Google ad click, so there is nothing to report to Google Ads');
+  return c.json(made);
+});

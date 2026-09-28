@@ -25,6 +25,10 @@ export const BACKUP_TABLES = [
   'notify_recipients', 'settings',
   'lead_details', 'customer_activities', 'quote_outcomes', 'lead_attribution',
   'user_profiles', 'comments', 'tasks',
+  // Google Ads: what was reported back, which campaign each lead's click came
+  // from, and the days behind the Ads page. Google keeps clicks for 90 days
+  // and the script sends the last 30, so these cannot be fetched again.
+  'ads_conversions', 'ads_clicks', 'ads_daily',
 ];
 
 // Left out on purpose. These hold file bytes inside the row (receipt photos,
@@ -35,9 +39,10 @@ export const BACKUP_TABLES = [
 // login_attempts is a 15-minute sign-in back-off, nothing worth restoring;
 // notifications is the log of mails already sent; web_daily, web_pages and
 // sync_runs are what the Google Analytics pull fills in again every morning;
-// connection_keys holds the keys for outside services, which never leave in
-// a download (keys.js).
-export const NOT_IN_BACKUP = ['attachments', 'sample_documents', 'login_attempts', 'notifications', 'web_daily', 'web_pages', 'sync_runs', 'connection_keys', 'inbox_items'];
+// ads_search_terms is replaced by every Google Ads sync; connection_keys
+// holds the keys for outside services, which never leave in a download
+// (keys.js).
+export const NOT_IN_BACKUP = ['attachments', 'sample_documents', 'login_attempts', 'notifications', 'web_daily', 'web_pages', 'sync_runs', 'connection_keys', 'inbox_items', 'ads_search_terms'];
 
 const router = new Hono();
 

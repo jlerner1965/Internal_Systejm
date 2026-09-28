@@ -56,6 +56,8 @@ function companyView(id) {
     ...row,
     contacts: all('SELECT * FROM contacts WHERE customer_id = ? ORDER BY name', id),
     attribution: get('SELECT * FROM lead_attribution WHERE customer_id = ?', id) || null,
+    // What was reported to Google Ads about them (ads.js).
+    ads_reported: all('SELECT milestone, status, note, value, converted_at, sent_at FROM ads_conversions WHERE customer_id = ? ORDER BY id', id),
     activities: all(
       `SELECT a.*, u.full_name AS created_by_name FROM customer_activities a LEFT JOIN users u ON u.id = a.created_by
         WHERE a.customer_id = ? ORDER BY a.happened_at DESC, a.id DESC LIMIT 200`,

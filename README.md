@@ -311,9 +311,31 @@ per conversion are worked out. Google charges the card by itself, so the page
 sets each month's spend against the Marketing expenses approved (or pending)
 with Google as the vendor: it warns when spend has run past them, or when
 campaigns are running with nothing approved for the month, and its button
-opens the expense form already filled in. Ad figures are typed in monthly —
-the Google Ads API needs developer access that Google has to approve, and a
-month's figures take minutes to copy. Links refuse `javascript:`/`data:` addresses and
+opens the expense form already filled in.
+
+*Google Ads, connected* (`server/src/ads.js`, mirrored in the Worker) — without
+the Google Ads API's developer token. A manager pastes a script, generated on
+the page with this system's address and its own key (`client/src/adsScript.js`),
+into the Google Ads account (Tools → Bulk actions → Scripts, daily). Each run
+it `GET`s `/api/ads/sync` (header `X-Ads-Key`, no session; exempt from the
+same-origin check like the website form) for the conversions to upload and the
+lead clicks whose campaign it needs, uploads the conversions as offline
+conversions by `gclid` (a bulk upload, with an order id so a second send is not
+a second conversion), and `POST`s back each campaign's last 30 days
+(`ads_daily`, rolled up month by month into the Ads page's results, keeping
+people's notes; unknown campaigns are added), the search terms (replaced each
+run) and the campaign / ad group / keyword behind each click (`ads_clicks`).
+Business becomes a conversion when a company that came from an ad click
+qualifies (a sample requested, or **Mark qualified**), has a sample shipped,
+accepts a quote (its amount) or pays an invoice in full (its total) —
+`ads_conversions`, once per company and milestone, under conversion-action
+names set on the page. A click over 90 days old or an iOS click (`gbraid` /
+`wbraid`, which the upload cannot take) is kept as skipped with the reason; a
+click under a day old waits for the next run. The page sets cost beside leads,
+samples, quotes, customers and revenue per campaign, with plain-word insights,
+the search terms wasting money and the ones converting, and everything told to
+Google. Until the script runs, the months are typed in by hand as before.
+Links refuse `javascript:`/`data:` addresses and
 embedded logins, as Domains & links does. Anyone can add and edit; deleting is a
 manager's call, and a campaign with results can be ended but not deleted.
 **Needs you** reminds whoever keeps each record, from the 3rd of the month.

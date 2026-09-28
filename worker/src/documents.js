@@ -10,6 +10,7 @@ import { today } from './validate.js';
 import { loadActiveBrand } from './brand.js';
 import * as store from './vault-store.js';
 import { approvalRequirement, ApiError, nextDocNumber, withDocNumberRetry, bumpPipelineStage } from './services.js';
+import * as ads from './ads.js';
 
 export const DOC_TYPES = [
   'invoice', 'quote', 'purchase_order', 'sample_dispatch',
@@ -485,6 +486,7 @@ export async function convertQuoteToInvoice(id, opts, userId) {
        ON CONFLICT (document_id) DO UPDATE SET outcome = 'accepted', reason = NULL, decided_at = excluded.decided_at, decided_by = excluded.decided_by`,
       quote.id, userId ?? null
     );
+    await ads.milestone(customerId, 'quote_accepted', { value: quote.amount });
 
     return { invoice_id: invoiceId, invoice_number: number, document: doc };
   });
@@ -507,7 +509,10 @@ export async function recordOutcome(id, outcome, reason, userId) {
      ON CONFLICT (document_id) DO UPDATE SET outcome = excluded.outcome, reason = excluded.reason, decided_at = excluded.decided_at, decided_by = excluded.decided_by`,
     id, outcome, reason ? String(reason).trim() : null, userId ?? null
   );
-  if (outcome === 'accepted' && doc.linked_type === 'customer' && doc.linked_id) await bumpPipelineStage(doc.linked_id, 'customer');
+  if (outcome === 'accepted' && doc.linked_type === 'customer' && doc.linked_id) {
+    await bumpPipelineStage(doc.linked_id, 'customer');
+    await ads.milestone(doc.linked_id, 'quote_accepted', { value: doc.amount });
+  }
   return getDocument(id);
 }
 

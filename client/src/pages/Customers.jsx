@@ -107,6 +107,40 @@ function Attribution({ a }) {
   );
 }
 
+// What Google Ads has been told about a company that came from an ad click
+// (server/src/ads.js): each step once, sent with the next daily run of the
+// script in the Google Ads account.
+const MILESTONE_WORDS = { qualified: 'Qualified lead', sample_shipped: 'Sample shipped', quote_accepted: 'Quote accepted', customer_paid: 'Customer paid' };
+function AdsReported({ id, rows, onChanged }) {
+  const [err, setErr] = useState(null);
+  const qualify = async () => {
+    setErr(null);
+    try {
+      await api(`/ads/qualify/${id}`, { method: 'POST' });
+      onChanged();
+    } catch (e) {
+      setErr(e.message);
+    }
+  };
+  return (
+    <>
+      {rows.map((r) => (
+        <Badge key={r.milestone} kind={r.status === 'sent' ? 'ok' : r.status === 'skipped' ? 'muted' : 'info'}
+          title={r.status === 'sent' ? `Sent to Google Ads ${fmtDate(r.sent_at)}` : r.note || 'Goes to Google Ads with the next daily run'}>
+          {MILESTONE_WORDS[r.milestone]}{r.value ? ` · ${fmtMoney(r.value)}` : ''}{r.status === 'skipped' ? ' · not sent' : ''}
+        </Badge>
+      ))}
+      {!rows.length && <span className="dim">nothing yet — Google hears when they qualify, get a sample, accept a quote and pay. </span>}
+      {!rows.some((r) => r.milestone === 'qualified') && (
+        <button className="link-btn" onClick={qualify} title="A good call, a real spec, a buyer with budget: tell Google Ads this click was worth paying for">
+          Mark qualified
+        </button>
+      )}
+      {err && <div className="form-error">{err}</div>}
+    </>
+  );
+}
+
 function CompanyView({ id, sources, owners, onClose, onChanged }) {
   const { user, can } = useAuth();
   const { data: c, error, reload } = useLoad(() => api(`/customers/${id}`), [id]);
@@ -181,6 +215,9 @@ function CompanyView({ id, sources, owners, onClose, onChanged }) {
       <dl className="kv">
         {c.ask && <><dt>Asked for</dt><dd style={{ fontWeight: 400 }}>{c.ask}</dd></>}
         {c.attribution && <><dt>Came from</dt><dd style={{ fontWeight: 400 }}><Attribution a={c.attribution} /></dd></>}
+        {c.attribution?.click_at && (
+          <><dt>Told Google Ads</dt><dd style={{ fontWeight: 400 }}><AdsReported id={c.id} rows={c.ads_reported || []} onChanged={changed} /></dd></>
+        )}
         <dt>Next step</dt>
         <dd style={{ fontWeight: 400 }}>
           {c.next_step

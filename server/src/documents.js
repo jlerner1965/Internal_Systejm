@@ -552,6 +552,8 @@ function convertQuoteToInvoice(id, opts, userId) {
        ON CONFLICT (document_id) DO UPDATE SET outcome = 'accepted', reason = NULL, decided_at = excluded.decided_at, decided_by = excluded.decided_by`,
       quote.id, userId ?? null
     );
+    const invoiceCustomer = get('SELECT customer_id FROM invoices WHERE id = ?', invoiceId);
+    if (invoiceCustomer) require('./ads').milestone(invoiceCustomer.customer_id, 'quote_accepted', { value: quote.amount });
 
     return { invoice_id: invoiceId, invoice_number: number, document: doc };
   });
@@ -574,7 +576,10 @@ function recordOutcome(id, outcome, reason, userId) {
      ON CONFLICT (document_id) DO UPDATE SET outcome = excluded.outcome, reason = excluded.reason, decided_at = excluded.decided_at, decided_by = excluded.decided_by`,
     id, outcome, reason ? String(reason).trim() : null, userId ?? null
   );
-  if (outcome === 'accepted' && doc.linked_type === 'customer' && doc.linked_id) svc.bumpPipelineStage(doc.linked_id, 'customer');
+  if (outcome === 'accepted' && doc.linked_type === 'customer' && doc.linked_id) {
+    svc.bumpPipelineStage(doc.linked_id, 'customer');
+    require('./ads').milestone(doc.linked_id, 'quote_accepted', { value: doc.amount });
+  }
   return getDocument(id);
 }
 

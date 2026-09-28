@@ -30,6 +30,7 @@ import peopleRoutes from './routes/people.js';
 import { morningJob } from './morning.js';
 import leadsRoutes from './routes/leads.js';
 import inboundRoutes from './routes/inbound.js';
+import { sync as adsSync, router as adsRoutes } from './routes/ads.js';
 
 const app = new Hono();
 
@@ -62,8 +63,11 @@ app.use('/api/*', async (c, next) => {
 // send those as Content-Length: 0, which the runtime may hand over as an
 // empty body stream rather than none, so the label is what is checked.
 app.use('/api/*', async (c, next) => {
-  // The website's form posts from another origin, with its own key (routes/inbound.js).
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) && !new URL(c.req.url).pathname.startsWith('/api/inbound/')) {
+  // The website's form posts from another origin, with its own key (routes/inbound.js);
+  // so does the Google Ads script, from Google's servers (routes/ads.js).
+  const pathname = new URL(c.req.url).pathname;
+  const keyed = pathname.startsWith('/api/inbound/') || pathname === '/api/ads/sync' || pathname === '/api/ads/sync/';
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) && !keyed) {
     const site = c.req.header('Sec-Fetch-Site');
     if (site && site !== 'same-origin' && site !== 'none') {
       return c.json({ error: 'Requests from other sites are refused' }, 403);
@@ -79,6 +83,7 @@ app.use('/api/*', async (c, next) => {
 app.get('/api/health', (c) => c.json({ ok: true }));
 app.route('/api/auth', authRoutes);
 app.route('/api/inbound', inboundRoutes);
+app.route('/api/ads/sync', adsSync);
 
 // Everything below requires a session.
 app.use('/api/*', authRequired);
@@ -117,6 +122,7 @@ app.route('/api/comments', commentsRoutes);
 app.route('/api/tasks', tasksRoutes);
 app.route('/api/inbox', inboxRoutes);
 app.route('/api/people', peopleRoutes);
+app.route('/api/ads', adsRoutes);
 app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));
 
 // Non-/api paths are served by Workers Assets (SPA fallback configured in

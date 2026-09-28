@@ -5,6 +5,7 @@
 import { get, all, run, batch, N } from './db.js';
 import { today, businessDate, startOfBusinessDay } from './validate.js';
 import * as leads from './leads.js';
+import * as ads from './ads.js';
 
 export class ApiError extends Error {
   constructor(status, message) {
@@ -250,6 +251,14 @@ export async function addPayment(invoiceId, { date, amount, method, reference, n
     },
     invoiceStatusStatement(invoiceId),
   ]);
+  // Paid in full: a customer won — reported to Google Ads, with its value, if they came from an ad.
+  if (inv.status !== 'paid') {
+    const now = await get(
+      `SELECT status, (SELECT IFNULL(SUM(quantity * unit_price), 0) FROM invoice_items WHERE invoice_id = invoices.id) AS total FROM invoices WHERE id = ?`,
+      invoiceId
+    );
+    if (now?.status === 'paid') await ads.milestone(inv.customer_id, 'customer_paid', { value: now.total });
+  }
   return Number(inserted.meta.last_row_id);
 }
 
@@ -1040,6 +1049,8 @@ export async function createSample(s, userId) {
     await bumpPipelineStage(customerId, 'sampling');
     const made = await get('SELECT sample_no FROM samples WHERE id = ?', id);
     await leads.addActivity(customerId, { kind: 'system', summary: `Sample ${made.sample_no} requested: ${s.quantity_lb} lb of ${mineral.name}` }, userId);
+    // A sample asked for is a qualified lead — reported to Google Ads if they came from an ad.
+    await ads.milestone(customerId, 'qualified');
     return id;
   } catch (err) {
     if (createdContact) await run('DELETE FROM contacts WHERE id = ?', createdContact); // compensate
@@ -1108,6 +1119,7 @@ export async function shipSample(id, { ship_to, carrier, tracking_number, date }
     N(isNonEmpty(ship_to) ? ship_to.trim() : sample.ship_to), N(carrier), String(tracking_number).trim(),
     userId, date, date, `+${SAMPLE_FOLLOWUP_DAYS} day`, id
   );
+  await ads.milestone(sample.customer_id, 'sample_shipped');
 }
 
 export async function closeSample(id, { outcome, rejection_reason, outcome_notes, order_id, date }, userId) {

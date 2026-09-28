@@ -12,6 +12,7 @@ import {
   useLoad, PageHeader, PageTabs, MARKETING_TABS, Modal, Field, SelectInput, StatusBadge, EmptyState, Delta, SpendMeter, num, useOpenParam,
 } from '../components/ui.jsx';
 import { Collaboration } from '../components/hub.jsx';
+import { AdsConnection, AdsReturns, AdsSearchTerms, AdsConversions } from '../components/AdsLoop.jsx';
 import { fmtCount, fmtCountShort, fmtDate, fmtMoney, fmtMonth, fmtNum, monthLabel, prevMonth, todayISO } from '../format.js';
 
 const STATUS_OPTIONS = [
@@ -92,8 +93,9 @@ function HowItWorks({ open }) {
           Then a conversion here means an enquiry from the site, and ad visitors show in Website analytics.
         </li>
         <li>
-          Early each month, <strong>Add a month’s results</strong> for every campaign that ran — the dashboard
-          reminds whoever entered the last ones.
+          <strong>Connect Google Ads</strong> (the card above, once): each month’s results then fill themselves in every
+          day, and the business the ads bring is reported back to Google. Until then, early each month,{' '}
+          <strong>Add a month’s results</strong> for every campaign that ran.
         </li>
       </ol>
     </details>
@@ -287,6 +289,7 @@ export default function Ads() {
   const campaigns = useLoad(() => api('/marketing/campaigns'));
   const results = useLoad(() => api('/marketing/ad-results'));
   const approvals = useLoad(() => api('/marketing/approved-ad-spend'));
+  const adsStatus = useLoad(() => api('/ads/status'));
   const [editingCampaign, setEditingCampaign] = useState(null);
   const [editingResult, setEditingResult] = useState(null);
   const [banner, setBanner] = useState(null);
@@ -385,6 +388,10 @@ export default function Ads() {
         </div>
       )}
 
+      {adsStatus.data && (
+        <AdsConnection status={adsStatus.data} onChanged={() => { adsStatus.reload(); reloadAll(); }} />
+      )}
+
       {now && (
         <>
           <div className="locker-head"><h2>{fmtMonth(month)} — all campaigns</h2></div>
@@ -416,6 +423,10 @@ export default function Ads() {
           </div>
         </>
       )}
+
+      <AdsReturns />
+      <AdsSearchTerms />
+      <AdsConversions />
 
       <HowItWorks open={campaigns.data?.length === 0} />
 
