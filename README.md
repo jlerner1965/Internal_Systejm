@@ -106,6 +106,15 @@ header has **How this page works**, which opens that page's entry. The content
 is one file, `client/src/help.js` — when a button or a rule changes, change it
 there too.
 
+**Search everything** — one box at the top of every page (`/` or Ctrl+K
+from anywhere) finds a company, a document or quote, a sample, a file, a
+link, a domain, spend or a guide page by any word in it, grouped and capped
+at six a group, and Enter opens the first hit (`GET /api/search?q=`, two
+letters or more; each page reads `?q=` into its own search box). The
+dashboard's **What's happening** panel (`GET /api/dashboard/feed`) is the
+newest lines on every company's timeline — a lead arriving, a sample
+requested, a quote sent or answered, a call logged.
+
 **Assets** (the asset locker, in the code and the API) — everything the
 company reaches for, in one place. *Files*: the logo files, product photos,
 website images, brochures, certificates — each added on a shelf (Brand,

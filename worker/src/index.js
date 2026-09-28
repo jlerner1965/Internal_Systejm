@@ -22,6 +22,7 @@ import attachmentsRoutes from './routes/attachments.js';
 import backupRoutes from './routes/backup.js';
 import dashboardRoutes from './routes/dashboard.js';
 import notifyRoutes from './routes/notify.js';
+import searchRoutes from './routes/search.js';
 import leadsRoutes from './routes/leads.js';
 import inboundRoutes from './routes/inbound.js';
 import { sweep } from './notify.js';
@@ -108,6 +109,7 @@ app.route('/api/attachments', attachmentsRoutes);
 app.route('/api/backup', backupRoutes);
 app.route('/api/dashboard', dashboardRoutes);
 app.route('/api/notify', notifyRoutes);
+app.route('/api/search', searchRoutes);
 app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));
 
 // Non-/api paths are served by Workers Assets (SPA fallback configured in

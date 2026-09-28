@@ -81,6 +81,7 @@ app.use('/api/attachments', authRequired, require('./routes/attachments'));
 app.use('/api/backup', authRequired, require('./routes/backup'));
 app.use('/api/dashboard', authRequired, require('./routes/dashboard'));
 app.use('/api/notify', authRequired, require('./routes/notify'));
+app.use('/api/search', authRequired, require('./routes/search'));
 
 // The time-based work: the notifications sweep (notify.js) and the Google
 // Analytics pull (ga4.js) — shortly after boot, then every six hours. Skipped

@@ -9,10 +9,11 @@
 // passwords: a login lives in a password manager, and this page says who
 // holds it.
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import {
-  useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, EmptyState, Icon, RenewalBadge,
+  useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, EmptyState, Icon, RenewalBadge, useUrlSearch,
 } from '../components/ui.jsx';
 import { toBase64 } from '../components/Attachments.jsx';
 import { fmtDate } from '../format.js';
@@ -292,7 +293,8 @@ export default function Assets() {
   const files = useLoad(() => api('/locker/files'));
   const domains = useLoad(() => api('/locker/domains'));
   const links = useLoad(() => api('/locker/links'));
-  const [q, setQ] = useState('');
+  const [searchParams] = useSearchParams();
+  const [q, setQ] = useUrlSearch(searchParams);
   const [editingFile, setEditingFile] = useState(null);
   const [editingDomain, setEditingDomain] = useState(null);
   const [editingLink, setEditingLink] = useState(null);

@@ -3,15 +3,16 @@
 // The content lives in help.js; each page's "How this page works" opens its
 // own entry from the same list, and links here to #<its id>.
 import { Fragment, useEffect, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
-import { PageHeader, SearchBox, Badge, EmptyState, GuideBody, Rich } from '../components/ui.jsx';
+import { PageHeader, SearchBox, Badge, EmptyState, GuideBody, Rich, useUrlSearch } from '../components/ui.jsx';
 import { ROLE_STARTS, GUIDES, SECTIONS, FIXES, GLOSSARY } from '../help.js';
 
 export default function Help() {
   const { user, can } = useAuth();
   const { hash } = useLocation();
-  const [q, setQ] = useState('');
+  const [searchParams] = useSearchParams();
+  const [q, setQ] = useUrlSearch(searchParams);
 
   // Arriving from a page's guide (/help#expenses) lands on that entry.
   useEffect(() => {

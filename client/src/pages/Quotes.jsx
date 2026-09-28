@@ -7,7 +7,7 @@ import { lazy, Suspense, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { useLoad, PageHeader, Modal, Field, SearchBox, Badge, EmptyState } from '../components/ui.jsx';
+import { useLoad, PageHeader, Modal, Field, SearchBox, Badge, EmptyState, useUrlSearch } from '../components/ui.jsx';
 import { fmtDate, fmtMoney, todayISO } from '../format.js';
 
 const QuoteBuilder = lazy(() => import('../components/QuoteBuilder.jsx'));
@@ -99,7 +99,7 @@ export default function Quotes() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { data, error, reload } = useLoad(() => api('/documents?type=quote'));
   const [tab, setTab] = useState(searchParams.get('state') || 'all');
-  const [q, setQ] = useState('');
+  const [q, setQ] = useUrlSearch(searchParams);
   const [quoting, setQuoting] = useState(searchParams.get('new') === '1' ? true : false); // false | true | id
   const [declining, setDeclining] = useState(null);
   const [converting, setConverting] = useState(null);

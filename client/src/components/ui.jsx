@@ -367,3 +367,14 @@ export function EmptyState({ children }) {
 
 // Parses number inputs: returns undefined for empty so validation catches it.
 export const num = (v) => (v === '' || v === null || v === undefined ? undefined : Number(v));
+
+// A page's own search box, fed by the search-everything box: `?q=` seeds it,
+// and a later `?q=` (the person searched again from the same page) replaces it.
+export function useUrlSearch(searchParams) {
+  const [q, setQ] = useState(searchParams.get('q') || '');
+  useEffect(() => {
+    const v = searchParams.get('q');
+    if (v !== null) setQ(v);
+  }, [searchParams]);
+  return [q, setQ];
+}

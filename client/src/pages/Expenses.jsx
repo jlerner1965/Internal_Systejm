@@ -346,6 +346,9 @@ export default function Expenses() {
   // ?view=drafts: your own drafts still to finish, across all months and
   // sites — where the dashboard's line leads.
   const view = searchParams.get('view');
+  // ?q=: from the search-everything box — every entry matching the vendor or
+  // purpose, across all months and sites.
+  const found = (searchParams.get('q') || '').trim().toLowerCase();
   const [month, setMonth] = useState(todayISO().slice(0, 7));
   const [site, setSite] = useState('CA-STK-01');
   const [status, setStatus] = useState('');
@@ -363,6 +366,7 @@ export default function Expenses() {
   const query = new URLSearchParams({ month, site });
   if (status) query.set('status', status);
   const { data: expenses, error, reload } = useLoad(() => api(`/expenses?${query.toString()}`), [month, status, site]);
+  const { data: everything } = useLoad(() => (found ? api('/expenses') : Promise.resolve(null)), [found]);
   const { data: allDrafts, reload: reloadDrafts } = useLoad(
     () => (view === 'drafts' ? api('/expenses?status=draft') : Promise.resolve(null)), [view]
   );
@@ -387,19 +391,23 @@ export default function Expenses() {
 
   const siteList = sites || [{ code: 'CA-STK-01', name: 'Stockton Processing Facility' }];
   const myDrafts = allDrafts && allDrafts.filter((e) => e.submitted_by === user.id);
-  const rows = view === 'drafts' ? myDrafts : expenses;
+  const matching = found && everything
+    ? everything.filter((e) => [e.vendor, e.purpose, e.category].some((v) => v && String(v).toLowerCase().includes(found)))
+    : null;
+  const rows = view === 'drafts' ? myDrafts : found ? matching : expenses;
   const total = (rows || []).filter((e) => e.status === 'approved').reduce((sum, e) => sum + (e.amount || 0), 0);
 
   return (
     <>
       <PageHeader
-        title={view === 'drafts' ? 'Your drafts' : 'Expenses & Budgets'}
+        title={view === 'drafts' ? 'Your drafts' : found ? `Spend matching “${searchParams.get('q').trim()}”` : 'Expenses & Budgets'}
         sub={view === 'drafts'
           ? 'Every draft you have started, across all months and sites — open one to finish it and log it'
-          : 'The spend log — what was spent, on what, with the receipt. Log it and it is on the books.'}
+          : found ? 'Every entry with that vendor, purpose or category, across all months and sites'
+            : 'The spend log — what was spent, on what, with the receipt. Log it and it is on the books.'}
         actions={
           <>
-            {view === 'drafts' && <button className="btn" onClick={() => setSearchParams({})}>Back to the month</button>}
+            {(view === 'drafts' || found) && <button className="btn" onClick={() => setSearchParams({})}>Back to the month</button>}
             {!view && siteList.length > 1 && (
               <SelectInput value={site} onChange={setSite} options={siteList.map((s) => ({ value: s.code, label: s.code }))} style={{ width: 'auto' }} />
             )}
@@ -464,7 +472,7 @@ export default function Expenses() {
             ))}
             {rows && rows.length === 0 && (
               <tr><td colSpan={8}><EmptyState>
-                {view === 'drafts' ? 'You have no drafts.' : 'Nothing logged in this month.'}
+                {view === 'drafts' ? 'You have no drafts.' : found ? 'Nothing logged matches that.' : 'Nothing logged in this month.'}
               </EmptyState></td></tr>
             )}
           </tbody>

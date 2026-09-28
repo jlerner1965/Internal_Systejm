@@ -44,6 +44,32 @@ function Panel({ icon, title, hint, link, order, children }) {
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+// The newest lines on every company's timeline, newest first, in one list.
+function Feed({ items }) {
+  return (
+    <ul className="feed">
+      {items.map((a) => (
+        <li key={a.id}>
+          <span className="when">{whenLabel(a.happened_at)}</span>
+          <span className="what">
+            <Link to={`/customers?open=${a.customer_id}`}>{a.customer}</Link> — {a.summary}
+            {a.by && <span className="by"> · {a.by.split(' ')[0]}</span>}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+function whenLabel(when) {
+  const day = String(when).slice(0, 10);
+  const today = todayISO();
+  if (day === today) return 'Today';
+  const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86400000);
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return `${days} days ago`;
+  return fmtDate(day);
+}
+
 export default function Dashboard() {
   const { user, can } = useAuth();
   const { data, error, loading } = useLoad(() => api('/dashboard'));
@@ -53,6 +79,7 @@ export default function Dashboard() {
   const { data: webReports } = useLoad(() => api('/marketing/web-reports'));
   const { data: adResults } = useLoad(() => api('/marketing/ad-results'));
   const { data: monthExpenses } = useLoad(() => api(`/expenses?month=${todayISO().slice(0, 7)}`));
+  const { data: feed } = useLoad(() => api('/dashboard/feed'));
   // What is waiting on the viewer. It heads the page, and it is the only thing
   // that turns a tile red, so red means late and theirs — never just that
   // something, somewhere in the company, is waiting on someone.
@@ -138,8 +165,13 @@ export default function Dashboard() {
           </Panel>
         </div>
         <div className="dash-col">
+          <Panel order={2} icon="activity" title="What’s happening" hint="across the company" link={{ to: '/customers', label: 'Leads & customers' }}>
+            {!feed || feed.length === 0
+              ? <div className="empty">Nothing logged yet — a lead, a sample request, a quote or a call shows here as it happens.</div>
+              : <Feed items={feed.slice(0, 12)} />}
+          </Panel>
           {samples && (
-            <Panel order={2} icon="beaker" title="Sample conversion" hint="by month requested">
+            <Panel order={3} icon="beaker" title="Sample conversion" hint="by month requested">
               <FunnelChart data={samples.funnel} />
             </Panel>
           )}

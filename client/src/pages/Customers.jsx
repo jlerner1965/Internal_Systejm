@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, Badge, StatusBadge, EmptyState, Icon, num } from '../components/ui.jsx';
+import { useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, Badge, StatusBadge, EmptyState, Icon, num, useUrlSearch } from '../components/ui.jsx';
 import { fmtDate, fmtMoney, todayISO } from '../format.js';
 
 // Advanced automatically by the samples program (request → sampling,
@@ -293,7 +293,7 @@ export default function Customers() {
   const [openId, setOpenId] = useState(() => (searchParams.get('open') ? Number(searchParams.get('open')) : null));
   const [tab, setTab] = useState(searchParams.get('stage') || 'all');
   const [banner, setBanner] = useState(null);
-  const [q, setQ] = useState('');
+  const [q, setQ] = useUrlSearch(searchParams);
 
   // A link with ?open=<id> (a notification's) lands on that company.
   useEffect(() => {

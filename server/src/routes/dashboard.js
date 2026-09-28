@@ -109,4 +109,15 @@ router.get('/', (req, res) => {
   });
 });
 
+// What's happening: the newest lines on every company's timeline — a lead
+// arriving, a sample requested, a quote sent or answered, a call logged —
+// so the dashboard reads as the company's week, not just the viewer's list.
+router.get('/feed', (req, res) => {
+  res.json(all(
+    `SELECT a.id, a.kind, a.summary, a.happened_at, a.customer_id, c.name AS customer, u.full_name AS by
+       FROM customer_activities a JOIN customers c ON c.id = a.customer_id LEFT JOIN users u ON u.id = a.created_by
+      ORDER BY a.happened_at DESC, a.id DESC LIMIT 30`
+  ));
+});
+
 module.exports = router;

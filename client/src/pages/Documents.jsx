@@ -13,7 +13,7 @@ import { useAuth } from '../auth.jsx';
 import {
   useLoad, PageHeader, Modal, Field, SelectInput, SearchBox,
   StatusBadge, Badge, EmptyState, Icon,
-} from '../components/ui.jsx';
+ useUrlSearch } from '../components/ui.jsx';
 import { fmtDate, todayISO } from '../format.js';
 import { prepareFile, toBase64 } from '../components/Attachments.jsx';
 
@@ -398,7 +398,7 @@ export default function Documents() {
   const [filters, setFilters] = useState({
     type: '', status: searchParams.get('status') || '', customer_id: '', from: '', to: '',
   });
-  const [q, setQ] = useState('');
+  const [q, setQ] = useUrlSearch(searchParams);
   const [openId, setOpenId] = useState(null);
   const [voiding, setVoiding] = useState(null);
   const [uploading, setUploading] = useState(searchParams.get('new') === 'file');

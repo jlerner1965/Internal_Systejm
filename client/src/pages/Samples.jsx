@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, StatusBadge, Badge, EmptyState, num } from '../components/ui.jsx';
+import { useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, StatusBadge, Badge, EmptyState, num, useUrlSearch } from '../components/ui.jsx';
 import { prepareFile, toBase64 } from '../components/Attachments.jsx';
 import { fmtMoney, fmtDate, todayISO } from '../format.js';
 
@@ -542,7 +542,7 @@ export default function Samples() {
   const [mineralId, setMineralId] = useState('');
   const [segment, setSegment] = useState(searchParams.get('segment') || '');
   const [owner, setOwner] = useState('');
-  const [q, setQ] = useState('');
+  const [q, setQ] = useUrlSearch(searchParams);
   const [overdueOnly, setOverdueOnly] = useState(searchParams.get('overdue') === '1');
   const [creating, setCreating] = useState(searchParams.get('new') === '1');
   const [openId, setOpenId] = useState(null);

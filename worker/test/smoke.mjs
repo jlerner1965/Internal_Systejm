@@ -1039,6 +1039,20 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.equal((await call('DELETE', `/api/locker/links/${staffLink.data.id}`, { cookie: andrew })).status, 403);
 }
 
+// ---- Search everything, and the feed -----------------------------------------------
+{
+  assert.deepEqual((await call('GET', '/api/search?q=w', { cookie: andrew })).data, [], 'one letter is nothing');
+  const foundW = (await call('GET', '/api/search?q=western', { cookie: andrew })).data;
+  const companiesW = foundW.find((g) => g.kind === 'company');
+  assert.ok(companiesW && companiesW.items.some((i) => i.title === 'Western Landscape Supply' && /^\/customers\?open=\d+$/.test(i.to)), JSON.stringify(foundW));
+  const foundLink = (await call('GET', '/api/search?q=brand%20guide', { cookie: andrew })).data;
+  assert.ok(foundLink.find((g) => g.kind === 'link')?.items.some((i) => i.href === 'https://www.canva.com/x'), JSON.stringify(foundLink));
+  assert.deepEqual((await call('GET', '/api/search?q=%25%25', { cookie: andrew })).data, [], '% is a letter here');
+  assert.equal((await call('GET', '/api/search?q=western')).status, 401);
+  const feed = (await call('GET', '/api/dashboard/feed', { cookie: andrew })).data;
+  assert.ok(feed.length > 0 && feed[0].customer && feed.length <= 30, 'the feed is company timeline lines');
+}
+
 // ---- Google Analytics, pulled -----------------------------------------------------
 // Google stood in for by a fake fetch on the env: the Worker signs in with the
 // service-account key, asks the four reports, and stores them.

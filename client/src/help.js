@@ -17,6 +17,7 @@ export const ROLE_STARTS = [
       'Change your password: the key icon at the bottom of the sidebar.',
       'Start each day on the **Dashboard**. **Needs you** shows what is waiting on you, and the buttons under it start the everyday jobs.',
       'On any page, **How this page works** (top right) explains it in a minute.',
+      'Looking for anything — a company, a quote number, a sample, a file, a link, a domain, a vendor? The **search box at the top of every page** finds it; press **/** from anywhere to jump to it, and Enter opens the first hit.',
       'A new lead — from the website form, a sample request, or a call — goes on **Leads & customers**. Own it, log what happens, give the next step a date.',
       'Looking for the logo files, a brochure, a shared link or one of our domains? **Assets**, near the foot of the sidebar.',
       'Pages you set up once and rarely change — products and prices, the brand — wait under **Settings**, at the foot of the sidebar.',
@@ -69,7 +70,7 @@ export const GUIDES = [
       'A line marked **late** is past its deadline. Late lines come first.',
       'The buttons under it start the everyday jobs: submit an expense, request a sample, file a document.',
       'Below it, **The company at a glance**: the accounts at each pipeline stage, samples out, quotes waiting on an answer, money customers owe, last month’s website and ad figures, and this month’s spend. Click a tile to open its page.',
-      'Further down, the website’s visitors by month, and how many samples turned into a trial order.',
+      'Further down, the website’s visitors by month, **What’s happening** — the newest lines on every company’s timeline: a lead arriving, a sample requested, a quote sent or answered, a call logged — and how many samples turned into a trial order.',
     ],
     rules: [
       'A tile turns red only when something late in it is yours to act on — so it is also a late line in **Needs you**. The small print on a tile is the company-wide picture.',

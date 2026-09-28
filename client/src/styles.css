@@ -613,3 +613,29 @@ textarea.input { resize: vertical; min-height: 58px; }
 .asset-body .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .asset-body .tags span { font-size: 11px; color: var(--ink-2); background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; }
 .asset-actions { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 8px 8px; margin-top: auto; }
+
+/* ---- search everything ------------------------------------------------------- */
+.main-top { margin-bottom: 16px; }
+.gsearch { position: relative; max-width: 560px; display: flex; align-items: center; }
+.gsearch > .icon { position: absolute; left: 12px; color: var(--ink-3); pointer-events: none; }
+.gsearch .input { padding-left: 34px; padding-right: 36px; height: 38px; background: var(--surface); box-shadow: var(--shadow); }
+.gsearch-key { position: absolute; right: 10px; font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px; background: var(--bg); pointer-events: none; }
+.gsearch.open .gsearch-key { display: none; }
+.gsearch-results { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 30; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: 0 12px 32px rgba(14, 53, 64, 0.16); max-height: min(70vh, 520px); overflow: auto; padding: 6px; }
+.gsearch-note { padding: 12px 10px; color: var(--ink-3); font-size: 13px; }
+.gsearch-group + .gsearch-group { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 4px; }
+.gsearch-label { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); padding: 6px 10px 2px; font-weight: 600; }
+.gsearch-item { display: flex; flex-direction: column; align-items: flex-start; width: 100%; text-align: left; background: none; border: 0; border-radius: 6px; padding: 7px 10px; cursor: pointer; font: inherit; color: inherit; }
+.gsearch-item.active, .gsearch-item:hover { background: var(--bg); }
+.gsearch-item .t { font-weight: 600; font-size: 13.5px; }
+.gsearch-item .s { font-size: 12px; color: var(--ink-3); }
+
+/* ---- what's happening --------------------------------------------------------- */
+.feed { list-style: none; margin: 0; padding: 0; }
+.feed li { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13px; line-height: 1.4; }
+.feed li:first-child { padding-top: 0; }
+.feed li:last-child { border-bottom: none; padding-bottom: 0; }
+.feed .when { color: var(--ink-3); font-size: 12px; white-space: nowrap; padding-top: 1px; }
+.feed .what { min-width: 0; overflow-wrap: anywhere; }
+.feed .what a { font-weight: 600; }
+.feed .by { color: var(--ink-3); }

@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
 import { api } from '../api.js';
 import { Icon, Modal, Field } from './ui.jsx';
+import GlobalSearch from './Search.jsx';
 
 // The pages people work in. The system is the sales and marketing hub:
 // leads, samples, quotes, documents and the marketing feeds. Help.jsx groups
@@ -202,6 +203,7 @@ export default function Layout() {
       {open && <div className="scrim" onClick={closeMenu} aria-hidden="true" />}
       <main className="main" id="main" tabIndex={-1}>
         <div className="main-inner">
+          <div className="main-top"><GlobalSearch /></div>
           <Outlet />
         </div>
       </main>
