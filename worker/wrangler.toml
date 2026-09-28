@@ -39,3 +39,7 @@ crons = ["0 15 * * *"]
 #                     (a domain verified in Resend); optional
 #   APP_URL         — https://aragocor.jameslerner7.workers.dev, for the links
 #                     in notification mails; optional
+#   GA_SERVICE_ACCOUNT_JSON — a Google Cloud service account key (the whole
+#                     JSON file), given Viewer on the GA4 property; with it the
+#                     morning cron pulls the website figures (src/ga4.js).
+#                     The property id itself is set on Marketing → Website.

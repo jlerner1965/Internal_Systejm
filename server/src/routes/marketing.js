@@ -6,7 +6,9 @@
 const express = require('express');
 const { get, all } = require('../db');
 const { crudRouter } = require('./masters');
+const { requireRole } = require('../auth');
 const notify = require('../notify');
+const ga4 = require('../ga4');
 const { bad, isStr, isNum, isNonNeg, isDate, isMonth, isId, sqlNow, parseLink } = require('../validate');
 
 const blank = (v) => v === undefined || v === null || v === '';
@@ -185,4 +187,25 @@ approvedAdSpend.get('/', (req, res) => {
   ));
 });
 
-module.exports = { webReports, campaigns, adResults, approvedAdSpend };
+// ---- Google Analytics, pulled (ga4.js) ------------------------------------
+// Status for the page, the property id (a setting, not a secret), the daily
+// trend and top pages the sync stored, and a manager's "Sync now".
+const ga = express.Router();
+ga.get('/status', (req, res) => res.json(ga4.status()));
+ga.put('/settings', requireRole('manager'), (req, res) => {
+  const id = String((req.body || {}).property_id ?? '').trim();
+  if (id && !/^\d{5,15}$/.test(id)) return bad(res, 'A GA4 property id is a number — Admin → Property details in Google Analytics');
+  ga4.setPropertyId(id, req.user.id);
+  res.json(ga4.status());
+});
+ga.post('/sync', requireRole('manager'), async (req, res) => {
+  const result = await ga4.sync();
+  res.status(result.ok ? 200 : 502).json({ ...result, status: ga4.status() });
+});
+ga.get('/daily', (req, res) => res.json(all(`SELECT * FROM web_daily WHERE date >= date('now', '-90 days') ORDER BY date`)));
+ga.get('/pages', (req, res) => {
+  const month = isMonth(req.query.month) ? req.query.month : get(`SELECT MAX(month) AS m FROM web_pages`)?.m;
+  res.json(month ? all(`SELECT * FROM web_pages WHERE month = ? ORDER BY views DESC`, month) : []);
+});
+
+module.exports = { webReports, campaigns, adResults, approvedAdSpend, ga };

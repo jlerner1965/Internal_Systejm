@@ -723,6 +723,36 @@ CREATE TABLE IF NOT EXISTS quote_outcomes (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- ---- Google Analytics, pulled (ga4.js) --------------------------------------
+-- The monthly figures land in web_reports (above) by themselves once a Google
+-- service account is connected; these hold the finer grain the sync also
+-- brings: the last 90 days by day, and each month's top pages.
+CREATE TABLE IF NOT EXISTS web_daily (
+  date TEXT PRIMARY KEY,
+  users INTEGER,
+  sessions INTEGER,
+  views INTEGER,
+  key_events INTEGER,
+  synced_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS web_pages (
+  month TEXT NOT NULL,
+  path TEXT NOT NULL,
+  views INTEGER NOT NULL DEFAULT 0,
+  key_events INTEGER NOT NULL DEFAULT 0,
+  synced_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (month, path)
+);
+-- Every sync run, so the page can say when the figures were last pulled and
+-- what went wrong when they were not.
+CREATE TABLE IF NOT EXISTS sync_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source TEXT NOT NULL,
+  ran_at TEXT NOT NULL DEFAULT (datetime('now')),
+  ok INTEGER NOT NULL,
+  message TEXT
+);
+
 -- Small editable numbers the system reads at run time — the spend figure that
 -- earns an email, for one. Key/value, edited on Settings → Notify.
 CREATE TABLE IF NOT EXISTS settings (

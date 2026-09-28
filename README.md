@@ -235,21 +235,28 @@ generated under. Integration notes and open items:
 [docs/document-system-integration.md](docs/document-system-integration.md).
 
 **Marketing** — the website and Google Ads, a tab each, month by month. *Website
-analytics*: each month's figures from Google Analytics — users, sessions,
-views, engagement rate, key events, the top traffic sources and what happened
-that month — with the exported report (PDF, CSV, Excel or an image) filed in
-the Documents vault and a link to the live report. The latest month is set
-against the month before, each change signed and colored by whether it is
-better or worse. *Google Ads*: campaigns (planned → active → paused → ended)
+analytics* pulls itself from Google Analytics every morning once a Google
+service account key is set (`GA_SERVICE_ACCOUNT_JSON`, or a file path in
+`GA_SERVICE_ACCOUNT_FILE`; the GA4 property id is typed into the page once —
+`worker/DEPLOY.md` has the five-minute setup): the last 13 months by month —
+users, sessions, views, engagement rate, key events and the top traffic
+sources — the last 90 days by day, and each month's top pages with the
+enquiries they led to (`server/src/ga4.js`, mirrored in the Worker; every run
+is logged, a failed pull is a line on the page, not a broken morning, and a
+manager can **Sync now**). Until it is connected the same months are typed in
+by hand, with the exported report (PDF, CSV, Excel or an image) filed in the
+Documents vault and a link to the live report; a person's notes survive the
+pull. The latest month is set against the month before, each change signed
+and colored by whether it is better or worse. *Google Ads*: campaigns (planned → active → paused → ended)
 with their goal, landing page and monthly budget, and each campaign's monthly
 impressions, clicks, cost and conversions, from which CTR, average CPC and cost
 per conversion are worked out. Google charges the card by itself, so the page
 sets each month's spend against the Marketing expenses approved (or pending)
 with Google as the vendor: it warns when spend has run past them, or when
 campaigns are running with nothing approved for the month, and its button
-opens the expense form already filled in. Figures are typed in monthly — the
-Google APIs need developer access that Google has to approve, and a month's
-figures take minutes to copy. Links refuse `javascript:`/`data:` addresses and
+opens the expense form already filled in. Ad figures are typed in monthly —
+the Google Ads API needs developer access that Google has to approve, and a
+month's figures take minutes to copy. Links refuse `javascript:`/`data:` addresses and
 embedded logins, as Domains & links does. Anyone can add and edit; deleting is a
 manager's call, and a campaign with results can be ended but not deleted.
 **Needs you** reminds whoever keeps each record, from the 3rd of the month.

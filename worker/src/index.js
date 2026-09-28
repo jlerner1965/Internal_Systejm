@@ -7,7 +7,7 @@ import authRoutes from './routes/auth-routes.js';
 import usersRoutes from './routes/users.js';
 import { minerals, warehouses, sites, customers, equipment } from './routes/masters.js';
 import { domains, links } from './routes/locker.js';
-import { webReports, campaigns, adResults, approvedAdSpend } from './routes/marketing.js';
+import { webReports, campaigns, adResults, approvedAdSpend, ga } from './routes/marketing.js';
 import inventoryRoutes from './routes/inventory.js';
 import productionRoutes from './routes/production.js';
 import ordersRoutes from './routes/orders.js';
@@ -25,6 +25,7 @@ import notifyRoutes from './routes/notify.js';
 import leadsRoutes from './routes/leads.js';
 import inboundRoutes from './routes/inbound.js';
 import { sweep } from './notify.js';
+import * as ga4 from './ga4.js';
 
 const app = new Hono();
 
@@ -90,6 +91,7 @@ app.route('/api/marketing/web-reports', webReports);
 app.route('/api/marketing/campaigns', campaigns);
 app.route('/api/marketing/ad-results', adResults);
 app.route('/api/marketing/approved-ad-spend', approvedAdSpend);
+app.route('/api/marketing/ga', ga);
 app.route('/api/inventory', inventoryRoutes);
 app.route('/api/production', productionRoutes);
 app.route('/api/orders', ordersRoutes);
@@ -120,6 +122,10 @@ app.onError((err, c) => {
 
 export default {
   fetch: (request, env, ctx) => runWithEnv(env, () => app.fetch(request, env, ctx)),
-  // The time-based notifications (notify.js sweep), on the cron in wrangler.toml.
-  scheduled: (event, env, ctx) => ctx.waitUntil(runWithEnv(env, () => sweep())),
+  // The morning cron (wrangler.toml): the notifications sweep, then the
+  // Google Analytics pull when a service account is set.
+  scheduled: (event, env, ctx) => ctx.waitUntil(runWithEnv(env, async () => {
+    await sweep();
+    if (ga4.serviceAccount()) await ga4.sync();
+  })),
 };

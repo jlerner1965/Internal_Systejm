@@ -63,6 +63,7 @@ app.use('/api/marketing/web-reports', authRequired, marketing.webReports);
 app.use('/api/marketing/campaigns', authRequired, marketing.campaigns);
 app.use('/api/marketing/ad-results', authRequired, marketing.adResults);
 app.use('/api/marketing/approved-ad-spend', authRequired, marketing.approvedAdSpend);
+app.use('/api/marketing/ga', authRequired, marketing.ga);
 app.use('/api/inventory', authRequired, require('./routes/inventory'));
 app.use('/api/production', authRequired, require('./routes/production'));
 app.use('/api/orders', authRequired, require('./routes/orders'));
@@ -80,13 +81,18 @@ app.use('/api/backup', authRequired, require('./routes/backup'));
 app.use('/api/dashboard', authRequired, require('./routes/dashboard'));
 app.use('/api/notify', authRequired, require('./routes/notify'));
 
-// The time-based notifications (notify.js sweep): shortly after boot, then
-// every six hours. Skipped under test, where the tests call it directly.
+// The time-based work: the notifications sweep (notify.js) and the Google
+// Analytics pull (ga4.js) — shortly after boot, then every six hours. Skipped
+// under test, where the tests call them directly.
 if (process.env.NODE_ENV !== 'test' && !process.env.NOTIFY_NO_SWEEP) {
   const { sweep } = require('./notify');
-  const runSweep = () => sweep().catch((err) => console.error('notification sweep failed:', err));
-  setTimeout(runSweep, 5000).unref();
-  setInterval(runSweep, 6 * 3600 * 1000).unref();
+  const ga4 = require('./ga4');
+  const morning = async () => {
+    await sweep().catch((err) => console.error('notification sweep failed:', err));
+    if (ga4.serviceAccount()) await ga4.sync();
+  };
+  setTimeout(morning, 5000).unref();
+  setInterval(morning, 6 * 3600 * 1000).unref();
 }
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 

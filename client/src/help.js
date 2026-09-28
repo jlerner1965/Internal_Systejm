@@ -175,15 +175,16 @@ export const GUIDES = [
   {
     id: 'website', path: '/marketing/website', section: 'Sales & marketing',
     title: 'Website analytics',
-    summary: 'How the website did each month — visitors, how they found us, and the enquiries it brought in — copied from Google Analytics. It is the Website analytics tab of Marketing.',
+    summary: 'How the website did — visitors, how they found us, the enquiries it brought in, the last 90 days by day and the pages people read — pulled from Google Analytics every morning once it is connected. It is the Website analytics tab of Marketing.',
     steps: [
-      'Early each month, **Add a month** and copy last month’s figures from Google Analytics. **Where these numbers are in Google Analytics**, on the page, says where each one is.',
-      'Attach the exported report (PDF or CSV) on the same form. It is filed in Documents, so the original is always there to open.',
+      'The **Google Analytics** card says whether it is connected. Connecting takes a Google service account key on the server (the deploy notes) and the GA4 property id typed into the card; after that the page fills itself in each morning, and a manager can press **Sync now** at any time.',
+      'Until it is connected, **Add a month by hand** early each month and copy last month’s figures; **Typing a month in by hand**, on the page, says where each one is in Google Analytics.',
       'The tiles set the latest month against the month before: green is better, red is worse, and the arrow says which way it moved.',
-      'Anyone can add or correct a month; a manager can delete one.',
+      '**Users by day** shows the last 90 days, with this week against last; **Top pages** is last month’s most-read pages and the enquiries each brought.',
+      'Anyone can add notes to a month (**Edit** — what happened, a link to the report); a manager can delete one.',
     ],
     rules: [
-      'One report per month. To correct a month, **Edit** it.',
+      'One report per month. Google’s figures overwrite what was typed; your notes and report link stay.',
       'Leave a figure empty if you do not have it — an empty figure is not a zero.',
       'Use **What happened this month** for anything that explains a jump: a trade show, a new page, an ad campaign starting.',
     ],

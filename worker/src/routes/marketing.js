@@ -6,8 +6,10 @@
 import { Hono } from 'hono';
 import { get, all } from '../db.js';
 import { crudRouter } from './masters.js';
+import { requireRole } from '../auth.js';
 import * as notify from '../notify.js';
-import { badReq, isStr, isNum, isNonNeg, isDate, isMonth, isId, sqlNow, parseLink } from '../validate.js';
+import * as ga4 from '../ga4.js';
+import { badReq, isStr, isNum, isNonNeg, isDate, isMonth, isId, sqlNow, parseLink, readBody } from '../validate.js';
 
 const blank = (v) => v === undefined || v === null || v === '';
 const isCount = (v) => Number.isInteger(v) && v >= 0;
@@ -178,3 +180,23 @@ approvedAdSpend.get('/', async (c) => c.json(await all(
     GROUP BY month
     ORDER BY month DESC`
 )));
+
+// ---- Google Analytics, pulled (ga4.js) ------------------------------------
+export const ga = new Hono();
+ga.get('/status', async (c) => c.json(await ga4.status()));
+ga.put('/settings', requireRole('manager'), async (c) => {
+  const id = String((await readBody(c)).property_id ?? '').trim();
+  if (id && !/^\d{5,15}$/.test(id)) throw badReq('A GA4 property id is a number — Admin → Property details in Google Analytics');
+  await ga4.setPropertyId(id, c.get('user').id);
+  return c.json(await ga4.status());
+});
+ga.post('/sync', requireRole('manager'), async (c) => {
+  const result = await ga4.sync();
+  return c.json({ ...result, status: await ga4.status() }, result.ok ? 200 : 502);
+});
+ga.get('/daily', async (c) => c.json(await all(`SELECT * FROM web_daily WHERE date >= date('now', '-90 days') ORDER BY date`)));
+ga.get('/pages', async (c) => {
+  const q = c.req.query('month');
+  const month = isMonth(q) ? q : (await get(`SELECT MAX(month) AS m FROM web_pages`))?.m;
+  return c.json(month ? await all(`SELECT * FROM web_pages WHERE month = ? ORDER BY views DESC`, month) : []);
+});

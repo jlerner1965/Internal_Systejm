@@ -1009,6 +1009,58 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.equal(listedQ.outcome, 'accepted', 'the register carries the answer');
 }
 
+// ---- Google Analytics, pulled -----------------------------------------------------
+// Google stood in for by a fake fetch on the env: the Worker signs in with the
+// service-account key, asks the four reports, and stores them.
+{
+  const nodeCrypto = await import('node:crypto');
+  const { publicKey, privateKey } = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const account = { client_email: 'reports@test.iam.gserviceaccount.com', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
+  const jsonRes = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  const report = (dims, mets, rows) => ({
+    dimensionHeaders: dims.map((name) => ({ name })), metricHeaders: mets.map((name) => ({ name })),
+    rows: rows.map((r) => ({ dimensionValues: r.slice(0, dims.length).map((value) => ({ value })), metricValues: r.slice(dims.length).map((value) => ({ value: String(value) })) })),
+  });
+  const google = async (url, opts) => {
+    if (String(url).includes('oauth2.googleapis.com/token')) {
+      const [header, claims, sig] = new URLSearchParams(opts.body).get('assertion').split('.');
+      assert.ok(nodeCrypto.verify('sha256', Buffer.from(`${header}.${claims}`), publicKey, Buffer.from(sig, 'base64url')), 'the JWT is signed with the account key');
+      return jsonRes({ access_token: 'tok-w' });
+    }
+    assert.match(String(url), /properties\/555000:runReport$/);
+    const dims = JSON.parse(opts.body).dimensions.map((d) => d.name).join(',');
+    if (dims === 'yearMonth') return jsonRes(report(['yearMonth'], ['activeUsers', 'sessions', 'screenPageViews', 'engagementRate', 'keyEvents'], [['202609', 800, 900, 2000, 0.55, 7]]));
+    if (dims === 'yearMonth,sessionDefaultChannelGroup') return jsonRes(report(['yearMonth', 'sessionDefaultChannelGroup'], ['sessions'], [['202609', 'Direct', 300], ['202609', 'Organic Search', 600]]));
+    if (dims === 'date') return jsonRes(report(['date'], ['activeUsers', 'sessions', 'screenPageViews', 'keyEvents'], [['20260927', 30, 33, 80, 0], ['20260928', 35, 40, 90, 1]]));
+    return jsonRes(report(['yearMonth', 'pagePath'], ['screenPageViews', 'keyEvents'], [['202609', '/', 700, 4], ['202609', '/aragonite', 300, 2]]));
+  };
+
+  assert.equal((await call('GET', '/api/marketing/ga/status', { cookie: andrew })).data.configured, false, 'no key yet');
+  assert.equal((await call('PUT', '/api/marketing/ga/settings', { cookie: andrew, body: { property_id: '555000' } })).status, 403, 'staff cannot set the property');
+  assert.equal((await call('PUT', '/api/marketing/ga/settings', { cookie: shane, body: { property_id: 'G-XYZ' } })).status, 400);
+  assert.equal((await call('PUT', '/api/marketing/ga/settings', { cookie: shane, body: { property_id: '555000' } })).data.property_id, '555000');
+  const noKey = await call('POST', '/api/marketing/ga/sync', { cookie: shane });
+  assert.equal(noKey.status, 502);
+  assert.match(noKey.data.message, /No Google service account/);
+
+  const { runWithEnv } = await import(path.join(workerDir, 'src/db.js'));
+  const ga4 = await import(path.join(workerDir, 'src/ga4.js'));
+  const pulled = await runWithEnv({ ...env, GA_SERVICE_ACCOUNT_JSON: JSON.stringify(account) }, () => ga4.sync({ fetchImpl: google }));
+  assert.equal(pulled.ok, true, pulled.message);
+  assert.deepEqual(pulled.months, ['2026-09']);
+  const gaStatus = (await call('GET', '/api/marketing/ga/status', { cookie: andrew })).data;
+  assert.equal(gaStatus.last_run.ok, 1);
+  assert.match(gaStatus.last_run.message, /1 months, 2 days, 2 page rows/);
+  const sepW = (await call('GET', '/api/marketing/web-reports', { cookie: andrew })).data.find((r) => r.month === '2026-09');
+  assert.equal(sepW.users, 800);
+  assert.equal(sepW.engagement_rate, 55);
+  assert.equal(sepW.top_sources, 'Organic Search 67%, Direct 33%');
+  assert.equal((await call('GET', '/api/marketing/ga/daily', { cookie: andrew })).data.length, 2);
+  const topW = (await call('GET', '/api/marketing/ga/pages', { cookie: andrew })).data;
+  assert.equal(topW[0].path, '/');
+  assert.equal(topW[1].key_events, 2);
+}
+
 // ---- Backup: every table, in an order that restores -------------------------
 // The JSON export is the restore path on D1, and for a while it left out the
 // whole document register. So rather than check tables one at a time, check

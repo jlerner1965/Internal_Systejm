@@ -32,8 +32,9 @@ export const BACKUP_TABLES = [
 // worker/test/smoke.mjs fails on any table in neither list, so a new table
 // cannot go missing from the export the way the documents module did.
 // login_attempts is a 15-minute sign-in back-off, nothing worth restoring;
-// notifications is the log of mails already sent.
-export const NOT_IN_BACKUP = ['attachments', 'sample_documents', 'login_attempts', 'notifications'];
+// notifications is the log of mails already sent; web_daily, web_pages and
+// sync_runs are what the Google Analytics pull fills in again every morning.
+export const NOT_IN_BACKUP = ['attachments', 'sample_documents', 'login_attempts', 'notifications', 'web_daily', 'web_pages', 'sync_runs'];
 
 const router = new Hono();
 
