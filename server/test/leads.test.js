@@ -194,3 +194,43 @@ test('the website form: key required, creates or updates the lead, logs what the
   assert.equal((await post({ company: 'X' }, { 'X-Inbound-Key': key })).status, 401);
   assert.equal((await post({ company: 'Rotated Co' }, { 'X-Inbound-Key': rotated.key })).status, 201);
 });
+
+test('the website’s attribution: an ad click makes a Google Ads lead; first touch is kept, a newer click replaces the old', async () => {
+  const { key } = (await shane('GET', '/notify/inbound')).body;
+  const post = (body) => fetch(`${base}/api/inbound/lead`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Inbound-Key': key }, body: JSON.stringify(body),
+  });
+  const clickAt = new Date(Date.now() - 2 * 864e5).toISOString();
+  const r = await post({
+    company: 'Reef Farms Hawaii', name: 'Kai Aukai', email: 'kai@reeffarms.example', message: 'Bulk quote — PL-CAL',
+    utm_source: 'google', utm_medium: 'cpc', utm_campaign: 'aquaculture-q4', utm_term: 'aragonite sand bulk',
+    gclid: 'Cj0KCQjw_first_click_1', click_at: clickAt, landing_page: '/aragonite-sand', referrer: 'https://www.google.com/',
+  });
+  const made = JSON.parse(await r.text());
+  const view = (await andrew('GET', `/customers/${made.id}`)).body;
+  assert.equal(view.source, 'ads', 'an ad click makes it a Google Ads lead');
+  assert.equal(view.attribution.gclid, 'Cj0KCQjw_first_click_1');
+  assert.equal(view.attribution.utm_campaign, 'aquaculture-q4');
+  assert.equal(view.attribution.landing_page, '/aragonite-sand');
+  assert.equal(view.attribution.click_at, clickAt.slice(0, 19).replace('T', ' '));
+  assert.match(view.activities[0].summary, /Came from Google Ads — campaign aquaculture-q4, searched “aragonite sand bulk”, landed on \/aragonite-sand/);
+
+  // Later, from an email campaign with no click: first touch stays, so does the click.
+  await post({ company: 'Reef Farms Hawaii', message: 'Following up', utm_source: 'newsletter', utm_campaign: 'october' });
+  let a = (await andrew('GET', `/customers/${made.id}`)).body.attribution;
+  assert.equal(a.utm_source, 'google');
+  assert.equal(a.utm_campaign, 'aquaculture-q4');
+  assert.equal(a.gclid, 'Cj0KCQjw_first_click_1');
+
+  // A newer ad click replaces the old one; malformed ids and foreign landing pages are dropped.
+  await post({ company: 'Reef Farms Hawaii', message: 'Again', gbraid: 'GBRAID_newer_click_2' });
+  a = (await andrew('GET', `/customers/${made.id}`)).body.attribution;
+  assert.equal(a.gbraid, 'GBRAID_newer_click_2');
+  assert.equal(a.gclid, null, 'the newer click replaces the older one');
+  assert.ok(a.click_at, 'a click without a time is stamped now');
+  const bad = await post({ company: 'Odd Inputs Ltd', gclid: '<script>alert(1)</script>', landing_page: 'https://evil.example', referrer: 'javascript:alert(1)' });
+  const odd = (await andrew('GET', `/customers/${JSON.parse(await bad.text()).id}`)).body;
+  assert.equal(odd.source, 'website');
+  assert.equal(odd.attribution, null, 'nothing valid, nothing stored');
+});
+

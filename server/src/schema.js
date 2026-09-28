@@ -710,6 +710,29 @@ CREATE TABLE IF NOT EXISTS customer_activities (
 );
 CREATE INDEX IF NOT EXISTS idx_customer_activities ON customer_activities(customer_id, happened_at);
 
+-- Where a lead came from, as the website saw it: the first visit's campaign
+-- tags, landing page and referrer, and the latest Google Ads click (gclid, or
+-- gbraid / wbraid from iOS) with when it happened — what lets won business be
+-- reported back to Google Ads. First touch is kept; a newer ad click replaces
+-- the old one, since a conversion counts against a click still inside
+-- Google's window. One row per company.
+CREATE TABLE IF NOT EXISTS lead_attribution (
+  customer_id INTEGER PRIMARY KEY REFERENCES customers(id) ON DELETE CASCADE,
+  utm_source TEXT,
+  utm_medium TEXT,
+  utm_campaign TEXT,
+  utm_term TEXT,
+  utm_content TEXT,
+  gclid TEXT,
+  gbraid TEXT,
+  wbraid TEXT,
+  click_at TEXT,
+  landing_page TEXT,
+  referrer TEXT,
+  first_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+  last_seen_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- What the customer said to a quote. A quote is a document (the register row
 -- holds its lines); its answer lives here so the register needs no new
 -- column. Accepted, declined with the reason, or expired; converting a quote

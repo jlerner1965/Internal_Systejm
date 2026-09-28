@@ -34,7 +34,7 @@ export const company = (id) => get(`${LIST_SQL} WHERE c.id = ?`, id);
 export async function companyView(id) {
   const row = await company(id);
   if (!row) return null;
-  const [contacts, activities, samples, quotes, invoices] = await Promise.all([
+  const [contacts, activities, samples, quotes, invoices, attribution] = await Promise.all([
     all('SELECT * FROM contacts WHERE customer_id = ? ORDER BY name', id),
     all(
       `SELECT a.*, u.full_name AS created_by_name FROM customer_activities a LEFT JOIN users u ON u.id = a.created_by
@@ -59,8 +59,9 @@ export async function companyView(id) {
          FROM invoices i WHERE i.customer_id = ? ORDER BY i.id DESC`,
       id
     ),
+    get('SELECT * FROM lead_attribution WHERE customer_id = ?', id),
   ]);
-  return { ...row, contacts, activities, samples, quotes, invoices };
+  return { ...row, contacts, activities, samples, quotes, invoices, attribution: attribution || null };
 }
 
 export async function upsertLead(customerId, f, userId) {
@@ -118,6 +119,62 @@ export async function rotateInboundKey(userId) {
 
 const clean = (v, max = 500) => (v == null ? null : String(v).trim().slice(0, max) || null);
 
+// ---- where a lead came from --------------------------------------------------
+// The website sends its first-touch campaign tags, landing page and referrer,
+// and the Google Ads click id, beside the form (aragocor-site api/leads.js).
+const CLICK_ID_RE = /^[A-Za-z0-9_-]{10,256}$/;
+const UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'];
+
+export function attributionFrom(p) {
+  const a = {};
+  for (const k of UTM_KEYS) a[k] = clean(p[k], 200);
+  for (const k of ['gclid', 'gbraid', 'wbraid']) a[k] = CLICK_ID_RE.test(String(p[k] || '')) ? String(p[k]) : null;
+  const clicked = a.gclid || a.gbraid || a.wbraid;
+  const at = Date.parse(String(p.click_at || ''));
+  a.click_at = clicked ? new Date(Number.isFinite(at) && at <= Date.now() + 60000 ? at : Date.now()).toISOString().slice(0, 19).replace('T', ' ') : null;
+  const landing = clean(p.landing_page, 400);
+  a.landing_page = landing && landing.startsWith('/') ? landing : null;
+  const referrer = clean(p.referrer, 600);
+  a.referrer = referrer && /^https?:\/\//i.test(referrer) ? referrer : null;
+  return a;
+}
+
+// First touch kept; the newest ad click replaces an older one.
+const SAVE_ATTRIBUTION_SQL = `
+  INSERT INTO lead_attribution (customer_id, utm_source, utm_medium, utm_campaign, utm_term, utm_content,
+                                gclid, gbraid, wbraid, click_at, landing_page, referrer)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT (customer_id) DO UPDATE SET
+    utm_source = COALESCE(lead_attribution.utm_source, excluded.utm_source),
+    utm_medium = COALESCE(lead_attribution.utm_medium, excluded.utm_medium),
+    utm_campaign = COALESCE(lead_attribution.utm_campaign, excluded.utm_campaign),
+    utm_term = COALESCE(lead_attribution.utm_term, excluded.utm_term),
+    utm_content = COALESCE(lead_attribution.utm_content, excluded.utm_content),
+    landing_page = COALESCE(lead_attribution.landing_page, excluded.landing_page),
+    referrer = COALESCE(lead_attribution.referrer, excluded.referrer),
+    gclid = CASE WHEN excluded.click_at IS NOT NULL THEN excluded.gclid ELSE lead_attribution.gclid END,
+    gbraid = CASE WHEN excluded.click_at IS NOT NULL THEN excluded.gbraid ELSE lead_attribution.gbraid END,
+    wbraid = CASE WHEN excluded.click_at IS NOT NULL THEN excluded.wbraid ELSE lead_attribution.wbraid END,
+    click_at = COALESCE(excluded.click_at, lead_attribution.click_at),
+    last_seen_at = datetime('now')`;
+
+const attributionParams = (customerId, a) => [customerId, a.utm_source, a.utm_medium, a.utm_campaign, a.utm_term, a.utm_content,
+  a.gclid, a.gbraid, a.wbraid, a.click_at, a.landing_page, a.referrer];
+
+/** One line for the timeline: "Came from Google Ads — campaign …, searched “…”, landed on /…". */
+export function describeAttribution(a) {
+  if (!a) return null;
+  const from = a.gclid || a.gbraid || a.wbraid ? 'Google Ads'
+    : a.utm_source ? `${a.utm_source}${a.utm_medium ? ` / ${a.utm_medium}` : ''}` : null;
+  const bits = [
+    a.utm_campaign && `campaign ${a.utm_campaign}`,
+    a.utm_term && `searched “${a.utm_term}”`,
+    a.landing_page && `landed on ${a.landing_page}`,
+  ].filter(Boolean);
+  if (!from && !bits.length) return null;
+  return `Came from ${from || 'the website'}${bits.length ? ` — ${bits.join(', ')}` : ''}`;
+}
+
 export async function inboundLead(payload, { sourceLabel = 'website' } = {}) {
   const p = payload || {};
   const name = clean(p.company || p.company_name || p.organization, 160);
@@ -129,6 +186,7 @@ export async function inboundLead(payload, { sourceLabel = 'website' } = {}) {
   const website = clean(p.website || p.url, 200);
   const companyName = name || (email ? email.split('@')[1] : null) || person;
   if (!companyName) throw Object.assign(new Error('The form needs a company name, an email address or a person’s name'), { status: 400 });
+  const attribution = attributionFrom(p);
 
   let row = await get('SELECT * FROM customers WHERE lower(name) = lower(?)', companyName);
   if (!row && email) row = await get('SELECT * FROM customers WHERE lower(email) = lower(?)', email);
@@ -139,7 +197,8 @@ export async function inboundLead(payload, { sourceLabel = 'website' } = {}) {
       companyName, person, email, phone
     );
     row = await get('SELECT * FROM customers WHERE id = ?', Number(r.lastInsertRowid));
-    await upsertLead(row.id, { source: SOURCE_KEYS.includes(sourceLabel) ? sourceLabel : 'website', segment, ask: message, website, next_step: 'Reply to their enquiry', next_step_at: today() }, null);
+    const source = attribution.click_at ? 'ads' : SOURCE_KEYS.includes(sourceLabel) ? sourceLabel : 'website';
+    await upsertLead(row.id, { source, segment, ask: message, website, next_step: 'Reply to their enquiry', next_step_at: today() }, null);
   } else {
     await run(
       'UPDATE customers SET contact_name = IFNULL(contact_name, ?), email = IFNULL(email, ?), phone = IFNULL(phone, ?) WHERE id = ?',
@@ -149,12 +208,13 @@ export async function inboundLead(payload, { sourceLabel = 'website' } = {}) {
       await upsertLead(row.id, { source: 'website', segment, ask: message, website }, null);
     }
   }
+  if (Object.values(attribution).some(Boolean)) await run(SAVE_ATTRIBUTION_SQL, ...attributionParams(row.id, attribution));
   if (person && !(await get('SELECT id FROM contacts WHERE customer_id = ? AND lower(name) = lower(?)', row.id, person))) {
     await run('INSERT INTO contacts (customer_id, name, email, phone) VALUES (?, ?, ?, ?)', row.id, person, email, phone);
   }
   await addActivity(row.id, {
     kind: 'form',
-    summary: [person && `${person}${email ? ` <${email}>` : ''}${phone ? `, ${phone}` : ''}`, segment && `Segment: ${segment}`, message]
+    summary: [person && `${person}${email ? ` <${email}>` : ''}${phone ? `, ${phone}` : ''}`, segment && `Segment: ${segment}`, message, describeAttribution(attribution)]
       .filter(Boolean).join('\n') || 'Website form, no message',
   }, null);
 

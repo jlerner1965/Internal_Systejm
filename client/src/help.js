@@ -106,6 +106,7 @@ export const GUIDES = [
       'Log each call, email or meeting under **What happened**, and give the next step a date — it shows on your dashboard when it is due.',
       'Give every lead an **owner**. A lead nobody owns shows in managers’ **Needs you** until someone takes it.',
       'When a company will not buy, **Not a fit…** with the reason — spec, price, freight, timing, competitor. That is the market intelligence.',
+      '**Came from** on a company shows where a website lead found us: Google Ads (with the campaign, the search and the page they landed on) or the campaign tags of their first visit. It is filled in by the website; a Google Ads lead is marked **from Google Ads** by itself.',
     ],
     rules: [
       'The stage moves by itself: a sample request makes a lead Sampling; a spec approval or a trial order moves it on to Customer. Nobody edits it by hand.',
