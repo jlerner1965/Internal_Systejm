@@ -129,6 +129,6 @@ export default {
   // Google Analytics pull when a service account is set.
   scheduled: (event, env, ctx) => ctx.waitUntil(runWithEnv(env, async () => {
     await sweep();
-    if (ga4.serviceAccount()) await ga4.sync();
+    if (await ga4.serviceAccount()) await ga4.sync();
   })),
 };

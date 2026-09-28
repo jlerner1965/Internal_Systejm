@@ -1,6 +1,7 @@
 const express = require('express');
 const fs = require('node:fs');
 const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
 const { db, all, DATA_DIR } = require('../db');
 const { requireRole } = require('../auth');
 const { today } = require('../validate');
@@ -15,6 +16,10 @@ router.get('/', requireRole('admin'), (req, res) => {
   const tmp = path.join(DATA_DIR, `backup-tmp-${process.pid}-${Date.now()}.db`);
   try {
     db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
+    // The keys for outside services never leave in a backup (keys.js).
+    const copy = new DatabaseSync(tmp);
+    copy.exec('DELETE FROM connection_keys; VACUUM');
+    copy.close();
   } catch (err) {
     fs.rmSync(tmp, { force: true });
     throw err;

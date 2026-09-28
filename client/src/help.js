@@ -181,7 +181,7 @@ export const GUIDES = [
     title: 'Website analytics',
     summary: 'How the website did — visitors, how they found us, the enquiries it brought in, the last 90 days by day and the pages people read — pulled from Google Analytics every morning once it is connected. It is the Website analytics tab of Marketing.',
     steps: [
-      'The **Google Analytics** card says whether it is connected. Connecting takes a Google service account key on the server (the deploy notes) and the GA4 property id typed into the card; after that the page fills itself in each morning, and a manager can press **Sync now** at any time.',
+      'The **Google Analytics** card says whether it is connected. Connecting is once, by a manager: the card lists the four steps in Google (about ten minutes), then **Upload the key file** it downloads. The property id (555034543) is already filled in. After that the page fills itself in each morning, and a manager can press **Sync now** at any time.',
       'Until it is connected, **Add a month by hand** early each month and copy last month’s figures; **Typing a month in by hand**, on the page, says where each one is in Google Analytics.',
       'The tiles set the latest month against the month before: green is better, red is worse, and the arrow says which way it moved.',
       '**Users by day** shows the last 90 days, with this week against last; **Top pages** is last month’s most-read pages and the enquiries each brought.',
@@ -254,11 +254,14 @@ export const GUIDES = [
     steps: [
       'Managers: **Add a person** — their name and email, then tick what they want to hear about: new leads, sample requests, quotes sent or accepted, spend over the review figure, ad spend past budget, invoices past due, domains about to lapse.',
       'Set the **spend review figure** — spend logged at or over it emails whoever ticked it. It is a heads-up, not a gate.',
+      'Managers, once: connect mail. At resend.com → API Keys (the account the website’s form already uses), create a key with Sending access, paste it into **Mail service** and **Save key**. It is kept on the server and never shown again; **Remove key** takes it out.',
       '**Send a test** to check mail arrives. **Check for overdue things now** runs the morning check straight away.',
+      '**The website form** shows the key aragocorminerals.com uses to send its form submissions here as leads — **Copy** it into the site’s Vercel settings as INTERNAL_LEADS_KEY. **New key** replaces it (and the site has to be given the new one).',
       'The list at the bottom is every notification the system raised, with who it went to and whether it was sent.',
     ],
     rules: [
       'Until a mail service is connected, notifications are logged here rather than sent — the flow can be watched first.',
+      'Mail is sent as the **sent as** address (AragoCor System at aragocorminerals.com unless changed). It has to be at a domain verified in Resend, or the mail fails and the log says why.',
       'The overdue checks — a sample request waiting over a day, a quote with no answer for a week, an invoice past due, a domain about to lapse — run by themselves every morning, and each thing is raised once.',
     ],
   },

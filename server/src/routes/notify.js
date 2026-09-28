@@ -6,6 +6,7 @@ const { get, all, run } = require('../db');
 const { requireRole } = require('../auth');
 const { bad, isStr, isNonNeg } = require('../validate');
 const notify = require('../notify');
+const keys = require('../keys');
 
 const router = express.Router();
 
@@ -18,19 +19,39 @@ const pick = (id) => {
 
 router.get('/events', (req, res) => res.json(notify.EVENTS));
 
-router.get('/settings', (req, res) => {
-  res.json({
-    spend_review_amount: notify.spendReviewAmount(),
-    // Whether mail actually goes out, so the page can say so.
-    mail_configured: !!process.env.RESEND_API_KEY,
-  });
-});
+// The figure, and whether mail actually goes out (and from where), so the page
+// can say so. Never the key itself.
+const settingsView = () => ({ spend_review_amount: notify.spendReviewAmount(), ...notify.mailStatus() });
+
+router.get('/settings', (req, res) => res.json(settingsView()));
 
 router.put('/settings', requireRole('manager'), (req, res) => {
   const b = req.body || {};
   if (!isNonNeg(b.spend_review_amount)) return bad(res, 'The spend review figure must be a number ≥ 0');
   notify.setSetting('spend_review_amount', b.spend_review_amount, req.user.id);
-  res.json({ spend_review_amount: notify.spendReviewAmount(), mail_configured: !!process.env.RESEND_API_KEY });
+  res.json(settingsView());
+});
+
+// Connecting mail from the page: the Resend key (write-only — it is stored,
+// never shown again) and the address mail is sent as.
+const RESEND_KEY_RE = /^re_[A-Za-z0-9_-]{8,200}$/;
+const FROM_RE = /^(?:[^<>@\r\n]{1,80}<[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+>|[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+)$/;
+
+router.put('/mail', requireRole('manager'), (req, res) => {
+  const b = req.body || {};
+  const key = typeof b.resend_key === 'string' ? b.resend_key.trim() : '';
+  const from = typeof b.notify_from === 'string' ? b.notify_from.trim() : '';
+  if (!key && !from) return bad(res, 'Paste the Resend key, or the address to send as');
+  if (key && !RESEND_KEY_RE.test(key)) return bad(res, 'That is not a Resend API key — they start re_ (resend.com → API Keys)');
+  if (from && !FROM_RE.test(from)) return bad(res, 'Send as needs an address, e.g. AragoCor System <system@aragocorminerals.com>');
+  if (key) keys.setKey('resend_api_key', key, req.user.id);
+  if (from) notify.setSetting('notify_from', from, req.user.id);
+  res.json(settingsView());
+});
+
+router.delete('/mail/key', requireRole('manager'), (req, res) => {
+  keys.clearKey('resend_api_key');
+  res.json(settingsView());
 });
 
 router.get('/recipients', (req, res) => res.json(notify.recipients()));

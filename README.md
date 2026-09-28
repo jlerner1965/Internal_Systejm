@@ -92,9 +92,13 @@ lead, a sample request (or one left waiting over a day), a quote sent,
 accepted or unanswered for a week, spend logged at or over an editable review
 figure, Google Ads spend past what was budgeted, an invoice past due, a domain
 about to lapse — they get an email, and every notification is logged on the
-page with who it went to and whether it was sent. Mail goes through Resend
-(`RESEND_API_KEY`, `NOTIFY_FROM`, `APP_URL`); without a key notifications are
-logged rather than sent, so the flow can be watched first. The time-based
+page with who it went to and whether it was sent. Mail goes through Resend:
+a manager pastes the key on the page (**Mail service**) and can change the
+address it is sent as; `RESEND_API_KEY` / `NOTIFY_FROM` on the server win when
+set, and `APP_URL` (a var in `wrangler.toml`) makes the links in each mail.
+Keys set in the app live in `connection_keys` (`src/keys.js`): written, used,
+never sent back to a browser and never in a backup. Without a key
+notifications are logged rather than sent, so the flow can be watched first. The time-based
 checks run every morning (a Worker cron; every six hours on Express) and raise
 each thing once. `server/src/notify.js` and `worker/src/notify.js` hold the
 event list and wording, kept the same in both.
@@ -255,9 +259,10 @@ generated under. Integration notes and open items:
 
 **Marketing** — the website and Google Ads, a tab each, month by month. *Website
 analytics* pulls itself from Google Analytics every morning once a Google
-service account key is set (`GA_SERVICE_ACCOUNT_JSON`, or a file path in
-`GA_SERVICE_ACCOUNT_FILE`; the GA4 property id is typed into the page once —
-`worker/DEPLOY.md` has the five-minute setup): the last 13 months by month —
+service account key is set — a manager uploads the key file on the page, which
+lists the four steps in Google (or `GA_SERVICE_ACCOUNT_JSON` / a file path in
+`GA_SERVICE_ACCOUNT_FILE` on the server, which wins); the GA4 property id
+(555034543) is preset by `worker/patches/live.sql` and editable on the page: the last 13 months by month —
 users, sessions, views, engagement rate, key events and the top traffic
 sources — the last 90 days by day, and each month's top pages with the
 enquiries they led to (`server/src/ga4.js`, mirrored in the Worker; every run

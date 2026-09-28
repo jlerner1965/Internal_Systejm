@@ -22,8 +22,8 @@ const lastChanged = (row) =>
 const dayLabel = (iso) => `${Number(iso.slice(8, 10))} ${monthLabel(iso)}`;
 
 // The connection to Google Analytics: what it is set to, when it last pulled,
-// and a manager's Sync now. The key lives on the server (never here); the
-// property id is typed in once.
+// and a manager's Sync now. A manager uploads the key file here once; it is
+// kept on the server and never shown again. The property id is typed in once.
 function GoogleCard({ status, onChange }) {
   const { can } = useAuth();
   const [propertyId, setPropertyId] = useState(status.property_id || '');
@@ -42,6 +42,28 @@ function GoogleCard({ status, onChange }) {
       setNote({ ok: false, text: err.message });
     }
     setBusy(false);
+  };
+  const uploadKey = async (file) => {
+    if (!file) return;
+    setNote(null);
+    setBusy(true);
+    try {
+      if (file.size > 20000) throw new Error('That is not a Google key file — upload the small .json file Google downloaded');
+      onChange(await api('/marketing/ga/key', { method: 'PUT', body: { key_json: await file.text() } }));
+      setNote({ ok: true, text: 'Key saved. Press Sync now to pull the figures.' });
+    } catch (err) {
+      setNote({ ok: false, text: err.message });
+    }
+    setBusy(false);
+  };
+  const removeKey = async () => {
+    if (!window.confirm('Remove the Google key? The figures stop pulling until a key is uploaded again; what was pulled stays.')) return;
+    setNote(null);
+    try {
+      onChange(await api('/marketing/ga/key', { method: 'DELETE' }));
+    } catch (err) {
+      setNote({ ok: false, text: err.message });
+    }
   };
   const syncNow = async () => {
     setNote(null);
@@ -66,15 +88,32 @@ function GoogleCard({ status, onChange }) {
       </div>
       <div className="card-body">
         {!status.account_email && (
-          <p className="guide-summary">
-            Not connected yet: the figures below are typed in each month. Once a Google service account key is set on the server
-            (the deploy notes say how, five minutes), this page fills itself in every morning — users, sessions, engagement,
-            key events, where visitors came from, the top pages — and nobody copies numbers again.
-          </p>
+          <>
+            <p className="guide-summary">
+              Not connected yet, so the figures below are typed in each month. Connect it once and this page fills itself in every
+              morning — users, sessions, engagement, key events, where visitors came from, the top pages. It takes about ten
+              minutes in Google:
+            </p>
+            <ol className="ga-steps">
+              <li>At <a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">console.cloud.google.com</a>, make a project (any name), then <strong>APIs &amp; Services → Library</strong> → enable <strong>Google Analytics Data API</strong>.</li>
+              <li><strong>IAM &amp; Admin → Service accounts → Create</strong> (no roles needed). Open it → <strong>Keys → Add key → JSON</strong>: a small file downloads.</li>
+              <li>In Google Analytics, <strong>Admin → Property access management → +</strong>: add the account’s email (it ends <code>iam.gserviceaccount.com</code>) as <strong>Viewer</strong>.</li>
+              <li>Upload the file here.</li>
+            </ol>
+            {manager
+              ? (
+                <label className="btn primary ga-upload">
+                  {busy ? 'Checking…' : 'Upload the key file'}
+                  <input type="file" accept=".json,application/json" hidden disabled={busy}
+                    onChange={(e) => { uploadKey(e.target.files?.[0]); e.target.value = ''; }} />
+                </label>
+              )
+              : <p className="form-note">A manager uploads the key file.</p>}
+          </>
         )}
         {status.account_email && !status.property_id && (
           <p className="guide-summary">
-            The service account <strong>{status.account_email}</strong> is set. Give it Viewer on the GA4 property
+            The key for <strong>{status.account_email}</strong> is set. Make sure that email is a Viewer on the GA4 property
             (Admin → Property access management), then enter the property id here.
           </p>
         )}
@@ -87,7 +126,13 @@ function GoogleCard({ status, onChange }) {
             </div>
           </Field>
           <div className="ga-status">
-            {status.account_email && <div><span className="dim">Reads as</span> {status.account_email}</div>}
+            {status.account_email && (
+              <div>
+                <span className="dim">Reads as</span> {status.account_email}
+                {status.key_source === 'server' && <span className="dim"> · key set on the server</span>}
+                {status.key_source === 'app' && manager && <> · <button className="link-btn" onClick={removeKey}>remove key</button></>}
+              </div>
+            )}
             {last ? (
               <div className={last.ok ? '' : 'late-text'}>
                 <span className="dim">Last pull</span> {fmtDate(last.ran_at)} — {last.ok ? last.message : `failed: ${last.message}`}

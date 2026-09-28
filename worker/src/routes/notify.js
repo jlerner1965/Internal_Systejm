@@ -1,15 +1,15 @@
 // Settings → Notify — the Worker port of server/src/routes/notify.js.
 import { Hono } from 'hono';
-import { get, all, run, currentEnv } from '../db.js';
+import { get, all, run } from '../db.js';
 import { requireRole } from '../auth.js';
 import { badReq, isStr, isNonNeg, readBody } from '../validate.js';
 import * as notify from '../notify.js';
 import * as leads from '../leads.js';
+import * as keys from '../keys.js';
 
 const router = new Hono();
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const mailConfigured = () => { try { return !!currentEnv().RESEND_API_KEY; } catch { return false; } };
 
 const pick = async (id) => {
   const r = await get('SELECT * FROM notify_recipients WHERE id = ?', id);
@@ -18,16 +18,38 @@ const pick = async (id) => {
 
 router.get('/events', (c) => c.json(notify.EVENTS));
 
-router.get('/settings', async (c) => c.json({
-  spend_review_amount: await notify.spendReviewAmount(),
-  mail_configured: mailConfigured(),
-}));
+// The figure, and whether mail actually goes out (and from where). Never the key.
+const settingsView = async () => ({ spend_review_amount: await notify.spendReviewAmount(), ...(await notify.mailStatus()) });
+
+router.get('/settings', async (c) => c.json(await settingsView()));
 
 router.put('/settings', requireRole('manager'), async (c) => {
   const b = await readBody(c);
   if (!isNonNeg(b.spend_review_amount)) throw badReq('The spend review figure must be a number ≥ 0');
   await notify.setSetting('spend_review_amount', b.spend_review_amount, c.get('user').id);
-  return c.json({ spend_review_amount: await notify.spendReviewAmount(), mail_configured: mailConfigured() });
+  return c.json(await settingsView());
+});
+
+// Connecting mail from the page: the Resend key (write-only — stored, never
+// shown again) and the address mail is sent as.
+const RESEND_KEY_RE = /^re_[A-Za-z0-9_-]{8,200}$/;
+const FROM_RE = /^(?:[^<>@\r\n]{1,80}<[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+>|[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+)$/;
+
+router.put('/mail', requireRole('manager'), async (c) => {
+  const b = await readBody(c);
+  const key = typeof b.resend_key === 'string' ? b.resend_key.trim() : '';
+  const from = typeof b.notify_from === 'string' ? b.notify_from.trim() : '';
+  if (!key && !from) throw badReq('Paste the Resend key, or the address to send as');
+  if (key && !RESEND_KEY_RE.test(key)) throw badReq('That is not a Resend API key — they start re_ (resend.com → API Keys)');
+  if (from && !FROM_RE.test(from)) throw badReq('Send as needs an address, e.g. AragoCor System <system@aragocorminerals.com>');
+  if (key) await keys.setKey('resend_api_key', key, c.get('user').id);
+  if (from) await notify.setSetting('notify_from', from, c.get('user').id);
+  return c.json(await settingsView());
+});
+
+router.delete('/mail/key', requireRole('manager'), async (c) => {
+  await keys.clearKey('resend_api_key');
+  return c.json(await settingsView());
 });
 
 router.get('/recipients', async (c) => c.json(await notify.recipients()));

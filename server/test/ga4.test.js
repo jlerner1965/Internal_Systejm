@@ -142,7 +142,7 @@ test('unset, the status says so and a sync is a logged no-op', async () => {
   assert.equal(status.account_email, null);
   const r = await ga4.sync({ env: {} });
   assert.equal(r.ok, false);
-  assert.match(r.message, /No Google service account/);
+  assert.match(r.message, /No Google key file/);
   assert.equal(get(`SELECT ok FROM sync_runs WHERE source = 'ga4' ORDER BY id DESC LIMIT 1`).ok, 0);
 });
 
@@ -209,5 +209,50 @@ test('a pull that Google refuses is a failed run in the log, not an error', asyn
   run(`DELETE FROM settings WHERE key = 'ga_property_id'`);
   const r2 = await shane('POST', '/marketing/ga/sync');
   assert.equal(r2.status, 502);
-  assert.match(r2.body.message, /No Google service account|No GA4 property/);
+  assert.match(r2.body.message, /No Google key file|No GA4 property/);
 });
+
+test('a manager uploads the key file from the page: checked, kept, used — and never shown back or backed up', async () => {
+  const keyJson = JSON.stringify({ type: 'service_account', ...ACCOUNT });
+  assert.equal((await andrew('PUT', '/marketing/ga/key', { key_json: keyJson })).status, 403, 'staff cannot');
+  assert.equal((await shane('PUT', '/marketing/ga/key', { key_json: '{"hello":1}' })).status, 400, 'not a key file');
+  assert.equal((await shane('PUT', '/marketing/ga/key', { key_json: JSON.stringify({ ...ACCOUNT, type: 'authorized_user' }) })).status, 400, 'a person’s login is not a service account');
+  const damaged = JSON.stringify({ ...ACCOUNT, private_key: '-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n' });
+  assert.match((await shane('PUT', '/marketing/ga/key', { key_json: damaged })).body.error, /damaged/);
+
+  const up = await shane('PUT', '/marketing/ga/key', { key_json: keyJson });
+  assert.equal(up.status, 200, JSON.stringify(up.body));
+  assert.equal(up.body.account_email, ACCOUNT.client_email);
+  assert.equal(up.body.key_source, 'app');
+  assert.doesNotMatch(JSON.stringify(up.body), /PRIVATE KEY/);
+  assert.doesNotMatch(JSON.stringify((await andrew('GET', '/marketing/ga/status')).body), /PRIVATE KEY/);
+
+  // With the property id set again, a pull signs in with the uploaded key.
+  await shane('PUT', '/marketing/ga/settings', { property_id: '424242' });
+  const r = await ga4.sync({ env: {}, fetchImpl: fakeGoogle() });
+  assert.equal(r.ok, true, r.message);
+  // A key on the server wins over the uploaded one.
+  const serverKey = JSON.stringify({ ...ACCOUNT, client_email: 'server@aragocor-test.iam.gserviceaccount.com' });
+  assert.equal(ga4.status({ GA_SERVICE_ACCOUNT_JSON: serverKey }).key_source, 'server');
+  assert.equal(ga4.status({ GA_SERVICE_ACCOUNT_JSON: serverKey }).account_email, 'server@aragocor-test.iam.gserviceaccount.com');
+
+  // The whole-database download leaves the keys behind.
+  const adminCookie = String((await fetch(`${base}/api/auth/login`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'admin', password: 'admin123' }),
+  })).headers.get('set-cookie')).split(';')[0];
+  const dl = await fetch(`${base}/api/backup`, { headers: { Cookie: adminCookie } });
+  assert.equal(dl.status, 200);
+  const copyPath = path.join(DATA_DIR, 'backup-check.db');
+  fs.writeFileSync(copyPath, Buffer.from(await dl.arrayBuffer()));
+  const { DatabaseSync } = require('node:sqlite');
+  const copy = new DatabaseSync(copyPath);
+  assert.equal(copy.prepare('SELECT COUNT(*) AS c FROM connection_keys').get().c, 0, 'no key in the backup');
+  assert.ok(copy.prepare('SELECT COUNT(*) AS c FROM users').get().c > 0, 'the rest is there');
+  copy.close();
+  assert.equal(get('SELECT COUNT(*) AS c FROM connection_keys').c, 1, 'and the live key is untouched');
+
+  const gone = await shane('DELETE', '/marketing/ga/key');
+  assert.equal(gone.body.account_email, null);
+  assert.equal(get('SELECT COUNT(*) AS c FROM connection_keys').c, 0);
+});
+

@@ -9,6 +9,7 @@ const { crudRouter } = require('./masters');
 const { requireRole } = require('../auth');
 const notify = require('../notify');
 const ga4 = require('../ga4');
+const keys = require('../keys');
 const { bad, isStr, isNum, isNonNeg, isDate, isMonth, isId, sqlNow, parseLink } = require('../validate');
 
 const blank = (v) => v === undefined || v === null || v === '';
@@ -196,6 +197,21 @@ ga.put('/settings', requireRole('manager'), (req, res) => {
   const id = String((req.body || {}).property_id ?? '').trim();
   if (id && !/^\d{5,15}$/.test(id)) return bad(res, 'A GA4 property id is a number — Admin → Property details in Google Analytics');
   ga4.setPropertyId(id, req.user.id);
+  res.json(ga4.status());
+});
+// The key file, uploaded from the page (keys.js). Checked before it is kept:
+// it has to be a Google service-account key whose private half can sign.
+ga.put('/key', requireRole('manager'), async (req, res) => {
+  const raw = String((req.body || {}).key_json ?? '').trim();
+  if (!raw || raw.length > 20000) return bad(res, 'Upload the JSON key file Google downloaded for the service account');
+  const account = ga4.parseAccount(raw);
+  if (!account) return bad(res, 'That is not a Google service-account key file — it should have "client_email" and "private_key" in it');
+  if (!(await ga4.canSign(account))) return bad(res, 'That key file is damaged — download a new key from Google Cloud and upload that');
+  keys.setKey('ga_service_account', raw, req.user.id);
+  res.json(ga4.status());
+});
+ga.delete('/key', requireRole('manager'), (req, res) => {
+  keys.clearKey('ga_service_account');
   res.json(ga4.status());
 });
 ga.post('/sync', requireRole('manager'), async (req, res) => {

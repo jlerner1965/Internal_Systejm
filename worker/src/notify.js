@@ -1,8 +1,11 @@
 // Notifications — the Worker port of server/src/notify.js. Same EVENTS, same
-// wording; D1 calls are async and the mail settings come from the Worker env
-// (wrangler secrets RESEND_API_KEY, NOTIFY_FROM, APP_URL).
+// wording; D1 calls are async. The Resend key and the sender are set on
+// Settings → Notify (keys.js, settings), unless the wrangler secrets
+// RESEND_API_KEY / NOTIFY_FROM are set, which win; APP_URL is a var in
+// wrangler.toml.
 import { get, all, run, currentEnv } from './db.js';
 import { today, addDays } from './validate.js';
+import * as keys from './keys.js';
 
 export const EVENTS = [
   { key: 'lead.new', group: 'Leads', label: 'A new lead arrives', hint: 'A website form, or someone adding a company after a call or a show', default: true },
@@ -19,7 +22,9 @@ export const EVENTS = [
 ];
 export const EVENT_KEYS = EVENTS.map((e) => e.key);
 
-export const SETTING_DEFAULTS = { spend_review_amount: '2500' };
+// The sender has to be at a domain verified in Resend — the website sends from
+// aragocorminerals.com through the same account.
+export const SETTING_DEFAULTS = { spend_review_amount: '2500', notify_from: 'AragoCor System <system@aragocorminerals.com>' };
 
 export async function setting(key) {
   const row = await get('SELECT value FROM settings WHERE key = ?', key);
@@ -60,9 +65,9 @@ const appUrl = () => String(env().APP_URL || '').replace(/\/$/, '');
 export const link = (path) => (appUrl() ? `${appUrl()}${path}` : path);
 
 async function sendMail({ to, subject, text }) {
-  const key = env().RESEND_API_KEY;
+  const key = await keys.keyValue('resend_api_key');
   if (!key) return { status: 'logged' };
-  const from = env().NOTIFY_FROM || 'AragoCor System <system@aragocorminerals.com>';
+  const from = env().NOTIFY_FROM || (await setting('notify_from'));
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -74,6 +79,16 @@ async function sendMail({ to, subject, text }) {
   } catch (err) {
     return { status: 'failed', error: err.message };
   }
+}
+
+/** What Settings → Notify shows about mail — never the key itself. */
+export async function mailStatus() {
+  return {
+    mail_configured: !!(await keys.keyValue('resend_api_key')),
+    mail_source: await keys.keySource('resend_api_key'),
+    notify_from: env().NOTIFY_FROM || (await setting('notify_from')),
+    notify_from_fixed: !!env().NOTIFY_FROM,
+  };
 }
 
 export async function notify(event, { subject, body, ref, once = false, to: toOverride } = {}) {
