@@ -1,7 +1,6 @@
 // "Needs you" — what is waiting on whoever is signed in, so nobody has to know
 // where to look. Worked out from the same lists the pages show and by the same
-// rules they apply: an expense someone else submitted that you have not voted
-// on, a document you did not draft, a sample request that is not your own,
+// rules they apply: a document you did not draft, a sample request that is not your own,
 // your own samples' follow-ups and outcomes — for managers, invoices past due
 // and domains about to lapse — and last month's marketing figures, for
 // whoever keeps them.
@@ -46,7 +45,7 @@ const preview = (items, describe) =>
 
 export async function loadTasks(user, isManager, isAdmin) {
   const [pending, drafts, samples, docs, webReports, campaigns, adResults, invoices, domains] = await Promise.all([
-    isManager ? api('/expenses?status=pending') : [],
+    [],
     api('/expenses?status=draft'),
     api('/samples'),
     isManager ? api('/documents?status=pending_approval') : [],
@@ -71,15 +70,6 @@ export async function loadTasks(user, isManager, isAdmin) {
   const voted = (record) => record.approvals.some((a) => a.approver === user.full_name);
 
   if (isManager) {
-    const expenses = pending.filter((e) => e.submitted_by !== user.id && !voted(e));
-    const alone = isAdmin ? expenses.filter((e) => e.escalationDecidesAlone).length : 0;
-    add('expenses', expenses, 'expense waiting for your approval', 'expenses waiting for your approval', '/expenses?view=pending', {
-      area: 'expenses',
-      detail: preview(expenses, (e) => `${e.expense_number} · ${e.vendor} ${fmtMoneyCompact(e.amount)}`)
-        + (alone ? ` — ${alone} waited 48 hours, so you can decide ${alone === 1 ? 'it' : 'them'} alone` : ''),
-      late: expenses.some((e) => e.escalated),
-    });
-
     const documents = docDetails.filter((d) => !voted(d));
     add('documents', documents, 'document waiting for your approval', 'documents waiting for your approval', '/documents?status=pending_approval', {
       detail: preview(documents, (d) => d.title),

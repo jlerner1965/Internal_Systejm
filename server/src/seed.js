@@ -388,8 +388,17 @@ function seedDemoData() {
       },
       submitter.id
     );
-    for (const a of approvers) svc.decideExpense(id, a, 'approved', null);
-    if (reject) svc.decideExpense(id, reject.by, 'rejected', reject.comment);
+    // Spend is logged, not queued, so `approvers` is kept only to read the
+    // demo the way the payment schedules were written. A rejected entry is
+    // one somebody sent back, with the reason on its record.
+    void approvers;
+    if (reject) {
+      run(`UPDATE expenses SET status = 'rejected' WHERE id = ?`, id);
+      run(
+        'INSERT INTO expense_approvals (expense_id, approver_id, decision, comment, override, escalated) VALUES (?, ?, ?, ?, 0, 0)',
+        id, reject.by.id, 'rejected', reject.comment
+      );
+    }
     if (opts.paid) svc.setExpensePaid(id, daysAgo(opts.paidAgo ?? ago));
     return id;
   };

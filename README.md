@@ -157,7 +157,7 @@ invoice generation end to end — Generate on an invoice maps the Sales record
 into the template, previews the PDF in the browser (rendered client-side, no
 headless browser), routes issue through the **same policy §4 approval matrix**
 the expense module uses, then stores the file and writes the register row. The
-amount that picks the approval tier is worked out on the server — from the
+amount that picks the sign-off is worked out on the server — from the
 invoice's own lines, or a quote's priced lines — never taken from the browser,
 and only a manager issues. An invoice document carries **its invoice's own
 number** rather than a second identifier. Numbers are allocated at issue so
@@ -228,39 +228,18 @@ manager's call, and a campaign with results can be ended but not deleted.
 (each one adds its output into warehouse stock), shipments (scheduled →
 in transit → delivered), equipment registry with maintenance history.
 
-**Finance — Expenses & Budgets** (implements the Expense Authorization &
-Approval Policy **v1.1** — the code is authoritative; see
-[docs/POLICY-CHANGELOG-v1.1.md](docs/POLICY-CHANGELOG-v1.1.md)):
-
-- The six policy expense categories, a validated site code on every
-  submission, business-purpose justification required (§5), receipt/invoice
-  reference and in-app receipt uploads.
-- Approval matrix (§4), enforced server-side:
-  - under $500 — auto-approved, subject to budget availability
-  - $500–$2,500 — one approver (manager)
-  - $2,501–$10,000 — two approvers
-  - over $10,000, or **any capital equipment purchase (any amount)** —
-    **three approvers, at least two executives (admins)**, written
-    justification required. Equipment **rentals/leases** follow the normal
-    amount tiers.
-- **No self-approval**, one vote per approver, rejections require an
-  explanation returned to the submitter (§6).
-- **Related series (§4):** same vendor + category within 7 days approves at
-  the combined tier; the approval view shows the linked entries.
-- **48-hour escalation (§6):** with no decision for 48 h a request escalates —
-  an executive can then complete the approval alone (never on the capital
-  tier). Escalated decisions are recorded in the approval history.
-- **Late submissions (§5):** more than 10 business days after the expense
-  date — accepted but flagged.
-- Monthly budgets **per site** per category (§7) with live meters, each cap
-  carrying a source status (**Confirmed / Estimate / Needs a number**) and a
-  source note; a "Needs a number" cap warns but never blocks. Over-budget
-  spend requires an **executive override**, recorded on the approval.
-- **Draft expenses** — planning placeholders (vendor/amount may still need a
-  number) that only enter the approval queue on submission; the Phase 2
-  equipment intake ships as drafts for the Site Lead to complete.
-- Paid marking on approved expenses (approved = commitment, paid = cash out),
-  full auditable approval history (§9).
+**Expenses & Budgets** — the spend log. Log what was spent, on what, with
+the receipt, and it is on the books at once: there is no approval queue, no
+tiers and no votes. Spend at or over the review figure on Settings → Notify
+emails whoever asked to hear about it — a heads-up, not a gate. Anything can
+be edited in place (managers any entry, staff their own); drafts hold a
+place for figures still to come and go on the books when logged; late
+logging (over 10 business days after the date) is marked for the
+bookkeeper. Monthly budgets per category still show live meters, red when
+over, blocking nothing. Paid marking and the QuickBooks exports are
+unchanged. The old policy machinery (`docs/POLICY-CHANGELOG-v1.1.md`) is
+kept in the code but no longer on the path: `expense_approvals` holds the
+history of entries decided before the change.
 
 **Plan & payment schedule** — the structured planning tables that used to live
 only in the Excel operating model: per-site **site inputs** (run rates,
@@ -288,16 +267,15 @@ items. First-run reconciliation against the hand-built 7/15/2026 sheet:
 |---|---|---|---|
 | View all modules | ✓ | ✓ | ✓ |
 | Record movements, production, shipments, maintenance | ✓ | ✓ | ✓ |
-| Submit expenses (and own drafts) | ✓ | ✓ | ✓ |
+| Log spend, edit own entries, keep own drafts | ✓ | ✓ | ✓ |
 | Create/edit master data, orders, invoices, payments | | ✓ | ✓ |
 | Add, edit & remove domains and links (Domains & links) | | ✓ | ✓ |
 | Add & edit website reports, ad campaigns and ad results | ✓ | ✓ | ✓ |
-| Approve/reject expenses, mark them paid | | ✓ | ✓ |
+| Edit or remove anyone's spend, mark it paid | | ✓ | ✓ |
 | Edit plan tables, budgets & payment-schedule exports | | ✓ | ✓ |
 | Draft documents; view the brand | ✓ | ✓ | ✓ |
 | Approve & issue documents, void, reissue | | ✓ | ✓ |
 | Edit the brand (new version each save) | | | ✓ |
-| Executive tier, budget overrides & 48h escalated decisions | | | ✓ |
 | New site (full setup) | | | ✓ |
 | Delete records | | ✓ | ✓ |
 | Manage users & reset passwords | | | ✓ |

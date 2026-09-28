@@ -59,7 +59,7 @@ expenses.get('/', (req, res) => {
     `SELECT e.*, u.full_name AS submitted_by_name
      FROM expenses e JOIN users u ON u.id = e.submitted_by
      ${where}
-     ORDER BY CASE e.status WHEN 'pending' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END, e.date DESC, e.id DESC
+     ORDER BY CASE e.status WHEN 'draft' THEN 0 ELSE 1 END, e.date DESC, e.id DESC
      LIMIT 500`,
     ...params
   );
@@ -82,7 +82,7 @@ expenses.post('/', (req, res) => {
   const draft = b.draft === true;
   if (!isDate(b.date)) return bad(res, 'Date is required (YYYY-MM-DD)');
   if (!svc.EXPENSE_CATEGORIES.includes(b.category)) return bad(res, 'Category must be one of the policy categories');
-  if (!isStr(b.purpose)) return bad(res, 'Business purpose / justification is required (policy §5)');
+  if (!isStr(b.purpose)) return bad(res, 'What it was for is required');
   if (!draft) {
     if (!isStr(b.vendor)) return bad(res, 'Vendor is required');
     if (!isPos(b.amount)) return bad(res, 'Amount must be greater than 0');
@@ -91,9 +91,6 @@ expenses.post('/', (req, res) => {
     if (b.source_status != null && !svc.SOURCE_STATUSES.includes(b.source_status)) return bad(res, 'Source status must be confirmed, estimate or needs_number');
   }
   const isCapital = b.category === 'Equipment' && b.is_capital === true;
-  if (!draft && svc.isCapitalTier(b.amount, b.category, isCapital) && b.purpose.trim().length < 20) {
-    return bad(res, 'Purchases over $10,000 or capital equipment purchases need a written justification (a fuller note linking the purchase to the operating model)');
-  }
   const site_code = siteCodeOrDefault(res, b.site_code);
   if (!site_code) return;
   const id = svc.createExpense(
@@ -125,27 +122,24 @@ function spendRaised(e, user) {
   });
 }
 
-// Drafts stay editable (planning placeholders — e.g. the Phase 2 equipment
-// intake) until they are submitted into the approval queue.
+// Anything can be edited — a wrong figure is fixed in place, not adjusted
+// around. Managers edit any entry; staff their own.
 expenses.put('/:id', (req, res) => {
   const id = Number(req.params.id);
   const existing = get('SELECT * FROM expenses WHERE id = ?', id);
   if (!existing) return res.status(404).json({ error: 'Expense not found' });
-  if (existing.status !== 'draft') return res.status(409).json({ error: 'Only draft expenses can be edited' });
-  // Only whoever drafted it: a manager who rewrote someone else's draft could
-  // otherwise submit it and approve it, since approval only excludes the owner.
-  if (existing.submitted_by !== req.user.id) {
-    return res.status(403).json({ error: 'Only the person who drafted it can edit it' });
+  if (existing.submitted_by !== req.user.id && req.user.role === 'staff') {
+    return res.status(403).json({ error: 'Only the person who logged it, or a manager, can edit it' });
   }
   const b = req.body || {};
   if (!isDate(b.date)) return bad(res, 'Date is required (YYYY-MM-DD)');
   if (!svc.EXPENSE_CATEGORIES.includes(b.category)) return bad(res, 'Category must be one of the policy categories');
-  if (!isStr(b.purpose)) return bad(res, 'Business purpose / justification is required (policy §5)');
-  if (b.amount != null && b.amount !== '' && !isPos(b.amount)) return bad(res, 'Amount must be greater than 0 (or left empty while the draft still needs a number)');
+  if (!isStr(b.purpose)) return bad(res, 'What it was for is required');
+  if (b.amount != null && b.amount !== '' && !isPos(b.amount)) return bad(res, 'Amount must be greater than 0 (or left empty while a draft still needs a number)');
   if (b.source_status != null && !svc.SOURCE_STATUSES.includes(b.source_status)) return bad(res, 'Source status must be confirmed, estimate or needs_number');
   const site_code = siteCodeOrDefault(res, b.site_code || existing.site_code);
   if (!site_code) return;
-  svc.updateDraftExpense(id, {
+  svc.updateExpense(id, {
     date: b.date, vendor: isStr(b.vendor) ? b.vendor.trim() : null, category: b.category,
     amount: isPos(b.amount) ? b.amount : null,
     is_capital: b.category === 'Equipment' && b.is_capital === true,
@@ -156,45 +150,18 @@ expenses.put('/:id', (req, res) => {
   res.json(withMeta(fullRow(id)));
 });
 
+// A draft goes on the books once its figures are in.
 expenses.post('/:id/submit', (req, res) => {
   const id = Number(req.params.id);
   const existing = get('SELECT * FROM expenses WHERE id = ?', id);
   if (!existing) return res.status(404).json({ error: 'Expense not found' });
-  if (existing.submitted_by !== req.user.id) {
-    return res.status(403).json({ error: 'Only the person who drafted it can submit it' });
-  }
-  if (
-    svc.isCapitalTier(existing.amount, existing.category, existing.is_capital) &&
-    String(existing.purpose || '').trim().length < 20
-  ) {
-    return bad(res, 'Purchases over $10,000 or capital equipment purchases need a written justification before submission');
+  if (existing.submitted_by !== req.user.id && req.user.role === 'staff') {
+    return res.status(403).json({ error: 'Only the person who drafted it, or a manager, can log it' });
   }
   svc.submitDraftExpense(id);
   const made = withMeta(fullRow(id));
   spendRaised(made, req.user);
   res.json(made);
-});
-
-expenses.post('/:id/approve', requireRole('manager'), (req, res) => {
-  const id = Number(req.params.id);
-  svc.decideExpense(id, req.user, 'approved', req.body?.comment);
-  res.json(withMeta(fullRow(id)));
-});
-
-expenses.post('/:id/reject', requireRole('manager'), (req, res) => {
-  const id = Number(req.params.id);
-  const comment = req.body?.comment;
-  if (!isStr(comment)) return bad(res, 'A brief explanation is required when rejecting (policy §6)');
-  svc.decideExpense(id, req.user, 'rejected', comment);
-  res.json(withMeta(fullRow(id)));
-});
-
-// Withdraw your own approval from a still-pending expense (a mis-click, or
-// an entry made while learning the system). Decided expenses keep every vote.
-expenses.delete('/:id/approvals/mine', requireRole('manager'), (req, res) => {
-  const id = Number(req.params.id);
-  svc.retractApproval(id, req.user.id);
-  res.json(withMeta(fullRow(id)));
 });
 
 // Payment marking feeds the plan-vs-actual view and the payment schedule:
@@ -213,17 +180,13 @@ expenses.delete('/:id/paid', requireRole('manager'), (req, res) => {
   res.json(withMeta(fullRow(id)));
 });
 
+// Managers remove any entry; staff their own drafts.
 expenses.delete('/:id', (req, res) => {
   const id = Number(req.params.id);
   const row = get('SELECT id, status, submitted_by FROM expenses WHERE id = ?', id);
   if (!row) return res.status(404).json({ error: 'Expense not found' });
-  if (row.status === 'approved') {
-    return res.status(409).json({ error: 'Approved expenses are part of the audit record and cannot be deleted (policy §9) — post an adjusting entry instead' });
-  }
   const ownDraft = row.status === 'draft' && row.submitted_by === req.user.id;
-  if (!ownDraft && req.user.role !== 'admin') {
-    return res.status(403).json({ error: 'Requires admin role' });
-  }
+  if (!ownDraft && req.user.role === 'staff') return res.status(403).json({ error: 'A manager removes logged spend' });
   run('DELETE FROM expenses WHERE id = ?', id);
   res.json({ ok: true });
 });

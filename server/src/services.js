@@ -405,6 +405,11 @@ function isLateSubmission(expenseDate, submittedISO) {
 }
 
 function createExpense(e, userId, { draft = false } = {}) {
+  // Spend is logged, not queued: a submitted expense is on the books at once
+  // ('approved' — the word the ledger, budgets and exports were built on).
+  // Whoever ticked it on Settings → Notify hears about spend over the review
+  // figure (routes/expenses.js); nothing waits for a vote. A draft is a
+  // placeholder whose figures are still to come.
   // e: { date, vendor?, category, amount?, is_capital?, purpose, site_code?, receipt_ref?, source_status? }
   return tx(() => {
     const number = nextDocNumber('EXP', 'expenses', 'expense_number', e.date);
@@ -416,25 +421,26 @@ function createExpense(e, userId, { draft = false } = {}) {
       e.category === 'Equipment' && e.is_capital ? 1 : 0,
       e.purpose, e.site_code || 'CA-STK-01', N(e.receipt_ref),
       draft ? e.source_status || (e.amount == null ? 'needs_number' : 'estimate') : null,
-      draft ? 'draft' : 'pending', userId, submittedAt,
+      draft ? 'draft' : 'approved', userId, submittedAt,
       draft ? 0 : isLateSubmission(e.date, submittedAt)
     );
     const id = Number(r.lastInsertRowid);
-    if (!draft) evaluateExpense(id); // auto-approves the under-$500, within-budget tier
     return id;
   });
 }
 
-function updateDraftExpense(id, e) {
+function updateExpense(id, e) {
   const expense = get('SELECT * FROM expenses WHERE id = ?', id);
   if (!expense) throw new ApiError(404, 'Expense not found');
-  if (expense.status !== 'draft') throw new ApiError(409, 'Only draft expenses can be edited');
+  const draft = expense.status === 'draft';
+  if (!draft && !e.vendor) throw new ApiError(400, 'Vendor is required');
+  if (!draft && !(e.amount > 0)) throw new ApiError(400, 'Amount must be greater than 0');
   run(
     `UPDATE expenses SET date = ?, vendor = ?, category = ?, amount = ?, is_capital = ?, purpose = ?, site_code = ?, receipt_ref = ?, source_status = ? WHERE id = ?`,
     e.date, N(e.vendor), e.category, N(e.amount),
     e.category === 'Equipment' && e.is_capital ? 1 : 0,
     e.purpose, e.site_code || expense.site_code, N(e.receipt_ref),
-    e.source_status || (e.amount == null ? 'needs_number' : 'estimate'), id
+    draft ? e.source_status || (e.amount == null ? 'needs_number' : 'estimate') : null, id
   );
 }
 
@@ -447,10 +453,9 @@ function submitDraftExpense(id) {
   return tx(() => {
     const submittedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
     run(
-      `UPDATE expenses SET status = 'pending', source_status = NULL, submitted_at = ?, late_submission = ? WHERE id = ?`,
+      `UPDATE expenses SET status = 'approved', source_status = NULL, submitted_at = ?, late_submission = ? WHERE id = ?`,
       submittedAt, isLateSubmission(expense.date, submittedAt), id
     );
-    evaluateExpense(id);
   });
 }
 
@@ -1038,7 +1043,7 @@ module.exports = {
   businessDaysBetween,
   isLateSubmission,
   createExpense,
-  updateDraftExpense,
+  updateExpense,
   submitDraftExpense,
   decideExpense,
   retractApproval,

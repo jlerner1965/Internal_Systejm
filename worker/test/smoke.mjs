@@ -647,19 +647,27 @@ assert.equal(adsExpense.status, 201, JSON.stringify(adsExpense.data));
 const adSpend = (await call('GET', '/api/marketing/approved-ad-spend', { cookie: andrew })).data.find((r) => r.month === '2031-10');
 assert.equal(adSpend.approved + adSpend.pending, 300, 'the Google Ads expense counts against October');
 
-// ---- Drafts: only whoever drafted one edits or submits it -------------------
-// A manager who could rewrite someone else's draft could then approve it,
-// since approval only excludes the owner.
+// ---- Spend is logged, not queued ---------------------------------------------
+// A logged entry is on the books at once; a draft holds a place; anything can
+// be edited in place — managers any entry, staff their own.
 const draftBody = { date: '2031-09-01', vendor: 'Consultant', category: 'Other Operating', amount: 2500, purpose: 'Planning placeholder', site_code: 'CA-STK-01', draft: true };
 const andrewsDraft = await call('POST', '/api/expenses', { cookie: andrew, body: draftBody });
 assert.equal(andrewsDraft.status, 201, JSON.stringify(andrewsDraft.data));
 assert.equal(andrewsDraft.data.status, 'draft');
+const shanesEntry = await call('POST', '/api/expenses', { cookie: shane, body: { ...draftBody, draft: false, vendor: 'Lab' } });
+assert.equal(shanesEntry.data.status, 'approved', 'logged spend is on the books at once');
+assert.equal((await call('PUT', `/api/expenses/${shanesEntry.data.id}`, { cookie: andrew, body: { ...draftBody, vendor: 'Andrew edits' } })).status,
+  403, "staff cannot edit someone else's entry");
 assert.equal((await call('PUT', `/api/expenses/${andrewsDraft.data.id}`, { cookie: nick, body: { ...draftBody, vendor: 'Nick Consulting LLC' } })).status,
-  403, "a manager cannot rewrite someone else's draft");
-assert.equal((await call('POST', `/api/expenses/${andrewsDraft.data.id}/submit`, { cookie: nick, body: {} })).status,
-  403, "…or submit it");
+  200, 'a manager can edit anyone’s');
 assert.equal((await call('PUT', `/api/expenses/${andrewsDraft.data.id}`, { cookie: andrew, body: { ...draftBody, amount: 2400 } })).status, 200, 'its owner can');
-assert.equal((await call('POST', `/api/expenses/${andrewsDraft.data.id}/submit`, { cookie: andrew, body: {} })).status, 200);
+const edited = await call('PUT', `/api/expenses/${shanesEntry.data.id}`, { cookie: shane, body: { ...draftBody, draft: false, vendor: 'Lab', amount: 2600 } });
+assert.equal(edited.status, 200, JSON.stringify(edited.data));
+assert.equal(edited.data.amount, 2600, 'a logged entry is edited in place');
+assert.equal((await call('PUT', `/api/expenses/${shanesEntry.data.id}`, { cookie: shane, body: { ...draftBody, draft: false, vendor: '' } })).status, 400, 'but keeps its vendor');
+assert.equal((await call('POST', `/api/expenses/${andrewsDraft.data.id}/submit`, { cookie: andrew, body: {} })).status, 200, 'a draft goes on the books when logged');
+assert.equal((await call('DELETE', `/api/expenses/${shanesEntry.data.id}`, { cookie: andrew })).status, 403, 'staff cannot remove logged spend');
+assert.equal((await call('DELETE', `/api/expenses/${shanesEntry.data.id}`, { cookie: shane })).status, 200, 'a manager can');
 
 // ---- Write paths D1 cannot wrap in a transaction ---------------------------
 // Two lines of one product draw on the same stock: together they must not pass
@@ -707,8 +715,8 @@ assert.equal(raw.prepare('SELECT COUNT(*) c FROM documents').get().c, docsBefore
 
 // ---- Query budget: D1 allows 50 queries per request on the Free plan --------
 // A month's expense list once cost five or six queries per row and failed on
-// D1 past about ten expenses. Fill one month well past that — pending ones,
-// approved ones, related series from repeat vendors — and hold every read the
+// D1 past about ten expenses. Fill one month well past that — with
+// related series from repeat vendors — and hold every read the
 // app makes under the cap.
 const busyMonth = '2031-07';
 const categories = ['Other Operating', 'Processing Supplies', 'Marketing', 'Travel & Entertainment'];
@@ -718,14 +726,11 @@ for (let i = 0; i < 30; i++) {
     category: categories[i % categories.length], amount: 120 + i * 180, purpose: 'Volume check', site_code: 'CA-STK-01',
   } });
   assert.equal(r.status, 201, JSON.stringify(r.data));
-  if (r.data.status === 'pending' && i % 3 === 0) {
-    await call('POST', `/api/expenses/${r.data.id}/approve`, { cookie: i % 2 ? nick : adminC, body: {} });
-  }
 }
 const QUERY_BUDGET = 45; // a margin under the cap
 const reads = [
   '/api/auth/me', '/api/dashboard', `/api/expenses?month=${busyMonth}&site=CA-STK-01`, `/api/expenses?month=${busyMonth}`,
-  '/api/expenses?status=pending', '/api/expenses?status=draft', `/api/budgets?month=${busyMonth}&site=CA-STK-01`,
+  '/api/expenses?status=draft', `/api/budgets?month=${busyMonth}&site=CA-STK-01`,
   '/api/plan/sites', '/api/plan/CA-STK-01', '/api/plan/CA-STK-01/actual', '/api/plan/CA-STK-01/actual?months=24',
   `/api/plan/CA-STK-01/payment-schedule.csv?month=${busyMonth}`, `/api/plan/CA-STK-01/payment-schedule.xlsx?month=${busyMonth}`,
   `/api/backup/quickbooks/expenses.csv?month=${busyMonth}`, `/api/backup/quickbooks/bank.csv?month=${busyMonth}`,

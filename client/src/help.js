@@ -26,7 +26,7 @@ export const ROLE_STARTS = [
     title: 'Staff',
     intro: 'You submit and record.',
     steps: [
-      'Spent company money? **Expenses & Budgets → Submit expense**, with the receipt. Someone else approves it — never you.',
+      'Spent company money? **Expenses & Budgets → Log spend**, with the receipt. It is on the books at once.',
       'Sending a prospect a sample: **Samples → New sample**, then log your follow-ups and close it with the outcome.',
       'File outside paperwork — a COA, a certificate, a signed contract — with **Documents → Add a file**.',
       'Looking after marketing? Early each month, add last month’s figures on **Marketing** — its **Website analytics** and **Google Ads** tabs. The dashboard reminds you.',
@@ -35,9 +35,9 @@ export const ROLE_STARTS = [
   {
     role: 'manager',
     title: 'Managers',
-    intro: 'Everything staff do, plus approvals and the sales, stock and planning records.',
+    intro: 'Everything staff do, plus the sales records, budgets and settings.',
     steps: [
-      'Work through **Needs you** on the dashboard: expenses, sample requests and documents waiting for your approval, and samples to pull and ship.',
+      'Work through **Needs you** on the dashboard: sample requests and documents waiting on you, samples to pull and ship, invoices past due.',
       'Quote, then bill: **Documents → New quotation**, and when the customer accepts, **To invoice** turns it into a real invoice. **Record payment** when the money arrives.',
       'Keep customers and budgets current — and products and prices, under **Settings**.',
       'Each month, export the QuickBooks files for the bookkeeper, from Expenses & Budgets and from Invoices.',
@@ -46,10 +46,8 @@ export const ROLE_STARTS = [
   {
     role: 'admin',
     title: 'Executives & admins',
-    intro: 'Everything managers do, plus the top approval tier and the settings.',
+    intro: 'Everything managers do, plus users and the brand.',
     steps: [
-      'Your approval is required on spend over $10,000, on every capital equipment purchase, and on anything over budget.',
-      'An expense that has waited 48 hours escalates, and you may then decide it alone — except a capital purchase, which always needs two executives.',
       'Add people and reset passwords in **Settings → Users & Access**, and download a backup there every week. Who gets emailed about what is **Settings → Notify**.',
       'Edit the brand under **Settings → Brand**.',
     ],
@@ -151,7 +149,7 @@ export const GUIDES = [
     rules: [
       'Documents are never deleted. A wrong one is voided (by a manager, with a reason) and stays in the list, struck through.',
       'A number is given when a document is issued, so abandoned drafts leave no gaps.',
-      'A document that commits to money is approved on the same tiers as an expense.',
+      'A quote or invoice is signed off by a manager before it goes out.',
     ],
   },
   {
@@ -189,22 +187,17 @@ export const GUIDES = [
   {
     id: 'expenses', path: '/expenses', section: 'Spend',
     title: 'Expenses & Budgets',
-    summary: 'Every dollar the company spends starts here, is approved here and is marked paid here. If it is not in here, it is not approved.',
+    summary: 'The spend log: what the company spent, on what, with the receipt. Log it and it is on the books — nothing waits for an approval.',
     steps: [
-      '**Submit expense** — the date, vendor, category, amount, site and the business purpose (required). Add the receipt photo or PDF on the same form.',
-      'Figures not in yet? **Save as draft** keeps it as a placeholder; finish it later and **Submit for approval**.',
-      'Approvers: open an expense and **Approve**, or **Reject…** with a reason — the reason goes back to whoever submitted it.',
-      'Managers: mark approved expenses paid when the money goes out, and set the monthly caps with **Set budgets**.',
-      'Managers: the monthly files for the bookkeeper are under **Export** — **QB expenses CSV**, **QB bank feed** and the **Payment schedule XLSX**.',
+      '**Log spend** — the date, vendor, category, amount and what it was for. Add the receipt photo or PDF on the same form.',
+      'Figures not in yet? **Save as draft** keeps it as a placeholder; finish it later and **Log it**.',
+      'Wrong figure? Open the entry and **Edit** it — a manager can edit anyone’s, you can edit your own.',
+      'Managers: mark spend paid when the money goes out, set the monthly budgets with **Set budgets**, and export the month for the bookkeeper under **Export**.',
     ],
     rules: [
-      'Under $500 approves itself if the budget has room. $500–$2,500 needs one approver; $2,501–$10,000 needs two.',
-      'Over $10,000 — and every capital equipment purchase, whatever the amount — needs three approvers, at least two of them executives, and a written justification. Rentals and leases follow the normal amounts.',
-      'Nobody approves their own expense, and each approver votes once.',
-      'The same vendor and category within 7 days count as one amount, so splitting a purchase does not lower its tier.',
-      'Spend over the month’s budget needs an executive’s override.',
-      'With no decision in 48 hours an expense escalates, and an executive may then decide it alone — never a capital purchase.',
-      'Submit within 10 business days; later ones are accepted but flagged.',
+      'Spend at or over the review figure (Settings → Notify) emails whoever asked to hear about it. It is a heads-up, not a gate.',
+      'The budget meters show the month’s spend against each category’s budget. Over budget shows in red; nothing is blocked.',
+      'Logged more than 10 business days after the date is marked late, so the bookkeeper knows.',
     ],
   },
   {
@@ -249,7 +242,7 @@ export const GUIDES = [
     title: 'Users & Access',
     summary: 'Accounts, roles, passwords and backups. Admins only.',
     steps: [
-      '**New user** — choose the role. Staff submit and record; managers also approve, sell and plan; admins are the executives, with the top approval tier, users and settings.',
+      '**New user** — choose the role. Staff log and record; managers also edit anyone’s entries, sign off documents and set budgets; admins add users and edit the brand.',
       '**Reset password** when someone is locked out. Everyone changes their own with the key icon at the bottom of the sidebar.',
       '**Download backup** every week, and keep the file somewhere safe.',
     ],
@@ -268,8 +261,7 @@ export const guideFor = (pathname) => {
 
 // Mistakes are normal while people learn. What can be undone, and how.
 export const FIXES = [
-  ['A wrong expense', 'A draft can be deleted by whoever made it; a pending or rejected one by an admin. An approved expense can never be deleted — it is the audit record — so post an adjusting entry instead.'],
-  ['Clicked Approve by mistake', 'Open the expense while it is still pending and choose **Withdraw my approval**. Once it is decided, votes stay.'],
+  ['A wrong expense', 'Open it and **Edit** the figure. A manager can delete an entry outright; you can delete your own drafts.'],
   ['A wrong payment', 'A manager deletes it — it has its own Delete on the invoice.'],
   ['A wrong invoice', 'A manager deletes it until it has a payment. After that, it is voided instead.'],
   ['A wrong document', 'A manager voids it, with a reason. It keeps its number and stays in the list.'],
@@ -278,25 +270,22 @@ export const FIXES = [
 ];
 
 export const GLOSSARY = [
-  ['Approval tier', 'How many approvals an expense or document needs, set by its amount (see Expenses & Budgets).'],
   ['Avg. CPC', 'Average cost per click: what the ads cost, divided by the clicks they got.'],
-  ['Capital purchase', 'Buying equipment outright, not renting or leasing it. Always the top approval tier.'],
+  ['Capital purchase', 'Buying equipment outright, not renting or leasing it.'],
   ['Clicks', 'How many times people clicked an ad through to our website.'],
   ['COA', 'Certificate of Analysis: the lab report for a production lot. A sample cannot ship without one.'],
   ['Confirmed · Estimate · Needs a number', 'How solid a planning figure is: backed by a document; our best number; no number yet (it warns, but never blocks).'],
   ['Conversion', 'Something Google Ads counts as a result of an ad — for us, an enquiry from someone who clicked one. It can have decimals, because Google shares the credit between ads.'],
   ['Cost per conversion', 'What each conversion cost: the month’s ad spend divided by its conversions.'],
   ['CTR', 'Click-through rate: the share of the people shown an ad who clicked it.'],
-  ['Draft', 'Saved but not yet submitted (an expense) or not yet issued (a document).'],
+  ['Draft', 'Saved but not yet logged (spend) or not yet issued (a document).'],
   ['Engagement rate', 'The share of website visits in which someone actually engaged: stayed at least 10 seconds, viewed a second page, or did a key event.'],
-  ['Escalated', 'No decision for 48 hours. An executive may then decide alone, except on a capital purchase.'],
   ['Impressions', 'How many times an ad was shown (“Impr.” in Google Ads).'],
   ['Issued', 'Official: numbered, approved and filed. An issued document is voided, never edited or deleted.'],
   ['Key event', 'Something on the website Google Analytics counts as a result, such as sending the contact form. Google used to call these conversions.'],
   ['Lot number', 'Which production batch a sample came from. It goes on the COA.'],
   ['OMRI listing', 'The certificate that a product may be used in organic growing.'],
   ['Pipeline stage', 'Prospect, sampling, spec approved, customer. It moves by itself as samples progress.'],
-  ['Related series', 'Purchases from the same vendor in the same category within 7 days, approved at their combined amount.'],
   ['Segment', 'The market a sample is for: aquaculture, ag & poultry, oilfield, water treatment, filler, cement, or other.'],
   ['Session', 'One visit to the website. One person can make several.'],
   ['Site code', 'A site’s short code, such as CA-STK-01 (state, place, number). Every expense and budget carries one.'],

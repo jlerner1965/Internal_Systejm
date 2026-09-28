@@ -700,6 +700,9 @@ function hasColumn(db, table, column) {
 }
 
 function migrate(db) {
+  // Spend is logged, not queued (services.js createExpense): anything still
+  // waiting for a vote from before is on the books.
+  db.exec(`UPDATE expenses SET status = 'approved' WHERE status = 'pending'`);
   if (!hasColumn(db, 'expenses', 'is_capital')) {
     // The status CHECK gains 'draft' and vendor/amount become draft-nullable,
     // so the table is rebuilt. submitted_at backfills from created_at (every
