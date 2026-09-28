@@ -40,6 +40,11 @@ const ICON_PATHS = {
   check: 'M20 6 9 17l-5-5',
   sliders: 'M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4',
   bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0',
+  inbox: 'M22 12h-6l-2 3h-4l-2-3H2M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z',
+  checkSquare: 'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11',
+  message: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z',
+  at: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.92 7.94',
+  user: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
 };
 
 export function Icon({ name, size = 16 }) {
@@ -366,6 +371,25 @@ export function EmptyState({ children }) {
 }
 
 // Parses number inputs: returns undefined for empty so validation catches it.
+// A detail view named in the address — ?open=ID, from the inbox, a task, a
+// search or an email: open it, and take it out of the address on close.
+export function useOpenParam(searchParams, setSearchParams, key = 'open') {
+  const [openId, setOpenId] = useState(() => (searchParams.get(key) ? Number(searchParams.get(key)) : null));
+  useEffect(() => {
+    const v = searchParams.get(key);
+    if (v) setOpenId(Number(v));
+  }, [searchParams, key]);
+  const close = () => {
+    setOpenId(null);
+    if (searchParams.has(key)) {
+      const next = new URLSearchParams(searchParams);
+      next.delete(key);
+      setSearchParams(next, { replace: true });
+    }
+  };
+  return [openId, setOpenId, close];
+}
+
 export const num = (v) => (v === '' || v === null || v === undefined ? undefined : Number(v));
 
 // A page's own search box, fed by the search-everything box: `?q=` seeds it,

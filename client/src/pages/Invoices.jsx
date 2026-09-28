@@ -1,7 +1,9 @@
 import { lazy, Suspense, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { useLoad, PageHeader, Modal, Field, SelectInput, StatusBadge, Badge, EmptyState, Menu, MenuLink, num } from '../components/ui.jsx';
+import { useLoad, PageHeader, Modal, Field, SelectInput, StatusBadge, Badge, EmptyState, Menu, MenuLink, num, useOpenParam } from '../components/ui.jsx';
+import { Collaboration } from '../components/hub.jsx';
 import { fmtMoney, fmtNum, fmtDate, todayISO } from '../format.js';
 import Attachments from '../components/Attachments.jsx';
 // @react-pdf/renderer is ~1.2 MB and only matters once someone actually
@@ -217,6 +219,7 @@ function InvoiceDetail({ invoiceId, onClose, onChanged }) {
         </form>
       )}
       {actionError && !can('manager') && <div className="form-error">{actionError}</div>}
+      <Collaboration entityType="invoice" entityId={invoiceId} />
     </Modal>
   );
 }
@@ -225,7 +228,8 @@ export default function Invoices() {
   const { can } = useAuth();
   const { data, error, reload } = useLoad(() => api('/invoices'));
   const { data: customers } = useLoad(() => api('/customers'));
-  const [openId, setOpenId] = useState(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [openId, setOpenId, closeOpen] = useOpenParam(searchParams, setSearchParams);
   const [creating, setCreating] = useState(false);
   const [docFor, setDocFor] = useState(null); // the invoice whose PDF we are generating
 
@@ -285,7 +289,7 @@ export default function Invoices() {
           </tbody>
         </table>
       </div>
-      {openId && <InvoiceDetail invoiceId={openId} onClose={() => setOpenId(null)} onChanged={reload} />}
+      {openId && <InvoiceDetail invoiceId={openId} onClose={closeOpen} onChanged={reload} />}
       {docFor && (
         <Suspense fallback={null}>
           <InvoiceDocument invoice={docFor} onClose={() => setDocFor(null)} onChanged={reload} />

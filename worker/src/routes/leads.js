@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 import { get, all, run } from '../db.js';
 import { badReq, isStr, isDate, isId, readBody } from '../validate.js';
 import * as leads from '../leads.js';
+import * as hub from '../hub.js';
 
 const router = new Hono();
 
@@ -32,6 +33,7 @@ router.post('/:id{[0-9]+}/activities', async (c) => {
     const current = (await get('SELECT * FROM lead_details WHERE customer_id = ?', id)) || {};
     await leads.upsertLead(id, { ...current, next_step: b.next_step.trim(), next_step_at: b.next_step_at || null }, user.id);
   }
+  await hub.timelineNoted({ customerId: id, text: made.summary, kind: b.kind, author: user });
   return c.json(made, 201);
 });
 

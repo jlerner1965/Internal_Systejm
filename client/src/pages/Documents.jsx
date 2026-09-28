@@ -13,7 +13,9 @@ import { useAuth } from '../auth.jsx';
 import {
   useLoad, PageHeader, Modal, Field, SelectInput, SearchBox,
   StatusBadge, Badge, EmptyState, Icon,
- useUrlSearch } from '../components/ui.jsx';
+ useUrlSearch, useOpenParam,
+} from '../components/ui.jsx';
+import { Collaboration } from '../components/hub.jsx';
 import { fmtDate, todayISO } from '../format.js';
 import { prepareFile, toBase64 } from '../components/Attachments.jsx';
 
@@ -225,7 +227,7 @@ function ConvertDialog({ doc, onClose, onDone }) {
   );
 }
 
-function DocumentDetail({ id, onClose, onChanged }) {
+export function DocumentDetail({ id, onClose, onChanged }) {
   const { user, can } = useAuth();
   const { data, error, reload } = useLoad(() => api(`/documents/${id}`), [id]);
   // The vault's history: every version held, newest first.
@@ -384,6 +386,7 @@ function DocumentDetail({ id, onClose, onChanged }) {
           <iframe title="Document" src={`/api/documents/${data.id}/file`} className="doc-preview" />
         </>
       )}
+      <Collaboration entityType="document" entityId={data.id} />
     </Modal>
   );
 }
@@ -399,7 +402,7 @@ export default function Documents() {
     type: '', status: searchParams.get('status') || '', customer_id: '', from: '', to: '',
   });
   const [q, setQ] = useUrlSearch(searchParams);
-  const [openId, setOpenId] = useState(null);
+  const [openId, setOpenId, closeOpen] = useOpenParam(searchParams, setSearchParams);
   const [voiding, setVoiding] = useState(null);
   const [uploading, setUploading] = useState(searchParams.get('new') === 'file');
 
@@ -520,7 +523,7 @@ export default function Documents() {
         </table>
       </div>
 
-      {openId && <DocumentDetail id={openId} onClose={() => setOpenId(null)} onChanged={reload} />}
+      {openId && <DocumentDetail id={openId} onClose={closeOpen} onChanged={reload} />}
       {voiding && <VoidDialog doc={voiding} onClose={() => setVoiding(null)} onDone={() => { setVoiding(null); reload(); }} />}
       {uploading && (
         <UploadFile customers={customers} onClose={closeUpload}

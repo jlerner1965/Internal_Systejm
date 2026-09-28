@@ -125,6 +125,31 @@ export function sourcesLine(rows) {
 
 /* --------------------------------------------------------------- storing */
 
+// One statement per table, rows passed as JSON (json_each): D1 counts every
+// statement — a batch too — against 50 per request on the Free plan, and a
+// pull is 13 months, 90 days and the top pages.
+const MONTHS_SQL = `
+  INSERT INTO web_reports (month, users, sessions, views, engagement_rate, key_events, top_sources, updated_at)
+  SELECT json_extract(value, '$.month'), json_extract(value, '$.users'), json_extract(value, '$.sessions'),
+         json_extract(value, '$.views'), json_extract(value, '$.engagement_rate'), json_extract(value, '$.key_events'),
+         json_extract(value, '$.top_sources'), datetime('now')
+    FROM json_each(?) WHERE true
+  ON CONFLICT (month) DO UPDATE SET users = excluded.users, sessions = excluded.sessions, views = excluded.views,
+    engagement_rate = excluded.engagement_rate, key_events = excluded.key_events,
+    top_sources = COALESCE(excluded.top_sources, web_reports.top_sources), updated_by = NULL, updated_at = excluded.updated_at`;
+const DAILY_SQL = `
+  INSERT INTO web_daily (date, users, sessions, views, key_events, synced_at)
+  SELECT json_extract(value, '$.date'), json_extract(value, '$.users'), json_extract(value, '$.sessions'),
+         json_extract(value, '$.views'), json_extract(value, '$.key_events'), datetime('now')
+    FROM json_each(?) WHERE true
+  ON CONFLICT (date) DO UPDATE SET users = excluded.users, sessions = excluded.sessions, views = excluded.views,
+    key_events = excluded.key_events, synced_at = excluded.synced_at`;
+const PAGES_DELETE_SQL = 'DELETE FROM web_pages WHERE month IN (SELECT value FROM json_each(?))';
+const PAGES_SQL = `
+  INSERT INTO web_pages (month, path, views, key_events)
+  SELECT json_extract(value, '$.month'), json_extract(value, '$.path'), json_extract(value, '$.views'), json_extract(value, '$.key_events')
+    FROM json_each(?)`;
+
 export async function storeMonths(rows, sourceRows) {
   const bySource = new Map();
   for (const r of sourceRows) {
@@ -132,45 +157,33 @@ export async function storeMonths(rows, sourceRows) {
     if (!bySource.has(key)) bySource.set(key, []);
     bySource.get(key).push(r);
   }
-  const months = [];
-  for (const r of rows) {
-    const month = ym(r.yearMonth);
-    months.push(month);
-    const sources = sourcesLine(bySource.get(month) || []);
-    // A person's notes and report link stay; the figures are Google's.
-    await run(
-      `INSERT INTO web_reports (month, users, sessions, views, engagement_rate, key_events, top_sources, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
-       ON CONFLICT (month) DO UPDATE SET users = excluded.users, sessions = excluded.sessions, views = excluded.views,
-         engagement_rate = excluded.engagement_rate, key_events = excluded.key_events,
-         top_sources = COALESCE(excluded.top_sources, web_reports.top_sources), updated_by = NULL, updated_at = excluded.updated_at`,
-      month, r.activeUsers, r.sessions, r.screenPageViews, Math.round(r.engagementRate * 1000) / 10, r.keyEvents, sources
-    );
-  }
-  return months;
+  // A person's notes and report link stay; the figures are Google's.
+  const months = rows.map((r) => ({
+    month: ym(r.yearMonth), users: r.activeUsers, sessions: r.sessions, views: r.screenPageViews,
+    engagement_rate: Math.round(r.engagementRate * 1000) / 10, key_events: r.keyEvents,
+    top_sources: sourcesLine(bySource.get(ym(r.yearMonth)) || []),
+  }));
+  if (months.length) await run(MONTHS_SQL, JSON.stringify(months));
+  return months.map((m) => m.month);
 }
 
 export async function storeDaily(rows) {
-  for (const r of rows) {
-    await run(
-      `INSERT INTO web_daily (date, users, sessions, views, key_events, synced_at) VALUES (?, ?, ?, ?, ?, datetime('now'))
-       ON CONFLICT (date) DO UPDATE SET users = excluded.users, sessions = excluded.sessions, views = excluded.views, key_events = excluded.key_events, synced_at = excluded.synced_at`,
-      ymd(r.date), r.activeUsers, r.sessions, r.screenPageViews, r.keyEvents
-    );
-  }
+  const days = rows.map((r) => ({ date: ymd(r.date), users: r.activeUsers, sessions: r.sessions, views: r.screenPageViews, key_events: r.keyEvents }));
+  if (days.length) await run(DAILY_SQL, JSON.stringify(days));
 }
 
 export async function storePages(rows) {
-  const months = new Set(rows.map((r) => ym(r.yearMonth)));
-  for (const month of months) await run('DELETE FROM web_pages WHERE month = ?', month);
   const perMonth = new Map();
+  const keep = [];
   for (const r of rows) {
     const month = ym(r.yearMonth);
     const n = (perMonth.get(month) || 0) + 1;
-    if (n > 15) continue; // the top 15 of each month is plenty
     perMonth.set(month, n);
-    await run('INSERT INTO web_pages (month, path, views, key_events) VALUES (?, ?, ?, ?)', month, r.pagePath, r.screenPageViews, r.keyEvents);
+    if (n <= 15) keep.push({ month, path: r.pagePath, views: r.screenPageViews, key_events: r.keyEvents }); // the top 15 of each month is plenty
   }
+  if (!perMonth.size) return;
+  await run(PAGES_DELETE_SQL, JSON.stringify([...perMonth.keys()]));
+  await run(PAGES_SQL, JSON.stringify(keep));
 }
 
 /* ------------------------------------------------------------- the sync */

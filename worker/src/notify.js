@@ -3,7 +3,7 @@
 // Settings → Notify (keys.js, settings), unless the wrangler secrets
 // RESEND_API_KEY / NOTIFY_FROM are set, which win; APP_URL is a var in
 // wrangler.toml.
-import { get, all, run, currentEnv } from './db.js';
+import { get, all, run, currentEnv, memo, forget } from './db.js';
 import { today, addDays } from './validate.js';
 import * as keys from './keys.js';
 
@@ -27,7 +27,7 @@ export const EVENT_KEYS = EVENTS.map((e) => e.key);
 export const SETTING_DEFAULTS = { spend_review_amount: '2500', notify_from: 'AragoCor System <system@aragocorminerals.com>' };
 
 export async function setting(key) {
-  const row = await get('SELECT value FROM settings WHERE key = ?', key);
+  const row = await memo(`setting:${key}`, () => get('SELECT value FROM settings WHERE key = ?', key));
   return row ? row.value : SETTING_DEFAULTS[key];
 }
 
@@ -37,6 +37,7 @@ export async function setSetting(key, value, userId) {
      ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
     key, String(value), userId ?? null
   );
+  forget(`setting:${key}`);
 }
 
 export const spendReviewAmount = async () => Number(await setting('spend_review_amount')) || 0;
@@ -52,8 +53,9 @@ export const parseEvents = (text) => {
 
 const withEvents = (r) => (r ? { ...r, events: parseEvents(r.events) } : r);
 
+// Remembered for the request: a sweep can raise several events in one go.
 export async function recipients() {
-  return (await all('SELECT * FROM notify_recipients ORDER BY name')).map(withEvents);
+  return (await memo('notify_recipients', () => all('SELECT * FROM notify_recipients ORDER BY name'))).map(withEvents);
 }
 
 export async function recipientsFor(event) {
@@ -77,6 +79,96 @@ async function sendMail({ to, subject, text }) {
     if (!res.ok) return { status: 'failed', error: `Mail service answered ${res.status}: ${(await res.text()).slice(0, 300)}` };
     return { status: 'sent' };
   } catch (err) {
+    return { status: 'failed', error: err.message };
+  }
+}
+
+/* ------------------------------------------------------------- team chat */
+// Events can also go to the team's chat channel — Slack, Google Chat,
+// Microsoft Teams or Discord — through the channel's incoming webhook, set on
+// Settings → Notify. The address is kept as a key (keys.js): whoever holds it
+// can post to the channel. Only known chat services are accepted.
+const CHAT_SERVICES = [
+  { kind: 'slack', host: /^hooks\.slack\.com$/ },
+  { kind: 'google', host: /^chat\.googleapis\.com$/ },
+  { kind: 'discord', host: /^(discord|discordapp)\.com$/ },
+  { kind: 'teams', host: /(\.webhook\.office\.com|\.logic\.azure\.com|\.powerplatform\.com)$/ },
+];
+export const CHAT_EXTRA = [{ key: 'team.post', group: 'Team', label: 'A post on the team board' }];
+export const CHAT_DEFAULT = ['lead.new', 'sample.requested', 'quote.accepted', 'quote.declined', 'team.post'];
+
+export function chatKind(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'https:') return null;
+    return (CHAT_SERVICES.find((s) => s.host.test(u.hostname)) || {}).kind || null;
+  } catch {
+    return null;
+  }
+}
+
+export function chatPayload(kind, text) {
+  if (kind === 'discord') return { content: text.slice(0, 1900) };
+  if (kind === 'teams') {
+    return {
+      type: 'message',
+      attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', content: { type: 'AdaptiveCard', version: '1.4', body: [{ type: 'TextBlock', text, wrap: true }] } }],
+    };
+  }
+  return { text };
+}
+
+export async function chatEvents() {
+  try {
+    const list = JSON.parse((await setting('chat_events')) || 'null');
+    return Array.isArray(list) ? list : CHAT_DEFAULT;
+  } catch {
+    return CHAT_DEFAULT;
+  }
+}
+
+/** Post a line to the team's channel. { status: 'sent' | 'failed' | 'off', error? }. Never throws. */
+export async function postToChat(text) {
+  const url = await keys.keyValue('chat_webhook');
+  const kind = url && chatKind(url);
+  if (!kind) return { status: 'off' };
+  try {
+    const res = await fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(chatPayload(kind, text)),
+      signal: AbortSignal.timeout(6000),
+    });
+    return res.ok ? { status: 'sent' } : { status: 'failed', error: `The chat service answered ${res.status}` };
+  } catch (err) {
+    return { status: 'failed', error: err.message };
+  }
+}
+
+/** Post to the channel when that event is one it listens to. */
+export async function toChat(event, text) {
+  if (!(await chatEvents()).includes(event)) return { status: 'off' };
+  const r = await postToChat(text);
+  if (r.status === 'failed') console.error(`chat post (${event}) failed:`, r.error);
+  return r;
+}
+
+export async function chatStatus() {
+  const url = await keys.keyValue('chat_webhook');
+  return { chat_configured: !!(url && chatKind(url)), chat_kind: url ? chatKind(url) : null, chat_events: await chatEvents() };
+}
+
+/** Mail named people — a mention, a task, the digest — through the same service and log. Never throws. */
+export async function mailPeople(event, to, { subject, body, ref }) {
+  try {
+    const fullBody = `${body}\n\n— AragoCor internal system${appUrl() ? ` · ${appUrl()}` : ''}`;
+    const result = to.length ? await sendMail({ to, subject, text: fullBody }) : { status: 'nobody' };
+    await run(
+      `INSERT INTO notifications (event, subject, body, to_emails, status, error, ref_type, ref_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      event, subject, body, JSON.stringify(to), result.status, result.error ?? null, ref?.type ?? null, ref?.id ?? null
+    );
+    return result;
+  } catch (err) {
+    console.error(`mail (${event}) failed:`, err);
     return { status: 'failed', error: err.message };
   }
 }
@@ -105,6 +197,7 @@ export async function notify(event, { subject, body, ref, once = false, to: toOv
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       event, subject, body, JSON.stringify(to), result.status, result.error ?? null, ref?.type ?? null, ref?.id ?? null
     );
+    if (!toOverride) await toChat(event, `*${subject}*\n${body}`);
     return get('SELECT * FROM notifications WHERE id = ?', Number(r.lastInsertRowid));
   } catch (err) {
     console.error(`notify(${event}) failed:`, err);
@@ -116,6 +209,10 @@ export async function notify(event, { subject, body, ref, once = false, to: toOv
 // response is not guaranteed to run.
 export const raise = notify;
 
+// At most this many new notifications per run — the rest come next run. On
+// the Worker, D1 allows 50 queries per request and each one raised costs three.
+const MAX_PER_SWEEP = 12;
+
 export async function sweep(nowMs = Date.now()) {
   const raised = [];
   const todayISO = today();
@@ -123,9 +220,11 @@ export async function sweep(nowMs = Date.now()) {
   const waiting = (await all(
     `SELECT s.id, s.sample_no, s.quantity_lb, s.created_at, c.name AS customer, m.name AS mineral
        FROM samples s JOIN customers c ON c.id = s.customer_id JOIN minerals m ON m.id = s.mineral_id
-      WHERE s.status = 'requested'`
+      WHERE s.status = 'requested'
+        AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.event = 'sample.waiting' AND n.ref_type = 'sample' AND n.ref_id = s.id)`
   )).filter((s) => nowMs - Date.parse(String(s.created_at).replace(' ', 'T') + 'Z') >= 24 * 3600000);
   for (const s of waiting) {
+    if (raised.length >= MAX_PER_SWEEP) break;
     const n = await notify('sample.waiting', {
       once: true, ref: { type: 'sample', id: s.id },
       subject: `Sample request waiting: ${s.customer}, ${s.quantity_lb} lb ${s.mineral}`,
@@ -140,9 +239,11 @@ export async function sweep(nowMs = Date.now()) {
       WHERE d.doc_type = 'quote' AND d.status = 'issued'
         AND NOT EXISTS (SELECT 1 FROM documents c WHERE c.source_document_id = d.id AND c.status != 'void')
         AND NOT EXISTS (SELECT 1 FROM quote_outcomes qo WHERE qo.document_id = d.id)
-        AND d.issued_at <= datetime('now', '-7 days')`
+        AND d.issued_at <= datetime('now', '-7 days')
+        AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.event = 'quote.unanswered' AND n.ref_type = 'document' AND n.ref_id = d.id)`
   );
   for (const q of quotes) {
+    if (raised.length >= MAX_PER_SWEEP) break;
     const n = await notify('quote.unanswered', {
       once: true, ref: { type: 'document', id: q.id },
       subject: `No answer yet on quote ${q.doc_number}`,
@@ -156,10 +257,12 @@ export async function sweep(nowMs = Date.now()) {
             (SELECT IFNULL(SUM(quantity * unit_price), 0) FROM invoice_items WHERE invoice_id = i.id)
               - (SELECT IFNULL(SUM(amount), 0) FROM payments WHERE invoice_id = i.id) AS owed
        FROM invoices i JOIN customers c ON c.id = i.customer_id
-      WHERE i.status IN ('unpaid', 'partial') AND i.due_date IS NOT NULL AND i.due_date < ?`,
+      WHERE i.status IN ('unpaid', 'partial') AND i.due_date IS NOT NULL AND i.due_date < ?
+        AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.event = 'invoice.overdue' AND n.ref_type = 'invoice' AND n.ref_id = i.id)`,
     todayISO
   );
   for (const i of overdue) {
+    if (raised.length >= MAX_PER_SWEEP) break;
     const n = await notify('invoice.overdue', {
       once: true, ref: { type: 'invoice', id: i.id },
       subject: `Invoice ${i.invoice_number} is past due — ${i.customer}`,
@@ -168,8 +271,10 @@ export async function sweep(nowMs = Date.now()) {
     if (n) raised.push(n);
   }
 
-  const domains = await all('SELECT id, domain, expires_on, auto_renew, registrar FROM domains WHERE expires_on IS NOT NULL');
+  const domains = await all(`SELECT id, domain, expires_on, auto_renew, registrar FROM domains d WHERE expires_on IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.event = 'domain.expiring' AND n.ref_type = 'domain' AND n.ref_id = d.id)`);
   for (const d of domains) {
+    if (raised.length >= MAX_PER_SWEEP) break;
     let why = null;
     if (d.expires_on < todayISO) why = d.auto_renew ? `passed its auto-renew date (${d.expires_on}) — confirm it renewed at ${d.registrar || 'the registrar'} and record the new date` : `expired on ${d.expires_on}`;
     else if (!d.auto_renew && d.expires_on <= addDays(todayISO, 30)) why = `expires ${d.expires_on} and will not renew by itself`;
@@ -177,7 +282,7 @@ export async function sweep(nowMs = Date.now()) {
     const n = await notify('domain.expiring', {
       once: true, ref: { type: 'domain', id: d.id },
       subject: `Domain ${d.domain} needs attention`,
-      body: `${d.domain} ${why}. A lapsed domain takes the website and its mail down with it.\n\nOpen it: ${link('/locker')}`,
+      body: `${d.domain} ${why}. A lapsed domain takes the website and its mail down with it.\n\nOpen it: ${link('/assets')}`,
     });
     if (n) raised.push(n);
   }

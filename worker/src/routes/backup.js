@@ -24,6 +24,7 @@ export const BACKUP_TABLES = [
   'web_reports', 'ad_campaigns', 'ad_results',
   'notify_recipients', 'settings',
   'lead_details', 'customer_activities', 'quote_outcomes', 'lead_attribution',
+  'user_profiles', 'comments', 'tasks',
 ];
 
 // Left out on purpose. These hold file bytes inside the row (receipt photos,
@@ -36,20 +37,34 @@ export const BACKUP_TABLES = [
 // sync_runs are what the Google Analytics pull fills in again every morning;
 // connection_keys holds the keys for outside services, which never leave in
 // a download (keys.js).
-export const NOT_IN_BACKUP = ['attachments', 'sample_documents', 'login_attempts', 'notifications', 'web_daily', 'web_pages', 'sync_runs', 'connection_keys'];
+export const NOT_IN_BACKUP = ['attachments', 'sample_documents', 'login_attempts', 'notifications', 'web_daily', 'web_pages', 'sync_runs', 'connection_keys', 'inbox_items'];
 
 const router = new Hono();
 
+// The export comes in parts of at most PART_SIZE tables — one query per
+// table, and D1 allows 50 per request on the Free plan. The Users page fetches
+// every part and saves them as one file, in the same format as before.
+export const PART_SIZE = 30;
+export const PARTS = Math.ceil(BACKUP_TABLES.length / PART_SIZE);
+
+router.get('/info', requireRole('admin'), (c) => c.json({ kind: 'json-parts', parts: PARTS, tables: BACKUP_TABLES.length }));
+
 router.get('/', requireRole('admin'), async (c) => {
-  const dump = { format: 'aragocor-backup', version: 1, exported_at: new Date().toISOString(), tables: {} };
-  for (const table of BACKUP_TABLES) {
+  const q = c.req.query('part');
+  if (q === undefined && PARTS > 1) {
+    return c.json({ error: `The backup comes in ${PARTS} parts — download it from Users & Access, which puts them together` }, 409);
+  }
+  const part = Number(q ?? 0);
+  if (!Number.isInteger(part) || part < 0 || part >= PARTS) return c.json({ error: `Part must be 0 to ${PARTS - 1}` }, 400);
+  const dump = { format: 'aragocor-backup', version: 1, exported_at: new Date().toISOString(), part, parts: PARTS, tables: {} };
+  for (const table of BACKUP_TABLES.slice(part * PART_SIZE, (part + 1) * PART_SIZE)) {
     dump.tables[table] = await all(`SELECT * FROM ${table}`);
   }
   const stamp = today();
   return new Response(JSON.stringify(dump, null, 1), {
     headers: {
       'Content-Type': 'application/json',
-      'Content-Disposition': `attachment; filename="aragocor-backup-${stamp}.json"`,
+      'Content-Disposition': `attachment; filename="aragocor-backup-${stamp}${PARTS > 1 ? `-part${part + 1}` : ''}.json"`,
     },
   });
 });

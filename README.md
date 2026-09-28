@@ -110,6 +110,31 @@ header has **How this page works**, which opens that page's entry. The content
 is one file, `client/src/help.js` — when a button or a rule changes, change it
 there too.
 
+**The team hub** — where the team talks and hands work to each other, next
+to the work itself (`hub.js` on both backends). Every sample, quote and
+document, invoice, spend entry and campaign has a **Discussion** and
+**Tasks**; a company's discussion is its timeline. Typing `@` and a name
+completes a teammate (`@username`, or `@Firstname` when only one person has
+it): they get it in their **Inbox** and by email (if their profile has an
+address), and whoever is already in the conversation — earlier voices, and
+the people the record belongs to — gets the reply in their Inbox. **Tasks**
+(`/tasks`) are given to a teammate or kept for yourself, with a due date and
+optionally a record; the person given one is told and mailed, whoever asked
+hears when it is done, and due tasks show in **Needs you**. The **Team board**
+(`/team`) is updates for everyone, with replies, beside the team directory
+(title, email and phone from each person's **profile**). The menu counts
+unread items and tasks due. A **morning digest** email (8am California, the
+Worker's hourly cron slot 15:00 UTC) lists each person's tasks due or late,
+their lead follow-ups due, what waits for a manager and what is unread — only
+on days there is something; it can be turned off on the profile. Events can
+also go to the team's **chat channel** (Slack, Google Chat, Microsoft Teams or
+Discord incoming webhook, set on Settings → Notify), each with a link back
+into the system. Tables: `comments`, `tasks`, `inbox_items`, `user_profiles`.
+Every fan-out is one statement however many people it reaches, because D1
+counts each statement against 50 per request on the Free plan; the smoke
+test holds a team post, a comment, the digest and each morning job under
+that.
+
 **Search everything** — one box at the top of every page (`/` or Ctrl+K
 from anywhere) finds a company, a document or quote, a sample, a file, a
 link, a domain, spend or a guide page by any word in it, grouped and capped

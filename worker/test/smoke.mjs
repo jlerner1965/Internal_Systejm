@@ -718,7 +718,7 @@ const reads = [
   '/api/plan/sites', '/api/plan/CA-STK-01', '/api/plan/CA-STK-01/actual', '/api/plan/CA-STK-01/actual?months=24',
   `/api/plan/CA-STK-01/payment-schedule.csv?month=${busyMonth}`, `/api/plan/CA-STK-01/payment-schedule.xlsx?month=${busyMonth}`,
   `/api/backup/quickbooks/expenses.csv?month=${busyMonth}`, `/api/backup/quickbooks/bank.csv?month=${busyMonth}`,
-  '/api/backup/quickbooks/invoices.csv', '/api/backup/quickbooks/payments.csv', '/api/backup',
+  '/api/backup/quickbooks/invoices.csv', '/api/backup/quickbooks/payments.csv', '/api/backup?part=0', '/api/backup?part=1',
   '/api/samples', '/api/samples/metrics', '/api/documents', '/api/documents?status=pending_approval', '/api/documents/brand',
   '/api/inventory/stock', '/api/inventory/movements', '/api/production', '/api/orders', '/api/invoices', '/api/shipments',
   '/api/customers', '/api/minerals', '/api/warehouses', '/api/sites', '/api/equipment', '/api/users', '/api/brand',
@@ -1111,6 +1111,91 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.equal(topW[1].key_events, 2);
 }
 
+// ---- The team hub: conversations, mentions, tasks, the inbox, chat, the digest ----
+{
+  const QUERY_CAP = 45; // the Free plan allows 50 per invocation
+  const uid = (u) => raw.prepare('SELECT id FROM users WHERE username = ?').get(u).id;
+  const inboxOf = (u) => raw.prepare('SELECT * FROM inbox_items WHERE user_id = ? ORDER BY id').all(uid(u));
+  assert.equal((await call('PUT', '/api/people/me', { cookie: andrew, body: { email: 'Andrew@AragoCorMinerals.com' } })).data.email, 'andrew@aragocorminerals.com');
+  assert.equal((await call('PUT', `/api/people/${uid('shane')}`, { cookie: andrew, body: { email: 'x@y.example' } })).status, 403);
+  for (const u of ['shane', 'nick']) {
+    assert.equal((await call('PUT', `/api/people/${uid(u)}`, { cookie: adminC, body: { email: `${u}@aragocorminerals.com` } })).status, 200);
+  }
+  assert.ok((await call('GET', '/api/people', { cookie: andrew })).data.some((p) => p.username === 'nick'));
+
+  // A conversation on a sample: the mentioned is told and mailed; the requester hears.
+  const sampleRow = raw.prepare(`SELECT id, created_by FROM samples ORDER BY id DESC LIMIT 1`).get();
+  const said = await call('POST', '/api/comments', { cookie: shane, body: { entity_type: 'sample', entity_id: sampleRow.id, body: '@nick can you check the freight?' } });
+  assert.equal(said.status, 201, JSON.stringify(said.data));
+  assert.ok(said.queries <= QUERY_CAP, `a comment took ${said.queries} queries`);
+  assert.equal(inboxOf('nick').at(-1).kind, 'mention');
+  assert.ok(raw.prepare(`SELECT id FROM notifications WHERE event = 'hub.mention'`).get(), 'the mention is mailed (logged)');
+  assert.deepEqual((await call('GET', `/api/comments?entity_type=sample&entity_id=${sampleRow.id}`, { cookie: andrew })).data.map((c) => c.author_username), ['shane']);
+  assert.equal((await call('PUT', `/api/comments/${said.data.id}`, { cookie: andrew, body: { body: 'hijack' } })).status, 403);
+
+  // The team board reaches everyone, within the query budget.
+  const post = await call('POST', '/api/comments', { cookie: andrew, body: { entity_type: 'team', entity_id: 0, body: 'Booth booked for March — @shane bring samples.' } });
+  assert.equal(post.status, 201);
+  assert.ok(post.queries <= QUERY_CAP, `a team post took ${post.queries} queries`);
+  assert.equal(inboxOf('nick').at(-1).kind, 'post');
+  assert.equal(inboxOf('shane').at(-1).kind, 'mention');
+
+  // Tasks: given, told, listed, finished — and the asker hears.
+  const western = (await call('GET', '/api/customers', { cookie: andrew })).data.find((c) => c.name === 'Western Landscape Supply');
+  const task = await call('POST', '/api/tasks', { cookie: andrew, body: { title: 'Call Western about the trial', assignee_id: uid('shane'), due_on: '2000-01-01', entity_type: 'customer', entity_id: western.id } });
+  assert.equal(task.status, 201, JSON.stringify(task.data));
+  assert.equal(task.data.entity_label, 'Western Landscape Supply');
+  assert.equal(inboxOf('shane').at(-1).kind, 'task');
+  assert.ok((await call('GET', '/api/tasks?scope=mine', { cookie: shane })).data.some((t) => t.id === task.data.id));
+  assert.ok((await call('GET', `/api/tasks?entity_type=customer&entity_id=${western.id}`, { cookie: nick })).data.some((t) => t.id === task.data.id));
+  const done = await call('POST', `/api/tasks/${task.data.id}/done`, { cookie: shane });
+  assert.ok(done.data.done_at);
+  assert.match(inboxOf('andrew').at(-1).title, /finished: Call Western/);
+  assert.equal((await call('POST', `/api/tasks/${task.data.id}/reopen`, { cookie: shane })).data.done_at, null);
+
+  // A mention on a company's timeline.
+  await call('POST', `/api/customers/${western.id}/activities`, { cookie: andrew, body: { kind: 'note', summary: '@nick pricing question from Western' } });
+  assert.match(inboxOf('nick').at(-1).title, /mentioned you on Western Landscape Supply/);
+
+  // The inbox: count, read all.
+  assert.ok((await call('GET', '/api/inbox/count', { cookie: nick })).data.unread > 0);
+  assert.equal((await call('POST', '/api/inbox/read-all', { cookie: nick })).data.unread, 0);
+
+  // The team chat.
+  assert.equal((await call('PUT', '/api/notify/chat', { cookie: shane, body: { webhook_url: 'https://evil.example/x' } })).status, 400);
+  assert.equal((await call('PUT', '/api/notify/chat', { cookie: shane, body: { webhook_url: 'https://chat.googleapis.com/v1/spaces/X/messages?key=k&token=t' } })).data.chat_kind, 'google');
+  const realFetch = globalThis.fetch;
+  const posted = [];
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).startsWith('https://chat.googleapis.com/')) { posted.push(JSON.parse(opts.body)); return new Response('{}', { status: 200 }); }
+    return realFetch(url, opts);
+  };
+  try {
+    await call('POST', '/api/comments', { cookie: andrew, body: { entity_type: 'team', entity_id: 0, body: 'New brochure on Assets.' } });
+    assert.equal((await call('POST', '/api/notify/chat/test', { cookie: shane })).data.status, 'sent');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.match(posted[0].text, /on the team board: New brochure/);
+  await call('DELETE', '/api/notify/chat/webhook', { cookie: shane });
+
+  // The morning jobs: each in its own hour, each under the query cap.
+  const { runWithEnv } = await import(path.join(workerDir, 'src/db.js'));
+  const { morningJob } = await import(path.join(workerDir, 'src/morning.js'));
+  await call('POST', '/api/tasks', { cookie: andrew, body: { title: 'Order banners', assignee_id: uid('shane'), due_on: '2000-01-02' } });
+  for (const hour of [13, 14, 15, 3]) {
+    queries = 0;
+    await runWithEnv(env, () => morningJob(hour));
+    assert.ok(queries <= QUERY_CAP, `the ${hour}:00 job took ${queries} queries`);
+  }
+  const digest = raw.prepare(`SELECT * FROM notifications WHERE event = 'digest' AND ref_id = ?`).get(uid('shane'));
+  assert.ok(digest, 'the digest went to Shane');
+  assert.match(digest.subject, /Your AragoCor day: 2 tasks/);
+  queries = 0;
+  await runWithEnv(env, () => morningJob(15));
+  assert.equal(raw.prepare(`SELECT COUNT(*) AS c FROM notifications WHERE event = 'digest' AND ref_id = ?`).get(uid('shane')).c, 1, 'once a day');
+}
+
 // ---- Keys set in the app: the Google key file, the Resend key -------------------
 {
   const nodeCrypto = await import('node:crypto');
@@ -1171,8 +1256,16 @@ BACKUP_TABLES.forEach((table, i) => {
     }
   }
 });
-const backup = await call('GET', '/api/backup', { cookie: adminC });
-assert.equal(backup.status, 200);
+const backupInfo = (await call('GET', '/api/backup/info', { cookie: adminC })).data;
+assert.equal(backupInfo.kind, 'json-parts');
+assert.equal((await call('GET', '/api/backup', { cookie: adminC })).status, backupInfo.parts > 1 ? 409 : 200, 'no silent partial backup');
+const backup = { data: { tables: {} } };
+for (let part = 0; part < backupInfo.parts; part++) {
+  const piece = await call('GET', `/api/backup?part=${part}`, { cookie: adminC });
+  assert.equal(piece.status, 200);
+  assert.ok(piece.queries <= 45, `backup part ${part} took ${piece.queries} queries`);
+  Object.assign(backup.data.tables, piece.data.tables);
+}
 assert.deepEqual(Object.keys(backup.data.tables), BACKUP_TABLES);
 for (const table of BACKUP_TABLES) {
   assert.equal(backup.data.tables[table].length, raw.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get().c,
@@ -1184,7 +1277,7 @@ for (const table of ['brand_config', 'documents', 'document_revisions', 'documen
   'domains', 'asset_links', 'web_reports', 'ad_campaigns', 'ad_results']) {
   assert.ok(backup.data.tables[table].length > 0, `${table} has rows in the backup`);
 }
-assert.equal((await call('GET', '/api/backup', { cookie: nick })).status, 403, 'only an admin downloads the backup');
+assert.equal((await call('GET', '/api/backup?part=0', { cookie: nick })).status, 403, 'only an admin downloads the backup');
 
 console.log('WORKER SMOKE TEST PASSED');
 for (const s of ['', '-wal', '-shm']) fs.rmSync(dbPath + s, { force: true });

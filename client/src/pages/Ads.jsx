@@ -5,12 +5,13 @@
 // each month's spend against what Expenses approved for it, and says when the
 // two part.
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import {
-  useLoad, PageHeader, PageTabs, MARKETING_TABS, Modal, Field, SelectInput, StatusBadge, EmptyState, Delta, SpendMeter, num,
+  useLoad, PageHeader, PageTabs, MARKETING_TABS, Modal, Field, SelectInput, StatusBadge, EmptyState, Delta, SpendMeter, num, useOpenParam,
 } from '../components/ui.jsx';
+import { Collaboration } from '../components/hub.jsx';
 import { fmtCount, fmtCountShort, fmtDate, fmtMoney, fmtMonth, fmtNum, monthLabel, prevMonth, todayISO } from '../format.js';
 
 const STATUS_OPTIONS = [
@@ -289,6 +290,8 @@ export default function Ads() {
   const [editingCampaign, setEditingCampaign] = useState(null);
   const [editingResult, setEditingResult] = useState(null);
   const [banner, setBanner] = useState(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [talkId, setTalkId, closeTalk] = useOpenParam(searchParams, setSearchParams, 'campaign');
 
   const allCampaigns = campaigns.data || [];
   const allResults = results.data || [];
@@ -469,6 +472,7 @@ export default function Ads() {
                     ) : <span className="dim">—</span>}
                   </td>
                   <td className="row-actions">
+                    <button className="btn small ghost" onClick={() => setTalkId(c.id)} title="Notes, questions and tasks on this campaign">Discuss</button>
                     <button className="btn small ghost" onClick={() => setEditingResult({ campaign_id: c.id })}>Add results</button>
                     <button className="btn small ghost" onClick={() => setEditingCampaign(c)}>Edit</button>
                     {can('manager') && (
@@ -548,6 +552,12 @@ export default function Ads() {
       {editingResult && (
         <ResultsForm initial={editingResult} campaigns={allCampaigns} onClose={() => setEditingResult(null)}
           onSaved={() => { setEditingResult(null); reloadAll(); }} />
+      )}
+      {talkId && (
+        <Modal size="lg" title={(allCampaigns.find((c) => c.id === talkId) || {}).name || 'Campaign'} onClose={closeTalk}>
+          <p className="guide-summary">Everything the team is saying and doing about this campaign — ad copy to change, a landing page to fix, a question for the agency.</p>
+          <Collaboration entityType="campaign" entityId={talkId} />
+        </Modal>
       )}
     </>
   );

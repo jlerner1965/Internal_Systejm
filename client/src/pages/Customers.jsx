@@ -10,6 +10,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, Badge, StatusBadge, EmptyState, Icon, num, useUrlSearch } from '../components/ui.jsx';
+import { MentionInput, MentionText, RecordTasks } from '../components/hub.jsx';
 import { fmtDate, fmtMoney, todayISO } from '../format.js';
 
 // Advanced automatically by the samples program (request → sampling,
@@ -230,6 +231,8 @@ function CompanyView({ id, sources, owners, onClose, onChanged }) {
         </ul>
       )}
 
+      <RecordTasks entityType="customer" entityId={c.id} />
+
       <div className="section-label">What happened</div>
       {!c.closed_reason && (
         <form onSubmit={addNote} className="note-form">
@@ -237,7 +240,7 @@ function CompanyView({ id, sources, owners, onClose, onChanged }) {
             <SelectInput value={note.kind} onChange={(v) => setN('kind', v)} style={{ width: 'auto' }}
               options={['call', 'email', 'meeting', 'note'].map((k) => ({ value: k, label: KIND_LABELS[k] }))} />
             <input className="input" type="date" value={note.happened_at} onChange={(e) => setN('happened_at', e.target.value)} style={{ width: 'auto' }} />
-            <input className="input" value={note.summary} onChange={(e) => setN('summary', e.target.value)} placeholder="What was said, what they need…" style={{ flex: '1 1 240px' }} />
+            <MentionInput single className="grow" value={note.summary} onChange={(v) => setN('summary', v)} placeholder="What was said, what they need… @name brings a teammate in" />
           </div>
           <div className="field-row" style={{ marginTop: 6 }}>
             <input className="input" value={note.next_step} onChange={(e) => setN('next_step', e.target.value)} placeholder="Next step (optional)" style={{ flex: '1 1 200px' }} />
@@ -260,7 +263,7 @@ function CompanyView({ id, sources, owners, onClose, onChanged }) {
                     <button className="btn small ghost tl-remove" onClick={() => removeActivity(a)} title="Remove">×</button>
                   )}
                 </div>
-                <div className="tl-text">{a.summary}</div>
+                <div className="tl-text"><MentionText text={a.summary} /></div>
               </div>
             </li>
           ))}

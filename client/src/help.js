@@ -14,9 +14,11 @@ export const ROLE_STARTS = [
     role: 'everyone',
     title: 'Everyone — your first ten minutes',
     steps: [
-      'Change your password: the key icon at the bottom of the sidebar.',
+      'Change your password: the key icon at the bottom of the sidebar. Click your name there to add your **email** — it is where your mentions, tasks and morning summary go.',
       'Start each day on the **Dashboard**. **Needs you** shows what is waiting on you, and the buttons under it start the everyday jobs.',
       'On any page, **How this page works** (top right) explains it in a minute.',
+      'Talk to the team where the work is: every company, sample, quote, invoice, spend entry and campaign has a **Discussion** and **Tasks**. Type **@** and a name to bring someone in — they get it in their **Inbox** and by email.',
+      'Your **Inbox** (top of the menu) is everything that is yours to see; **Tasks** is what is yours to do; the **Team board** is news for everyone.',
       'Looking for anything — a company, a quote number, a sample, a file, a link, a domain, a vendor? The **search box at the top of every page** finds it; press **/** from anywhere to jump to it, and Enter opens the first hit.',
       'A new lead — from the website form, a sample request, or a call — goes on **Leads & customers**. Own it, log what happens, give the next step a date.',
       'Looking for the logo files, a brochure, a shared link or one of our domains? **Assets**, near the foot of the sidebar.',
@@ -75,6 +77,64 @@ export const GUIDES = [
     rules: [
       'A tile turns red only when something late in it is yours to act on — so it is also a late line in **Needs you**. The small print on a tile is the company-wide picture.',
       'Every late sample, whoever it is waiting on, is listed on Samples under **Overdue**.',
+    ],
+  },
+  {
+    id: 'inbox', path: '/inbox', section: 'Getting around',
+    title: 'Inbox',
+    summary: 'Everything that is yours to see, in one list: someone @mentioned you, gave you a task or finished one you asked for, replied where you are part of the conversation, posted on the team board, or logged something on a lead you own.',
+    steps: [
+      'Click a line to open the thing it is about — it is marked read. **read** / **unread** on the right flips it without opening.',
+      'The number beside **Inbox** in the menu is what is unread. **Mark all read** clears it.',
+      'Mentions and tasks are also emailed to you, if your profile has an email — turn that off on your profile.',
+    ],
+    rules: [
+      'You only ever see your own inbox.',
+      'A reply reaches everyone already in that conversation, and the people the record belongs to (whoever requested the sample, drafted the quote, owns the lead).',
+    ],
+  },
+  {
+    id: 'tasks', path: '/tasks', section: 'Getting around',
+    title: 'Tasks',
+    summary: 'Something to do, by a date, about something — given to a teammate or kept for yourself. The small stuff that used to live in texts and sticky notes.',
+    steps: [
+      '**New task**: what needs doing, who it is for (you, unless you pick someone), when it is due, and — if it is about one — the company.',
+      'On a company, sample, quote, invoice or campaign, **Add a task…** at the foot of it links the task to that record.',
+      'Tick the box when it is done. Whoever asked for it hears.',
+      'Click a task to see its notes and talk about it — **@name** works here too.',
+    ],
+    rules: [
+      'A task given to someone else lands in their Inbox and their email, shows in their **Needs you** when it is due, and in their morning summary.',
+      'Whoever asked, whoever it is for, or a manager can change or finish a task; whoever asked, or a manager, can delete it.',
+      'The number beside **Tasks** in the menu is your tasks due today or late.',
+    ],
+  },
+  {
+    id: 'team', path: '/team', section: 'Getting around',
+    title: 'Team board',
+    summary: 'Updates for everyone — news, wins, questions, this week’s plan — and the team: who does what and how to reach them.',
+    steps: [
+      'Write in the box and **Post to the team**. Everyone sees it in their Inbox (and the team chat channel, if one is connected on Settings → Notify).',
+      '**Reply** under a post; the person who posted hears. **@name** brings someone in.',
+      'On the right, the team: title, email and phone from each person’s profile.',
+    ],
+    rules: [
+      'For something about one company, sample or quote, use its **Discussion** instead — it stays with the record.',
+      'Whoever posted, or a manager, can remove a post; its replies go with it.',
+    ],
+  },
+  {
+    id: 'profile', path: '/profile', section: 'Getting around',
+    title: 'Your profile',
+    summary: 'Your email, phone and what you do — how the team reaches you — and which emails you get.',
+    steps: [
+      'Open it from your name at the foot of the menu.',
+      'Add your **email**: it is where @mentions, tasks and the morning summary go. Your phone and title show on the Team board.',
+      'Untick **Email me when someone @mentions me** or the **morning email** if you would rather keep to the Inbox.',
+    ],
+    rules: [
+      'Teammates mention you as @ and your username (shown at the top of the page), or @ and your first name.',
+      'The morning email comes only on days there is something: tasks due, follow-ups due, things waiting for a manager, or unread items.',
     ],
   },
   {
@@ -257,6 +317,7 @@ export const GUIDES = [
       'Set the **spend review figure** — spend logged at or over it emails whoever ticked it. It is a heads-up, not a gate.',
       'Managers, once: connect mail. At resend.com → API Keys (the account the website’s form already uses), create a key with Sending access, paste it into **Mail service** and **Save key**. It is kept on the server and never shown again; **Remove key** takes it out.',
       '**Send a test** to check mail arrives. **Check for overdue things now** runs the morning check straight away.',
+      '**Team chat**: paste a Slack, Google Chat, Microsoft Teams or Discord channel’s incoming-webhook address and **Connect**; tick what the channel hears (a new lead, a sample request, a quote won or lost, team board posts) and **Save**. **Send a test** checks it.',
       '**The website form** shows the key aragocorminerals.com uses to send its form submissions here as leads — **Copy** it into the site’s Vercel settings as INTERNAL_LEADS_KEY. **New key** replaces it (and the site has to be given the new one).',
       'The list at the bottom is every notification the system raised, with who it went to and whether it was sent.',
     ],

@@ -9,6 +9,10 @@ const svc = require('../services');
 
 const router = express.Router();
 
+// What kind of backup this server gives: the database file itself. (The
+// Worker's comes as JSON in parts; the Users page asks first.)
+router.get('/info', requireRole('admin'), (req, res) => res.json({ kind: 'file' }));
+
 // Streams a consistent snapshot of the database (safe while the app is live —
 // VACUUM INTO produces a clean copy even in WAL mode). Admin only.
 router.get('/', requireRole('admin'), (req, res) => {
