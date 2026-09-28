@@ -171,6 +171,14 @@ form post: `company`, `name`, `email`, `phone`, `message`, `segment`,
 email), files what they wrote on its timeline, sets "reply to their enquiry"
 as the next step, and emails whoever ticked *a new lead arrives*. Any form
 tool that can send a web request works. The key can be rotated on the page.
+The company website (aragocor-site) also sends where the lead came from:
+the first visit's `utm_*` tags, `landing_page` and `referrer`, and the latest
+Google Ads click (`gclid`, or `gbraid` / `wbraid`) with `click_at` — its
+pages keep them for 90 days. They are stored per company in
+`lead_attribution` (first touch kept, a newer click replaces the old one),
+shown as **Came from** on the company, and a lead from an ad click is marked
+from Google Ads — which is what lets won business be reported back to Google
+Ads.
 
 **Sales** — invoices (created from an accepted quote or standalone), payments
 with automatic unpaid/partial/paid status and overdue flags. Sales orders are

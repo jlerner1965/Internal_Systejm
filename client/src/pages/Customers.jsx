@@ -91,6 +91,21 @@ function CompanyForm({ initial, sources, owners, onClose, onSaved }) {
 }
 
 // One company: everything about it and everything that happened with it.
+// Where the lead came from: the ad click and the first visit's campaign tags.
+function Attribution({ a }) {
+  const clicked = a.gclid || a.gbraid || a.wbraid;
+  const from = clicked ? 'Google Ads' : a.utm_source ? `${a.utm_source}${a.utm_medium ? ` / ${a.utm_medium}` : ''}` : 'the website';
+  return (
+    <>
+      {clicked ? <Badge kind="info" title={`Ad click ${fmtDate(a.click_at)} — reported back to Google Ads when this becomes business`}>{from}</Badge> : from}
+      {a.utm_campaign && <> · campaign <strong>{a.utm_campaign}</strong></>}
+      {a.utm_term && <> · searched “{a.utm_term}”</>}
+      {a.landing_page && <> · landed on <code>{a.landing_page}</code></>}
+      {clicked && a.click_at && <span className="dim"> · clicked {fmtDate(a.click_at)}</span>}
+    </>
+  );
+}
+
 function CompanyView({ id, sources, owners, onClose, onChanged }) {
   const { user, can } = useAuth();
   const { data: c, error, reload } = useLoad(() => api(`/customers/${id}`), [id]);
@@ -164,6 +179,7 @@ function CompanyView({ id, sources, owners, onClose, onChanged }) {
       {c.closed_reason && <div className="banner warn">Not a fit — {c.closed_reason} <span className="dim">({fmtDate(c.closed_at)})</span></div>}
       <dl className="kv">
         {c.ask && <><dt>Asked for</dt><dd style={{ fontWeight: 400 }}>{c.ask}</dd></>}
+        {c.attribution && <><dt>Came from</dt><dd style={{ fontWeight: 400 }}><Attribution a={c.attribution} /></dd></>}
         <dt>Next step</dt>
         <dd style={{ fontWeight: 400 }}>
           {c.next_step
