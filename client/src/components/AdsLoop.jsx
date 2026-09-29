@@ -185,7 +185,7 @@ export function AdsConnection({ status, onChanged }) {
               the search terms, and which campaign and keyword every lead came from. It also tells Google which clicks became
               business — a lead that qualified, a sample shipped, a quote accepted, a customer who paid — so Google’s bidding
               goes after buyers, not form fills. No developer token or agency needed: a script pasted into Google Ads does it,
-              about fifteen minutes’ work.
+              and sets up the rest of the account by itself — about five minutes’ work.
             </p>
             {can('manager')
               ? <button className="btn primary" onClick={() => setOpen(true)}>Connect Google Ads</button>

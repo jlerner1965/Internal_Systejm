@@ -21,14 +21,15 @@ export function adsScript({ url, key }) {
  *    terms, and the campaign / ad group / keyword behind each lead's click —
  *    and whether auto-tagging is on and the conversion actions exist, which
  *    the system's Setup page checks.
- * * 3. Sets the account up for the uploads, if it is not already: makes the
+ * 3. Sets the account up for the uploads, if it is not already: makes the
  *    conversion actions they go to - as secondary actions, reported but not
  *    bid for until you make one primary - and turns auto-tagging on. It
  *    never changes or removes anything that is already there, and a Preview
  *    only says what it would do.
  *
  * The key below is this script's password to the system. Keep it out of
- * email and chat; a new key (Marketing -> Google Ads -> Connection) retires it.
+ * email and chat; a new key (Marketing -> Google Ads -> Script & settings)
+ * retires it.
  */
 var SYSTEM_URL = ${JSON.stringify(url)};
 var KEY = ${JSON.stringify(key)};
