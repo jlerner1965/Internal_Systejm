@@ -90,5 +90,13 @@ jobs:
       - name: Migration rehearsal
         working-directory: worker
         # The script reads GITHUB_EVENT_NAME and the event payload to find the
-        # base commit, and writes its own annotation when something is wrong.
-        run: npm run check:migrations
+        # base commit, and writes its own annotation when something is wrong;
+        # the fallback below covers a crash before it could.
+        run: |
+          if ! npm run check:migrations 2>&1 | tee rehearsal.log; then
+            if ! grep -q '^::error' rehearsal.log; then
+              reason=$(grep -m1 -iE 'error' rehearsal.log || tail -n 3 rehearsal.log | tr '\n' ' ')
+              echo "::error title=Migration rehearsal::${reason:0:400}"
+            fi
+            exit 1
+          fi

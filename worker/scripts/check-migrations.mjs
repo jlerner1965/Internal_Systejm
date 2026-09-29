@@ -44,6 +44,9 @@ function fail(message, file) {
   cleanup();
   process.exit(1);
 }
+// Whatever goes wrong outside the checks below (a tool missing, say) is
+// still reported the same way, never as a bare stack trace.
+process.on('uncaughtException', (err) => fail(`unexpected error: ${err.message}`));
 
 // ---- 1. the base commit -----------------------------------------------------
 function baseRef() {

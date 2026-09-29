@@ -396,7 +396,7 @@ script (or `GA_SERVICE_ACCOUNT_JSON` / a file path in
 `GA_SERVICE_ACCOUNT_FILE` on the server, which wins). With both, the key-file
 pull waits while the script is sending (its latest run, in the last 36 hours,
 went through; a script that only sends problems does not hold it back). The GA4 property id
-(555034543) is preset by `worker/patches/live.sql` and editable on the page. Either way: the last 13 months by month —
+(555034543) is preset by migration `worker/migrations/0001_carry_over_live_sql.sql` and editable on the page. Either way: the last 13 months by month —
 users, sessions, views, engagement rate, key events and the top traffic
 sources — the last 90 days by day, and each month's top pages with the
 enquiries they led to (`server/src/ga4.js`, mirrored in the Worker; every run

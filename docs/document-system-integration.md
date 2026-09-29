@@ -164,6 +164,11 @@ Run the action with **`seed: skip`** (a data-preserving update). Empty
 `patches/live.sql` in a follow-up commit once applied, per the convention in
 `worker/DEPLOY.md`.
 
+*Historical note (29 Sep 2026): this shipped on 2 Sep 2026 in deploy runs 26
+and 27. Since then the pipeline has changed: deploys run from `main` by
+themselves with no inputs, `patches/live.sql` is gone, and a change to an
+existing table is a file in `worker/migrations/`. See `worker/DEPLOY.md`.*
+
 Both statements in the patch are idempotent; a re-run changes nothing.
 
 Validated before proposing: a replica of the live database (schema at the
@@ -537,6 +542,8 @@ npx wrangler d1 execute aragocor --remote -y --file patches/live.sql
 ```
 
 or the **Deploy to Cloudflare** action with `seed: skip`, which does both.
+*(Historical: since 29 Sep 2026 the action has no inputs and `patches/live.sql`
+no longer exists; the mechanism is `worker/migrations/`, see `worker/DEPLOY.md`.)*
 
 ---
 

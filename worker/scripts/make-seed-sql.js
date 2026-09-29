@@ -111,5 +111,7 @@ if (mode === 'clean') {
 } else if (mode === 'real') {
   console.log('real master data; temp passwords <name>123 — for a hand-built replica only, never the live database');
 } else {
-  console.log('demo logins unchanged: admin/admin123, donald/donald123, amit/amit123, shane/shane123, nick/nick123, andrew/andrew123');
+  // Not printed: the deploy runs this for schema.sql, and its log should
+  // never show a login. The demo passwords are DEMO_PASSWORDS above.
+  console.log('demo logins unchanged (DEMO_PASSWORDS in this script)');
 }

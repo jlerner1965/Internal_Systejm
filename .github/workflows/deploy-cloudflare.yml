@@ -123,7 +123,9 @@ jobs:
           # (what Rollback returns to) and the D1 Time Travel bookmark (a restore
           # point for the data, only ever used by hand). Either missing, the run
           # stops here, before any change.
-          VERSION=$(npx wrangler deployments list --json 2>/dev/null | node -e '
+          # `|| true` on each read: under set -e a failing wrangler would end the
+          # step before the annotation below could say why.
+          VERSION=$({ npx wrangler deployments list --json 2>/dev/null || true; } | node -e '
             let d = ""; process.stdin.on("data", (c) => d += c).on("end", () => {
               try {
                 const list = JSON.parse(d.slice(d.indexOf("[")));
@@ -134,7 +136,7 @@ jobs:
                 process.stdout.write(v.version_id || "");
               } catch { process.stdout.write(""); }
             })')
-          BOOKMARK=$(CLOUDFLARE_API_TOKEN="$CF_D1_TOKEN" npx wrangler d1 time-travel info aragocor --json 2>/dev/null | node -e '
+          BOOKMARK=$({ CLOUDFLARE_API_TOKEN="$CF_D1_TOKEN" npx wrangler d1 time-travel info aragocor --json 2>/dev/null || true; } | node -e '
             let d = ""; process.stdin.on("data", (c) => d += c).on("end", () => {
               try {
                 const j = JSON.parse(d.slice(d.indexOf("{")));
@@ -180,7 +182,11 @@ jobs:
           # schema.sql is all CREATE … IF NOT EXISTS: new tables and indexes
           # arrive here, and an existing table is left alone. A failure fails
           # the run; there is no "skipped" any more.
-          node --disable-warning=ExperimentalWarning scripts/make-seed-sql.js
+          if ! node --disable-warning=ExperimentalWarning scripts/make-seed-sql.js > seed-gen.log 2>&1; then
+            echo "::error title=Schema::could not generate schema.sql: $(tail -n 3 seed-gen.log | tr '\n' ' ')"
+            exit 1
+          fi
+          grep 'schema.sql written' seed-gen.log
           if ! npx wrangler d1 execute aragocor --remote -y --file schema.sql 2>&1 | tee schema.log; then
             reason=$(grep -m1 -iE 'error|✘' schema.log || tail -n 3 schema.log | tr '\n' ' ')
             echo "::error title=Schema::${reason:0:400}"
@@ -197,7 +203,11 @@ jobs:
           if echo "$SECRETS" | grep -q 'JWT_SECRET'; then
             echo "JWT_SECRET is set"
           else
-            openssl rand -hex 32 | npx wrangler secret put JWT_SECRET
+            if ! openssl rand -hex 32 | npx wrangler secret put JWT_SECRET 2>&1 | tee secret.log; then
+              reason=$(grep -m1 -iE 'error|✘' secret.log || tail -n 3 secret.log | tr '\n' ' ')
+              echo "::error title=Session secret::JWT_SECRET was missing and could not be set: ${reason:0:300}"
+              exit 1
+            fi
             echo "JWT_SECRET was missing and has been set"
           fi
 
