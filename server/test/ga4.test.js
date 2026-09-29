@@ -140,6 +140,7 @@ test('unset, the status says so and a sync is a logged no-op', async () => {
   const status = (await andrew('GET', '/marketing/ga/status')).body;
   assert.equal(status.configured, false);
   assert.equal(status.account_email, null);
+  assert.equal(status.mode, null, 'neither a key file nor the Google script');
   const r = await ga4.sync({ env: {} });
   assert.equal(r.ok, false);
   assert.match(r.message, /No Google key file/);
@@ -185,6 +186,7 @@ test('a pull fills the months, keeps a person’s notes, stores the days and the
 
   const status = ga4.status(ENV);
   assert.equal(status.configured, true);
+  assert.equal(status.mode, 'key');
   assert.equal(status.last_run.ok, 1);
   assert.match(status.last_run.message, /2 months, 3 days, 21 page rows/);
 

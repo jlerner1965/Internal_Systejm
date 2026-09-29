@@ -252,7 +252,8 @@ export const GUIDES = [
     title: 'Website analytics',
     summary: 'How the website did — visitors, how they found us, the enquiries it brought in, the last 90 days by day and the pages people read — pulled from Google Analytics every morning once it is connected. It is the Website analytics tab of Marketing.',
     steps: [
-      'The **Google Analytics** card says whether it is connected. Connecting is once, by a manager: the card lists the four steps in Google (about ten minutes), then **Upload the key file** it downloads. The property id (555034543) is already filled in. After that the page fills itself in each morning, and a manager can press **Sync now** at any time.',
+      'The **Google Analytics** card says whether it is connected. Connecting is once, by a manager, with a **Google script** — no key file: **Copy the script**, paste it into a new project at script.google.com, add the **Google Analytics Data API** under Services, and run **setUp** as the Google account that can see Google Analytics. The card lists the steps (about five minutes). After that it sends the figures every morning by itself. The property id (555034543) is already filled in.',
+      'The card also takes a Google service-account **key file** instead, collapsed under the script. Google organisations made since May 2024 block key files by default (“Service account key creation is disabled”) — then use the script. With a key file a manager can press **Sync now** at any time. To move from the script to a key file, press **stop using the script** first.',
       'Until it is connected, **Add a month by hand** early each month and copy last month’s figures; **Typing a month in by hand**, on the page, says where each one is in Google Analytics.',
       'The tiles set the latest month against the month before: green is better, red is worse, and the arrow says which way it moved.',
       '**Users by day** shows the last 90 days, with this week against last; **Top pages** is last month’s most-read pages and the enquiries each brought.',
@@ -352,7 +353,7 @@ export const GUIDES = [
       'Starter passwords are the one step the system cannot see: once everyone has their own, an admin presses **Confirm**.',
     ],
     rules: [
-      'A step can turn amber after it was done — the last email failed, the Google Ads script stopped, a conversion action was renamed. The page says what changed; managers see it in **Needs you** too.',
+      'A step can turn amber after it was done — the last email failed, the Google Ads or Google Analytics script stopped, a conversion action was renamed. The page says what changed; managers see it in **Needs you** too.',
       'The Google Ads script also sets the account up and checks it for Setup: it makes any of the four conversion actions that are missing, by their exact names, and turns auto-tagging on — never changing what is already there.',
     ],
   },

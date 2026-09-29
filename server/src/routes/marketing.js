@@ -190,7 +190,8 @@ approvedAdSpend.get('/', (req, res) => {
 
 // ---- Google Analytics, pulled (ga4.js) ------------------------------------
 // Status for the page, the property id (a setting, not a secret), the daily
-// trend and top pages the sync stored, and a manager's "Sync now".
+// trend and top pages the sync stored, and a manager's "Sync now" — or,
+// with no key file, the Google script's key.
 const ga = express.Router();
 ga.get('/status', (req, res) => res.json(ga4.status()));
 ga.put('/settings', requireRole('manager'), (req, res) => {
@@ -212,6 +213,14 @@ ga.put('/key', requireRole('manager'), async (req, res) => {
 });
 ga.delete('/key', requireRole('manager'), (req, res) => {
   keys.clearKey('ga_service_account');
+  res.json(ga4.status());
+});
+// The Google script's key, for a manager setting it up (routes/ga4.js takes the calls).
+ga.get('/setup', requireRole('manager'), (req, res) => res.json({ key: ga4.scriptKey(true), path: '/api/ga4/push' }));
+ga.post('/setup/rotate', requireRole('manager'), (req, res) => res.json({ key: ga4.rotateScriptKey(req.user.id), path: '/api/ga4/push' }));
+// Stop using the script: its key stops working, and the page no longer counts it as connected.
+ga.delete('/setup', requireRole('manager'), (req, res) => {
+  ga4.disconnectScript();
   res.json(ga4.status());
 });
 ga.post('/sync', requireRole('manager'), async (req, res) => {

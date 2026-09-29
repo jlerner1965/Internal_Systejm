@@ -53,9 +53,9 @@ const HOW = {
     'Settings → Notify → The website form → New key, so the old one — which any preview deployment could read — stops working. Give the new one to any other form tool that sends here.',
   ],
   analytics: [
-    'At console.cloud.google.com: a project → enable the Google Analytics Data API → a service account → Keys → Add key → JSON.',
-    'Google Analytics → Admin → Property access management: add the service account’s email as a Viewer.',
-    'Marketing → Website analytics → Upload the key file, then Sync now.',
+    'Marketing → Website analytics → Copy the script. No key file needed.',
+    'script.google.com → New project → paste it over what is there → Save; on the left, Services → + → Google Analytics Data API → Add.',
+    'Pick setUp in the function menu → Run → Review permissions → the Google account that can see Google Analytics (not verified? Advanced → Go to …) → tick Select all → Continue. It then runs every morning by itself.',
   ],
   ads: [
     'Marketing → Google Ads → Connect Google Ads → Copy the script.',

@@ -17,13 +17,17 @@ winter.
 |---|---|---|---|
 | 10:00, 11:00 | 3am, 4am | Nightly backup into R2, a part an hour; old copies pruned | Settings → Users & Access → Nightly backups |
 | 13:00 | 6am | Notifications sweep: samples waiting, quotes unanswered, invoices overdue, domains lapsing, Google Ads stopped | Settings → Notify → the log |
-| 14:00 | 7am | Google Analytics pull | Marketing → Website analytics |
+| 14:00 | 7am | Google Analytics pull, only with a key file and not while the Google script is sending | Marketing → Website analytics |
 | 15:00 | 8am | Morning digest to each person who wants it | Settings → Notify → the log |
 | 16:00 | 9am | Going-cold nudges to lead owners | Each owner's Inbox |
 | 21:00 | 2pm | Notifications sweep again | Settings → Notify → the log |
 
-Two things run outside the Worker:
+Three things run outside the Worker:
 
+- **The Google Analytics script**, every morning between 6 and 7 at
+  script.google.com, as the Google account that set it up. It reads the
+  website's figures and sends them in — no key file. See Marketing → Website
+  analytics → the Google Analytics card.
 - **The Google Ads script**, once a day inside the Google Ads account. It sends
   spend, search terms and click details, and uploads won business as offline
   conversions. See Marketing → Google Ads → the connection card.
@@ -39,14 +43,14 @@ there is a copy of the database file in `DATA_DIR/backups`.
 
 **Settings → Setup** in the system checks every one of these live, ticking each
 as it is done and turning it amber if it stops (an email that failed, the Google
-Ads script gone quiet, a conversion action renamed) — start there. Managers see
-the steps left in **Needs you** on the dashboard.
+Ads or Google Analytics script gone quiet, a conversion action renamed) — start
+there. Managers see the steps left in **Needs you** on the dashboard.
 
 | What | Where | Who |
 |---|---|---|
 | Mail: the Resend key and the sender address | Settings → Notify | a manager |
 | The website: nothing to copy. It proves itself with a token Vercel signs for each request — production deployments of **aragocor-buddy-finder** (team ARProject; it builds aragocor-site and serves www.aragocorminerals.com) only — and Setup ticks when its morning check comes in. Once it does, one step is left from the days of the key: delete `INTERNAL_LEADS_KEY` in Vercel → aragocor-buddy-finder → Settings → Environment Variables, from every environment, redeploy, then press **New key** on Settings → Notify. Until then any preview deployment — built from any branch — can read the old key and get in with it, and Setup says so. The key on Settings → Notify is then only for other form tools (Wix, Zapier and the like) | Settings → Setup; then Vercel and Settings → Notify, once | an admin, plus Vercel access |
-| Google Analytics: upload the service-account key file (the GA4 property, 555034543, is preset) | Marketing → Website analytics | a manager |
+| Google Analytics: the Google script — Copy the script, paste it into a new project at script.google.com, add the Google Analytics Data API under Services, run setUp. No key file: Google organisations made since May 2024 block them by default. A service-account key file still works where it is allowed, under the script on the same card (the GA4 property, 555034543, is preset) | Marketing → Website analytics | a manager, as a Google account that can see Google Analytics |
 | Google Ads: the script pasted in and set to run daily. On its first run it makes the four conversion actions (secondary: reported, not bid for, until you make one primary) and turns auto-tagging on | Marketing → Google Ads → Connect Google Ads | a manager, plus Google Ads access |
 | Team chat (optional): a Slack, Google Chat, Teams or Discord webhook | Settings → Notify | a manager |
 | Each person: their email (for mentions, the digest, and replies to quotes they send) and the app on their phone | Their profile (their name, bottom of the menu) | everyone |
@@ -83,8 +87,18 @@ the steps left in **Needs you** on the dashboard.
   for Preview, where any branch's code can read it: delete it and press **New
   key** (Setup warns until both are done). Leads from other form tools use the
   key on Settings → Notify; after **New key** there, give them the new one.
-- **Google Analytics shows a failed pull.** The service account's email (shown
-  on the card) must be a Viewer on the GA4 property.
+- **Google Analytics shows a failed pull, or the script has gone quiet.** With
+  the Google script: open it at script.google.com → the project →
+  **Executions**, and read the last run. "not added to this project" means the
+  Google Analytics Data API is missing under Services; a 401 means the key was
+  changed — copy the script again and paste it over the old one; a permission
+  error means the Google account that ran setUp can no longer see the GA4
+  property. Run setUp again after any fix (it keeps one daily run). "has not
+  sent anything yet" after a restore means the script's key was left out of the
+  backup — copy the script again and paste it over the old one. To move to a key
+  file, **stop using the script** on the card first. With a key file: the
+  service account's email (shown on the card) must be a Viewer on the GA4
+  property.
 - **The latest nightly backup is more than two days old** (Users & Access warns).
   Take one by hand with **Download backup** right away. Then look at the Worker
   in the Cloudflare dashboard: Workers & Pages → aragocor → Logs, and its
@@ -128,7 +142,9 @@ Three layers, from quickest to most complete:
    back whole and every reference holds.
 
    A backup leaves out, on purpose:
-   - the keys for outside services (set them again on the pages above);
+   - the keys for outside services (set them again on the pages above; the
+     Google Analytics script is copied again from its card and pasted over the
+     old one);
    - the sign-in back-off;
    - the mail log;
    - what the nightly pulls fill in again by themselves.

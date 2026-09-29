@@ -15,7 +15,8 @@ itself and when, what to connect once, what to do when something looks wrong,
 and how to get everything back: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 **Settings → Setup** in the app checks each connection live (`server/src/setup.js`,
 mirrored in the Worker; `GET /api/setup`) — email, alert recipients, website
-leads arriving since the key last changed, Google Analytics, the Google Ads
+leads arriving since the key last changed, Google Analytics (by the Google
+script or a key file, and whether the script has gone quiet), the Google Ads
 script and what it finds in the account (the four conversion actions by their
 exact names, near misses named, auto-tagging — the script makes whichever are
 missing, secondary, and turns auto-tagging on), nightly backups, the team's
@@ -365,16 +366,38 @@ generated under. Integration notes and open items:
 [docs/document-system-integration.md](docs/document-system-integration.md).
 
 **Marketing** — the website and Google Ads, a tab each, month by month. *Website
-analytics* pulls itself from Google Analytics every morning once a Google
-service account key is set — a manager uploads the key file on the page, which
-lists the four steps in Google (or `GA_SERVICE_ACCOUNT_JSON` / a file path in
-`GA_SERVICE_ACCOUNT_FILE` on the server, which wins); the GA4 property id
-(555034543) is preset by `worker/patches/live.sql` and editable on the page: the last 13 months by month —
+analytics* fills itself in from Google Analytics every morning once connected.
+The way in is a **Google script, with no key file** — Google organisations made
+since May 2024 block service-account key files by default
+(`iam.managed.disableServiceAccountKeyCreation`, "Service account key creation
+is disabled"), and turning that off would weaken them. A manager copies the
+script from the page (`client/src/analyticsScript.js`, generated with this
+system's address and its own key, `ga_script_key`, rotatable, never in a
+backup), pastes it into a new project at script.google.com, adds the Google
+Analytics Data API under Services and runs `setUp` as the Google account that
+can see the property. `setUp` sends the figures once and sets one daily run of
+`sync` (6–7am). Each run `GET`s `/api/ga4/push` (header `X-GA-Key`, no session;
+exempt from the same-origin check like the Ads script) for the property id and
+the four report requests, runs them through Apps Script's `AnalyticsData`
+service, and `POST`s Google's answers back — checked (exactly the dimensions
+and metrics asked for, each where it belongs, at most 5000 rows a report, each
+month, day, source or page once, only the months and days a pull asks for, the body read to 4 MB at most even when
+sent in pieces), then stored by the same code as a key-file pull, with the
+Google account it read as. A report Google refuses, or figures that could not
+be stored, are logged as a problem and the others still land. A manager can
+**stop using the script** on the page, which retires its key.
+The older way still works: a Google service account key — a manager uploads the
+key file on the page, where its four steps in Google are collapsed under the
+script (or `GA_SERVICE_ACCOUNT_JSON` / a file path in
+`GA_SERVICE_ACCOUNT_FILE` on the server, which wins). With both, the key-file
+pull waits while the script is sending (its latest run, in the last 36 hours,
+went through; a script that only sends problems does not hold it back). The GA4 property id
+(555034543) is preset by `worker/patches/live.sql` and editable on the page. Either way: the last 13 months by month —
 users, sessions, views, engagement rate, key events and the top traffic
 sources — the last 90 days by day, and each month's top pages with the
 enquiries they led to (`server/src/ga4.js`, mirrored in the Worker; every run
-is logged, a failed pull is a line on the page, not a broken morning, and a
-manager can **Sync now**). Until it is connected the same months are typed in
+is logged, a failed pull is a line on the page, not a broken morning, and with
+a key file a manager can **Sync now**). Until it is connected the same months are typed in
 by hand, with the exported report (PDF, CSV, Excel or an image) filed in the
 Documents vault and a link to the live report; a person's notes survive the
 pull. The latest month is set against the month before, each change signed

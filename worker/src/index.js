@@ -31,6 +31,7 @@ import { morningJob } from './morning.js';
 import leadsRoutes from './routes/leads.js';
 import inboundRoutes from './routes/inbound.js';
 import { sync as adsSync, router as adsRoutes } from './routes/ads.js';
+import { push as gaPush } from './routes/ga4.js';
 import setupRoutes from './routes/setup.js';
 
 const app = new Hono();
@@ -65,9 +66,11 @@ app.use('/api/*', async (c, next) => {
 // empty body stream rather than none, so the label is what is checked.
 app.use('/api/*', async (c, next) => {
   // The website's form posts from another origin, with its own key (routes/inbound.js);
-  // so does the Google Ads script, from Google's servers (routes/ads.js).
+  // so do the Google Ads and Google Analytics scripts, from Google's servers
+  // (routes/ads.js, routes/ga4.js).
   const pathname = new URL(c.req.url).pathname;
-  const keyed = pathname.startsWith('/api/inbound/') || pathname === '/api/ads/sync' || pathname === '/api/ads/sync/';
+  const keyed = pathname.startsWith('/api/inbound/') || pathname === '/api/ads/sync' || pathname === '/api/ads/sync/'
+    || pathname === '/api/ga4/push' || pathname === '/api/ga4/push/';
   if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) && !keyed) {
     const site = c.req.header('Sec-Fetch-Site');
     if (site && site !== 'same-origin' && site !== 'none') {
@@ -85,6 +88,7 @@ app.get('/api/health', (c) => c.json({ ok: true }));
 app.route('/api/auth', authRoutes);
 app.route('/api/inbound', inboundRoutes);
 app.route('/api/ads/sync', adsSync);
+app.route('/api/ga4/push', gaPush);
 
 // Everything below requires a session.
 app.use('/api/*', authRequired);

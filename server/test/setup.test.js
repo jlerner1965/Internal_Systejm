@@ -213,7 +213,7 @@ test('the Worker’s checks say exactly the same', async () => {
     mailKey: true, sender: 'AragoCor System <system@aragocorminerals.com>', lastMail: { status: 'failed', error: 'domain not verified' }, lastSent: '2031-06-01 10:00:00',
     recipients: [{ name: 'Andrew', events: ['lead.new'] }, { name: 'Nick', events: ['spend.over'] }],
     inboundLast: '2031-06-02 10:00:00', inboundKeyAt: '2031-06-03 10:00:00',
-    ga: { account_email: 'svc@x.iam.gserviceaccount.com', property_id: '555034543', configured: true, last_run: { ok: 1, ran_at: '2031-06-04 14:00:00', message: 'ok' } },
+    ga: { mode: 'key', account_email: 'svc@x.iam.gserviceaccount.com', property_id: '555034543', configured: true, last_run: { ok: 1, ran_at: '2031-06-04 14:00:00', message: 'ok' } },
     ads: {
       connected: true, last_run: { ok: 1, ran_at: new Date().toISOString().slice(0, 19).replace('T', ' '), message: 'ok' }, account: { name: 'AragoCor', id: '1-2-3' },
       checks: { auto_tagging: false, actions: [{ key: 'qualified', name: 'AragoCor - Qualified lead', found: false, ok: false }] },
@@ -275,6 +275,22 @@ test('the Worker’s checks say exactly the same', async () => {
   assert.deepEqual(worker.composeSetup(probed), composeSetup(probed));
   assert.equal(composeSetup(probed).items.find((i) => i.key === 'website').detail, 'The website’s form reaches the system — Vercel signs each request, so there is no key to keep in step');
   assert.equal(inboundFacts(rows({ inbound_last_at: '2031-06-04 12:00:00', inbound_last_via: 'key' })).inboundVia, 'key', 'no check yet: the lead’s');
+  // Google Analytics through the Google script: done while it sends, a look once it goes quiet.
+  const sqlAgo = (h) => new Date(Date.now() - h * 36e5).toISOString().slice(0, 19).replace('T', ' ');
+  const script = { mode: 'script', account_email: null, script_account: 'shane@aragocorminerals.com', property_id: '555034543', configured: true };
+  const fresh = { ...facts, ga: { ...script, last_run: { ok: 1, ran_at: sqlAgo(2), message: 'ok' } } };
+  const quiet = { ...facts, ga: { ...script, last_run: { ok: 1, ran_at: sqlAgo(40), message: 'ok' } } };
+  const unset = { ...facts, ga: { mode: null, account_email: null, script_account: null, property_id: '555034543', configured: false, last_run: null } };
+  // The account it sent as, but no run of it here — as after restoring a backup.
+  const unheardGa = { ...facts, ga: { ...script, last_run: null } };
+  for (const f of [fresh, quiet, unset, unheardGa]) assert.deepEqual(worker.composeSetup(f), composeSetup(f));
+  const ga = (f) => composeSetup(f).items.find((i) => i.key === 'analytics');
+  assert.deepEqual([ga(fresh).state, ga(fresh).detail], ['done', 'Reading through the Google script, as shane@aragocorminerals.com']);
+  assert.equal(ga(quiet).state, 'warn');
+  assert.match(ga(quiet).detail, /has not sent anything for over a day — script\.google\.com → the project → Executions/);
+  assert.deepEqual([ga(unset).state, ga(unset).detail], ['todo', 'Not connected yet — a Google script connects it, no key file needed']);
+  assert.deepEqual([ga(unheardGa).state, ga(unheardGa).detail], ['warn', 'The Google script has not sent anything yet — copy it again, paste it over the old one at script.google.com and run setUp']);
+  assert.equal(ga(facts).detail, 'Reading as svc@x.iam.gserviceaccount.com');
   const words = composeSetup(facts).items.map((i) => `${i.key}:${i.state}`);
   assert.deepEqual(words, ['mail:warn', 'alerts:done', 'website:warn', 'analytics:done', 'ads:done', 'ads_actions:warn', 'backups:warn', 'emails:todo', 'passwords:todo', 'chat:done', 'my_email:todo']);
 });
