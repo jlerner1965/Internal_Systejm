@@ -308,12 +308,19 @@ export async function inboundKey() {
   return rotateInboundKey(null);
 }
 
-/** When the website last got a lead through — Setup checks the form still reaches here. */
-export async function noteInboundArrival() {
-  await run(
-    `INSERT INTO settings (key, value, updated_at) VALUES ('inbound_last_at', datetime('now'), datetime('now'))
-     ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
-  );
+// When the website last got a lead through, and how it proved itself ('vercel'
+// or 'key') — Setup checks the form still reaches here. One query for both.
+const NOTE_INBOUND_SQL = `
+  INSERT INTO settings (key, value, updated_at) VALUES (?, datetime('now'), datetime('now')), (?, ?, datetime('now'))
+  ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`;
+
+export async function noteInboundArrival(via = 'key') {
+  await run(NOTE_INBOUND_SQL, 'inbound_last_at', 'inbound_last_via', via);
+}
+
+/** The website's daily check came in (POST /api/inbound/check): it reaches here, and nothing is made. */
+export async function noteInboundCheck(via) {
+  await run(NOTE_INBOUND_SQL, 'inbound_checked_at', 'inbound_checked_via', via);
 }
 
 export async function rotateInboundKey(userId) {

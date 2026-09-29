@@ -6,7 +6,7 @@
 //
 // Only one step is taken on trust: nobody still signing in with a starter
 // password, which an admin confirms by hand. Nothing here ever shows a key.
-const { get } = require('./db');
+const { get, all } = require('./db');
 const keys = require('./keys');
 const notify = require('./notify');
 const ga4 = require('./ga4');
@@ -71,15 +71,19 @@ function composeSetup(f) {
         : 'Nobody gets alerts yet — add the people who should',
   });
 
-  // The website's form reaches here: a lead has arrived since the key last changed.
-  const rotatedSince = f.inboundLast && f.inboundKeyAt && f.inboundKeyAt > f.inboundLast;
+  // The website reaches here: a lead, or its daily check. It proves itself with
+  // a token Vercel signs; the key only matters if that is how it last came in.
+  const heard = [f.inboundLast, f.inboundCheckedAt].filter(Boolean).sort().pop() || null;
+  const signed = f.inboundVia === 'vercel';
+  const rotatedSince = heard && !signed && f.inboundKeyAt && f.inboundKeyAt > heard;
   add({
     key: 'website', group: 'essentials', title: 'Website leads arrive', link: '/notify', link_label: 'Settings → Notify',
-    state: !f.inboundLast ? 'todo' : rotatedSince ? 'warn' : 'done',
-    detail: !f.inboundLast ? 'No lead has come from the website yet — set INTERNAL_LEADS_KEY on Vercel, then send the site’s form a test'
+    state: !heard ? 'todo' : rotatedSince ? 'warn' : 'done',
+    detail: !heard ? 'The website has not reached the system yet — it checks in by itself each morning, and this ticks when it does'
       : rotatedSince ? 'The key was changed after the last website lead — put the new one in INTERNAL_LEADS_KEY on Vercel'
-        : 'The website’s form reaches the system',
-    at: f.inboundLast, at_label: 'last lead',
+        : signed ? 'The website’s form reaches the system — Vercel signs each request, so there is no key to keep in step'
+          : 'The website’s form reaches the system',
+    at: heard, at_label: 'last heard from',
   });
 
   // Google Analytics.
@@ -178,6 +182,20 @@ function composeSetup(f) {
   return { items, done, total: counted.length, left: counted.length - done };
 }
 
+// When the website last came in with a lead and with its daily check, and how
+// the more recent of the two proved itself. One query.
+const INBOUND_SQL = `SELECT key, value FROM settings WHERE key IN ('inbound_last_at', 'inbound_last_via', 'inbound_checked_at', 'inbound_checked_via')`;
+function inboundFacts(rows) {
+  const s = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  const last = s.inbound_last_at || null;
+  const checked = s.inbound_checked_at || null;
+  return {
+    inboundLast: last,
+    inboundCheckedAt: checked,
+    inboundVia: (checked && (!last || checked > last) ? s.inbound_checked_via : s.inbound_last_via) || null,
+  };
+}
+
 function setupStatus(user) {
   const lastMail = get(`SELECT status, error, created_at FROM notifications WHERE status IN ('sent', 'failed') ORDER BY id DESC LIMIT 1`);
   const lastSent = get(`SELECT created_at FROM notifications WHERE status = 'sent' ORDER BY id DESC LIMIT 1`);
@@ -188,7 +206,7 @@ function setupStatus(user) {
     lastMail: lastMail || null,
     lastSent: lastSent?.created_at || null,
     recipients: notify.recipients().filter((r) => r.active),
-    inboundLast: notify.setting('inbound_last_at') || null,
+    ...inboundFacts(all(INBOUND_SQL)),
     inboundKeyAt: inboundKey?.updated_at || null,
     ga: ga4.status(),
     ads: ads.status(),

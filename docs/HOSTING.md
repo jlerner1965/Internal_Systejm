@@ -247,6 +247,7 @@ then set `COOKIE_SECURE=1` and `TRUST_PROXY=1` in `docker-compose.yml` and
 | `TRUST_PROXY` | `0` | Set `1` behind a reverse proxy / hosted platform so rate limiting sees real IPs |
 | `SEED_DEMO` | `1` | `0` = clean start: empty system + one `admin` account |
 | `ADMIN_PASSWORD` | generated & printed in logs | Admin password for the clean start (min 8 chars) |
+| `WEBSITE_OIDC_ISSUER`, `WEBSITE_OIDC_AUDIENCE`, `WEBSITE_OIDC_SUBJECTS` | Vercel team arp-roject; production of aragocor-buddy-finder only | Whose Vercel-signed token the website form is taken on (subjects comma-separated); not secrets |
 
 ## Backups
 

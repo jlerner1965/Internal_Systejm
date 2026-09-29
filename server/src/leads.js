@@ -325,19 +325,27 @@ function reopenCompany(customerId, userId) {
 
 // ---- the inbound form -----------------------------------------------------------
 // A website form (or anything else that can POST JSON) creates or updates a
-// lead. The key is made once and shown on Settings → Notify.
+// lead. The website proves itself with a token Vercel signs (website-token.js);
+// other form tools use the key, made once and shown on Settings → Notify.
 function inboundKey() {
   const row = get(`SELECT value FROM settings WHERE key = 'inbound_key'`);
   if (row) return row.value;
   return rotateInboundKey(null);
 }
 
-/** When the website last got a lead through — Setup checks the form still reaches here. */
-function noteInboundArrival() {
-  run(
-    `INSERT INTO settings (key, value, updated_at) VALUES ('inbound_last_at', datetime('now'), datetime('now'))
-     ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
-  );
+// When the website last got a lead through, and how it proved itself ('vercel'
+// or 'key') — Setup checks the form still reaches here.
+const NOTE_INBOUND_SQL = `
+  INSERT INTO settings (key, value, updated_at) VALUES (?, datetime('now'), datetime('now')), (?, ?, datetime('now'))
+  ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`;
+
+function noteInboundArrival(via = 'key') {
+  run(NOTE_INBOUND_SQL, 'inbound_last_at', 'inbound_last_via', via);
+}
+
+/** The website's daily check came in (POST /api/inbound/check): it reaches here, and nothing is made. */
+function noteInboundCheck(via) {
+  run(NOTE_INBOUND_SQL, 'inbound_checked_at', 'inbound_checked_via', via);
 }
 
 function rotateInboundKey(userId) {
@@ -469,5 +477,5 @@ async function inboundLead(payload, { sourceLabel = 'website' } = {}) {
 module.exports = {
   LIST_SQL, LEAD_SOURCES, SOURCE_KEYS, ACTIVITY_KINDS,
   listCompanies, company, companyView, upsertLead, addActivity, closeCompany, reopenCompany, leadScore, withScore, salesInsights, shapeInsights, LOSS_KINDS,
-  inboundKey, rotateInboundKey, noteInboundArrival, inboundLead, attributionFrom, describeAttribution,
+  inboundKey, rotateInboundKey, noteInboundArrival, noteInboundCheck, inboundLead, attributionFrom, describeAttribution,
 };

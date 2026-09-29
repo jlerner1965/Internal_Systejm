@@ -364,9 +364,9 @@ export default function Notify() {
           <div className="card-body">
             <p className="guide-summary">
               Every submission to the website’s contact form becomes a lead on <strong>Leads &amp; customers</strong>, with what they
-              wrote on its timeline, and whoever ticked <strong>A new lead arrives</strong> gets an email. aragocorminerals.com sends
-              here once this key is its <code>INTERNAL_LEADS_KEY</code> (Vercel → team ARProject → the project aragocor-buddy-finder → Settings →
-              Environment Variables, as Sensitive, then redeploy). Any other form tool that can send a web request works too, as JSON or a plain form post.
+              wrote on its timeline, and whoever ticked <strong>A new lead arrives</strong> gets an email. aragocorminerals.com needs
+              no key: Vercel signs each of its requests, from the live site only, and it checks in by itself each morning. The key
+              below is for any other form tool that can send a web request — Wix, Webflow, Zapier — as JSON or a plain form post.
             </p>
             <dl className="kv">
               <dt>Post to</dt><dd><code>{inbound.data.url}</code></dd>
@@ -382,7 +382,7 @@ export default function Notify() {
             </dl>
             <div className="field-row">
               <button className="btn ghost" onClick={async () => {
-                if (!window.confirm('Make a new key? The website’s form has to be updated with it, or its submissions stop arriving.')) return;
+                if (!window.confirm('Make a new key? Any other form tool that sends here has to be given it, or its submissions stop arriving. The website does not use it.')) return;
                 await api('/notify/inbound/rotate', { method: 'POST', body: {} });
                 inbound.reload();
               }}>New key</button>

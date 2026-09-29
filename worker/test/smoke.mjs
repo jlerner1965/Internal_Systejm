@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
+import { generateKeyPairSync, createHmac, sign as rsaSign } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const workerDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -989,6 +990,138 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   const rotated = (await call('POST', '/api/notify/inbound/rotate', { cookie: shane, body: {} })).data;
   assert.equal((await inbound({ company: 'X' }, { 'X-Inbound-Key': key })).status, 401, 'the old key is retired');
   assert.equal((await inbound({ company: 'Rotated Co' }, { 'X-Inbound-Key': rotated.key })).status, 201);
+}
+
+// ---- The website's Vercel token: no key to copy ------------------------------
+// The website proves itself with the token Vercel signs for each of its
+// requests (src/website-token.js). Keys are made here and tokens signed by
+// hand; a stand-in fetch serves the keys and the clock is set — no network.
+{
+  const { createVerifier, useVerifier, DEFAULTS } = await import(path.join(workerDir, 'src/website-token.js'));
+  const b64 = (v) => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
+  const pair = (modulusLength = 2048) => generateKeyPairSync('rsa', { modulusLength });
+  const { publicKey, privateKey } = pair();
+  const jwk = (key = publicKey, extra = {}) => ({ ...key.export({ format: 'jwk' }), kid: 'smoke-kid', alg: 'RS256', use: 'sig', ...extra });
+  const claims = (over = {}, ms = Date.now()) => {
+    const t = Math.floor(ms / 1000);
+    return { iss: DEFAULTS.issuer, aud: DEFAULTS.audience, sub: DEFAULTS.subjects[0], environment: 'production', iat: t - 60, nbf: t - 60, exp: t + 3600, ...over };
+  };
+  const sign = (payload, { header = {}, key = privateKey } = {}) => {
+    const h = b64({ typ: 'JWT', alg: 'RS256', kid: 'smoke-kid', ...header });
+    const p = b64(payload);
+    return `${h}.${p}.${rsaSign('RSA-SHA256', Buffer.from(`${h}.${p}`), key).toString('base64url')}`;
+  };
+  const jwksFetch = (keys = () => [jwk()]) => {
+    const f = async (url) => { f.calls.push(String(url)); return Response.json({ keys: keys() }); };
+    f.calls = [];
+    return f;
+  };
+  const PREVIEW = 'owner:arp-roject:project:aragocor-buddy-finder:environment:preview';
+
+  // The verifier: production only, RS256 only, Vercel's keys only.
+  const NOW = Date.parse('2031-06-05T12:00:00Z');
+  const clock = { t: NOW };
+  const good = (over) => claims(over, NOW);
+  const vercel = jwksFetch();
+  const v = createVerifier({ fetch: vercel, now: () => clock.t });
+  assert.equal((await v.verify(sign(good())))?.sub, 'owner:arp-roject:project:aragocor-buddy-finder:environment:production');
+  assert.deepEqual(vercel.calls, ['https://oidc.vercel.com/arp-roject/.well-known/jwks'], 'from the issuer’s own address');
+  const token = sign(good());
+  const [h, p, sig] = token.split('.');
+  const hsHeader = b64({ typ: 'JWT', alg: 'HS256', kid: 'smoke-kid' });
+  const refused = {
+    'a preview deployment': sign(good({ sub: PREVIEW, environment: 'preview' })),
+    'another project': sign(good({ sub: 'owner:arp-roject:project:someone-else:environment:production' })),
+    'another team': sign(good({ iss: 'https://oidc.vercel.com/other-team', aud: 'https://vercel.com/other-team', sub: 'owner:other-team:project:aragocor-buddy-finder:environment:production' })),
+    'the wrong issuer': sign(good({ iss: 'https://oidc.vercel.com/arp-roject/' })),
+    'the wrong audience': sign(good({ aud: 'https://vercel.com/other-team' })),
+    'expired': sign(good({ exp: NOW / 1000 - 61 })),
+    'no expiry': sign(good({ exp: undefined })),
+    'not valid yet': sign(good({ nbf: NOW / 1000 + 120 })),
+    'issued in the future': sign(good({ iat: NOW / 1000 + 120 })),
+    'alg none, unsigned': `${b64({ alg: 'none', kid: 'smoke-kid' })}.${p}.`,
+    'alg none, with a signature': `${b64({ alg: 'none', kid: 'smoke-kid' })}.${p}.${sig}`,
+    'HS256 with the public key as the secret': `${hsHeader}.${p}.${createHmac('sha256', publicKey.export({ type: 'spki', format: 'pem' })).update(`${hsHeader}.${p}`).digest('base64url')}`,
+    'RS512': sign(good(), { header: { alg: 'RS512' } }),
+    'no kid': sign(good(), { header: { kid: undefined } }),
+    'a changed payload': `${h}.${b64(good({ project: 'tampered' }))}.${sig}`,
+    'another key’s signature': sign(good(), { key: pair().privateKey }),
+    'a short signature': `${h}.${p}.${sig.slice(0, 40)}`,
+    'two segments': `${h}.${p}`,
+    'not base64url': `${h}.${p}.${sig}=`,
+    'a header that is not JSON': `${b64('nope')}.${p}.${sig}`,
+    'over 8 KB': sign(good({ pad: 'x'.repeat(8200) })),
+  };
+  for (const [what, t] of Object.entries(refused)) assert.equal(await v.verify(t), null, what);
+  for (const t of [undefined, null, 42, '']) assert.equal(await v.verify(t), null, String(t));
+  assert.ok(await v.verify(token), 'and the real one still passes');
+  for (const [what, extra] of [['a key for another algorithm', { alg: 'RS384' }], ['a key for encryption', { use: 'enc' }], ['not RSA', { kty: 'EC' }]]) {
+    assert.equal(await createVerifier({ fetch: jwksFetch(() => [jwk(undefined, extra)]), now: () => NOW }).verify(token), null, what);
+  }
+  const small = pair(1024);
+  assert.equal(await createVerifier({ fetch: jwksFetch(() => [jwk(small.publicKey)]), now: () => NOW }).verify(sign(good(), { key: small.privateKey })), null, 'a 1024-bit key');
+  for (const fetch of [async () => { throw new Error('offline'); }, async () => new Response('down', { status: 503 }), async () => new Response('<html>')]) {
+    assert.equal(await createVerifier({ fetch, now: () => NOW }).verify(token), null, 'no keys to be had: not verified, and nothing thrown');
+  }
+  // A kid it has not seen fetches the keys again — at most once a minute.
+  assert.equal(await v.verify(sign(good(), { header: { kid: 'made-up' } })), null);
+  assert.equal(vercel.calls.length, 1, 'the keys were fetched a moment ago');
+  clock.t += 61e3;
+  for (let i = 0; i < 20; i++) assert.equal(await v.verify(sign(good(), { header: { kid: `made-up-${i}` } })), null);
+  assert.equal(vercel.calls.length, 2, 'one fetch for twenty unknown kids');
+
+  // The way in: the token instead of the key; the key still works for other form tools.
+  useVerifier(createVerifier({ fetch: jwksFetch() }));
+  const post = (urlPath, body, headers = {}) => worker.fetch(new Request(`https://aragocor.test/api/inbound/${urlPath}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'cross-site', ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }), env, {});
+  const bearer = (c = claims()) => ({ Authorization: `Bearer ${sign(c)}` });
+  const setting = (key) => raw.prepare('SELECT value FROM settings WHERE key = ?').get(key)?.value ?? null;
+  const companies = () => raw.prepare('SELECT COUNT(*) AS c FROM customers').get().c;
+  const signedLead = await post('lead', { company: 'Signed Site Co', email: 'ana@signedsite.example', message: 'Price per ton?' }, bearer());
+  const signedText = await signedLead.text();
+  assert.equal(signedLead.status, 201, signedText);
+  assert.equal(setting('inbound_last_via'), 'vercel');
+  const before = companies();
+  const noKey = await (await post('lead', { company: 'Preview Co' })).json();
+  for (const headers of [bearer(claims({ sub: PREVIEW })), { Authorization: `Bearer ${sign(claims(), { key: pair().privateKey })}` }, { Authorization: 'Bearer junk' }]) {
+    const r = await post('lead', { company: 'Preview Co' }, headers);
+    assert.equal(r.status, 401);
+    assert.deepEqual(await r.json(), noKey, 'refused like a wrong key');
+  }
+  assert.equal(companies(), before, 'a refused token makes nothing');
+
+  // The daily check: makes nothing, notes that the website got through, costs little.
+  assert.equal((await post('check')).status, 401);
+  assert.equal(setting('inbound_checked_at'), null);
+  queries = 0;
+  const checked = await post('check', undefined, bearer());
+  assert.equal(checked.status, 200);
+  assert.deepEqual(await checked.json(), { ok: true, via: 'vercel' });
+  assert.ok(queries <= 2, `a check took ${queries} queries`);
+  assert.equal(companies(), before, 'no customer, no lead');
+  assert.match(setting('inbound_checked_at'), /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
+  assert.equal(setting('inbound_checked_via'), 'vercel');
+  const { key } = (await call('GET', '/api/notify/inbound', { cookie: shane })).data;
+  assert.deepEqual(await (await post('check', {}, { 'X-Inbound-Key': key })).json(), { ok: true, via: 'key' });
+  useVerifier(createVerifier({ fetch: async () => { throw new Error('offline'); } }));
+  assert.equal((await post('check', undefined, bearer())).status, 401, 'Vercel out of reach: refused, not an error');
+  useVerifier(createVerifier({ fetch: jwksFetch() }));
+  assert.equal((await post('check', undefined, bearer())).status, 200);
+
+  // Setup ticks on the check, and a new key asks nothing of a Vercel-signed website.
+  raw.prepare(`UPDATE settings SET value = datetime('now', '-2 hours') WHERE key = 'inbound_last_at'`).run();
+  raw.prepare(`UPDATE settings SET value = datetime('now', '-1 hours') WHERE key = 'inbound_checked_at'`).run();
+  await call('POST', '/api/notify/inbound/rotate', { cookie: shane, body: {} });
+  const website = (await call('GET', '/api/setup', { cookie: andrew })).data.items.find((i) => i.key === 'website');
+  assert.equal(website.state, 'done');
+  assert.equal(website.at_label, 'last heard from');
+  assert.match(website.detail, /Vercel signs each request, so there is no key to keep in step/);
+  raw.prepare(`UPDATE settings SET value = 'key' WHERE key = 'inbound_checked_via'`).run();
+  assert.equal((await call('GET', '/api/setup', { cookie: andrew })).data.items.find((i) => i.key === 'website').state, 'warn', 'with the key, the same change needs a look');
+  raw.prepare(`UPDATE settings SET value = 'vercel' WHERE key = 'inbound_checked_via'`).run();
+  useVerifier(null);
 }
 
 // ---- Quotes: the customer's answer ------------------------------------------------

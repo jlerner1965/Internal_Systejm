@@ -18,6 +18,8 @@ const { app } = require('../src/app');
 const { run } = require('../src/db');
 const backups = require('../src/backups');
 const { composeSetup } = require('../src/setup');
+const { createVerifier, useVerifier } = require('../src/website-token');
+const { claims, sign, jwksFetch } = require('./vercel-oidc');
 
 // The mail service, stood in for: it takes everything.
 const realFetch = global.fetch;
@@ -47,6 +49,7 @@ test.before(async () => {
   for (const u of ['admin', 'shane', 'andrew']) as[u] = await login(u);
 });
 test.after(() => {
+  useVerifier(null);
   global.fetch = realFetch;
   delete process.env.RESEND_API_KEY;
   server.close();
@@ -60,6 +63,9 @@ test('a fresh system: everything still to do, and nothing counted twice', async 
   assert.deepEqual(s.items.map((i) => i.key), ['mail', 'alerts', 'website', 'analytics', 'ads', 'ads_actions', 'backups', 'emails', 'passwords', 'chat', 'my_email']);
   assert.equal(s.total, 9, 'the essentials and the team; the optional and your own are not counted');
   assert.ok(s.items.every((i) => i.state === 'todo' && i.link && i.detail));
+  const website = s.items.find((i) => i.key === 'website');
+  assert.match(website.detail, /has not reached the system yet — it checks in by itself each morning/);
+  assert.doesNotMatch(website.detail, /key/i, 'nothing to copy');
 });
 
 test('each step turns done as the real thing happens', async () => {
@@ -119,6 +125,39 @@ test('each step turns done as the real thing happens', async () => {
   assert.equal(s.left, s.total - 3);
 });
 
+test('the website ticks on its daily check alone, and a Vercel-signed site has no key to keep in step', async () => {
+  run(`DELETE FROM settings WHERE key IN ('inbound_last_at', 'inbound_last_via', 'inbound_checked_at', 'inbound_checked_via')`);
+  assert.equal((await itemOf('website')).state, 'todo');
+
+  useVerifier(createVerifier({ fetch: jwksFetch() }));
+  const check = await fetch(`${base}/api/inbound/check`, { method: 'POST', headers: { Authorization: `Bearer ${sign(claims())}` } });
+  assert.equal(check.status, 200);
+  const checked = await itemOf('website');
+  assert.equal(checked.state, 'done', 'a check, and no lead');
+  assert.equal(checked.at_label, 'last heard from');
+  assert.ok(checked.at);
+  assert.match(checked.detail, /Vercel signs each request, so there is no key to keep in step/);
+
+  // A new key after it: nothing for the website to change.
+  run(`UPDATE settings SET value = datetime('now', '-1 hours') WHERE key = 'inbound_checked_at'`);
+  await as.shane('POST', '/notify/inbound/rotate', {});
+  assert.equal((await itemOf('website')).state, 'done', 'the website does not use the key');
+  // Had it come in with the key, the same change would need a look.
+  run(`UPDATE settings SET value = 'key' WHERE key = 'inbound_checked_via'`);
+  assert.equal((await itemOf('website')).state, 'warn');
+  run(`UPDATE settings SET value = 'vercel' WHERE key = 'inbound_checked_via'`);
+
+  // A lead with the key, after the check: the lead's way is the one that counts.
+  const { key } = (await as.shane('GET', '/notify/inbound')).body;
+  const lead = await fetch(`${base}/api/inbound/lead`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Inbound-Key': key }, body: JSON.stringify({ company: 'Setup Wix Co' }),
+  });
+  assert.equal(lead.status, 201);
+  const keyed = await itemOf('website');
+  assert.equal(keyed.state, 'done');
+  assert.equal(keyed.detail, 'The website’s form reaches the system');
+});
+
 test('the Worker’s checks say exactly the same', async () => {
   const worker = await import(path.join(__dirname, '../../worker/src/setup.js'));
   const facts = {
@@ -138,6 +177,16 @@ test('the Worker’s checks say exactly the same', async () => {
   const near = { ...facts, ads: { ...facts.ads, checks: { auto_tagging: true, actions: [{ key: 'customer_paid', name: 'AragoCor - Customer paid', found: false, ok: false, near: 'Aragocor - customer paid' }] } } };
   assert.deepEqual(worker.composeSetup(near), composeSetup(near));
   assert.match(composeSetup(near).items.find((i) => i.key === 'ads_actions').detail, /Google Ads has “Aragocor - customer paid” — make the two names match/);
+  // The website: heard from by its check (Vercel-signed), by a lead, or not yet.
+  const signed = { ...facts, inboundCheckedAt: '2031-06-04 07:00:00', inboundVia: 'vercel' };
+  assert.deepEqual(worker.composeSetup(signed), composeSetup(signed));
+  const site = composeSetup(signed).items.find((i) => i.key === 'website');
+  assert.deepEqual([site.state, site.at, site.at_label], ['done', '2031-06-04 07:00:00', 'last heard from']);
+  const checkedOnly = { ...facts, inboundLast: null, inboundCheckedAt: '2031-06-04 07:00:00', inboundVia: 'vercel' };
+  assert.deepEqual(worker.composeSetup(checkedOnly), composeSetup(checkedOnly));
+  const unheard = { ...facts, inboundLast: null, inboundCheckedAt: null, inboundVia: null };
+  assert.deepEqual(worker.composeSetup(unheard), composeSetup(unheard));
+  assert.equal(composeSetup(unheard).items.find((i) => i.key === 'website').state, 'todo');
   const words = composeSetup(facts).items.map((i) => `${i.key}:${i.state}`);
   assert.deepEqual(words, ['mail:warn', 'alerts:done', 'website:warn', 'analytics:done', 'ads:done', 'ads_actions:warn', 'backups:warn', 'emails:todo', 'passwords:todo', 'chat:done', 'my_email:todo']);
 });

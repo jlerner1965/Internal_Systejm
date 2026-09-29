@@ -1,6 +1,9 @@
 // The way in for the website — the Worker port of server/src/routes/inbound.js.
+// The website proves itself with the token Vercel signs (website-token.js);
+// other form tools with the key.
 import { Hono } from 'hono';
 import * as leads from '../leads.js';
+import { verifyWebsiteToken } from '../website-token.js';
 
 const router = new Hono();
 
@@ -21,18 +24,35 @@ async function body(c) {
   return c.req.json().catch(() => ({}));
 }
 
+// How the caller proved itself — 'vercel' or 'key' — or null. A refusal does
+// not say which check failed.
+async function caller(c, b) {
+  const bearer = /^Bearer +(\S+)$/i.exec(c.req.header('Authorization') || '');
+  if (bearer && (await verifyWebsiteToken(bearer[1]))) return 'vercel';
+  const given = c.req.header('X-Inbound-Key') || c.req.query('key') || b?.key;
+  return constantEqual(given, await leads.inboundKey()) ? 'key' : null;
+}
+const REFUSED = 'Bad or missing inbound key';
+
 router.post('/lead', async (c) => {
   const b = await body(c);
-  const given = c.req.header('X-Inbound-Key') || c.req.query('key') || b?.key;
-  if (!constantEqual(given, await leads.inboundKey())) return c.json({ error: 'Bad or missing inbound key' }, 401);
+  const via = await caller(c, b);
+  if (!via) return c.json({ error: REFUSED }, 401);
   try {
     const { customer, created } = await leads.inboundLead(b || {}, { sourceLabel: String(b?.source || 'website') });
-    await leads.noteInboundArrival();
+    await leads.noteInboundArrival(via);
     return c.json({ ok: true, id: customer.id, company: customer.name, created }, created ? 201 : 200);
   } catch (err) {
     if (err.status) return c.json({ error: err.message }, err.status);
     throw err;
   }
+});
+
+router.post('/check', async (c) => {
+  const via = await caller(c, await body(c));
+  if (!via) return c.json({ error: REFUSED }, 401);
+  await leads.noteInboundCheck(via);
+  return c.json({ ok: true, via });
 });
 
 export default router;

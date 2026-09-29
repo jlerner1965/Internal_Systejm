@@ -30,9 +30,8 @@ const HOW = {
     'Tick “A new lead arrives” for whoever follows up leads — and whatever else each person should hear about.',
   ],
   website: [
-    'Settings → Notify → The website form → Copy the key.',
-    'In Vercel (team ARProject), the project aragocor-buddy-finder — the one that serves www.aragocorminerals.com → Settings → Environment Variables → add INTERNAL_LEADS_KEY with that key, as Sensitive, for Production and Preview.',
-    'Deployments → the latest → ⋯ → Redeploy. Then send the website’s contact form a test — it ticks this off.',
+    'Nothing to do by hand: the website checks in by itself each morning, and this ticks when it does.',
+    'The key on Settings → Notify is only for other form tools — Wix, Zapier and the like.',
   ],
   analytics: [
     'At console.cloud.google.com: a project → enable the Google Analytics Data API → a service account → Keys → Add key → JSON.',
