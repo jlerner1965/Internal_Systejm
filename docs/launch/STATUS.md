@@ -85,6 +85,8 @@ These need a person: they delete something, involve passwords or accounts, or ha
 
 The autopilot adds each default it applies (see `AUTOPILOT.md`, section 5).
 
+- **WP-12, input and button outlines:** `--border-strong` stays at the SPEC's #8A948F. It is 3.13:1 on white but about 2.85:1 where a control stands on the bone page ground (search boxes and filter selects in page headers), under the 3:1 that WCAG 1.4.11 asks for control boundaries. Not a regression (the old outline was 2.21:1), so it was left as the design direction decided; a slightly darker token (about #85908B) would clear 3:1 on bone if James wants it.
+
 ## Log
 
 - 29 Sep 2026: autopilot set up. Workers Paid is active.
