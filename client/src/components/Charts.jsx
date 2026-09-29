@@ -119,8 +119,9 @@ export function ColumnChart({ data, fmt = fmtNum, what, ariaLabel, xKey = 'month
 }
 
 // Sample funnel: three ordered stages of one cohort, so a single-hue teal
-// ramp light→dark (monotone lightness; adjacent steps ΔE ≥ 17 under all CVD
-// types, validated). The middle step is the house chart teal.
+// ramp light→dark (monotone lightness), the SPEC's chart series. The bars
+// keep a fixed order and a legend, which is what tells the steps apart; the
+// steps are closer in contrast than the pre-v2 ramp was.
 const FUNNEL_STAGES = [
   { key: 'requested', label: 'Requested', color: '#4f8ea0' },
   { key: 'shipped', label: 'Shipped', color: '#0b6a85' },

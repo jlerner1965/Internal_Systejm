@@ -123,7 +123,7 @@ function Step({ item, open, canConfirm, onConfirm, busy }) {
             {item.state === 'done' ? 'Undo' : 'Confirm'}
           </button>
         )}
-        {showLink && item.state !== 'done' && <Link className="btn small" to={item.link}>{String(item.link_label).replace('Settings → Notify', 'Settings → Notifications')}</Link>}
+        {showLink && item.state !== 'done' && <Link className="btn small" to={item.link}>{String(item.link_label || '').replace('Settings → Notify', 'Settings → Notifications')}</Link>}
       </div>
     </li>
   );

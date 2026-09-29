@@ -204,7 +204,7 @@ export const GUIDES = [
     title: 'Invoices',
     summary: 'What customers owe us, and what they have paid.',
     steps: [
-      'Most invoices come from an accepted quote (**To invoice** on Documents). Managers: **New invoice** makes one that stands alone.',
+      'Most invoices come from an accepted quote (**Raise invoice** on Quotes, or **Create invoice** on the quote in Documents). Managers: **New invoice** makes one that stands alone.',
       'Managers: **Record payment** when money arrives. The status follows by itself — unpaid, partial, paid — and late ones are flagged overdue.',
       '**Generate** makes the branded PDF. It is approved on the same tiers as an expense of that amount; then a manager issues it, and it is filed in Documents.',
       'Managers: **Export → QB invoices CSV** and **QB payments CSV** are the files for the bookkeeper.',
@@ -272,7 +272,7 @@ export const GUIDES = [
     steps: [
       'Log the spend first: **Expenses & Budgets → Log spend**, category Marketing, vendor “Google Ads”, dated in the month the ads run. Google charges the card by itself, so this is the only record the spend gets.',
       'A manager **connects Google Ads** once, in about five minutes: the script the page hands over, pasted into Google Ads → Tools → Bulk actions → Scripts and set to run daily. On its first run it makes the four conversion actions (secondary, so the bidding is unchanged until you make one primary) and turns auto-tagging on. The steps are on the page. From then on each campaign’s figures fill themselves in every day.',
-      '**New campaign** — named as it is in Google Ads, with its goal, the page the ads send people to, and the approved monthly budget. Once connected, a campaign Google Ads reports that is not here yet is added by itself.',
+      '**New campaign** — named as it is in Google Ads, with its goal, the page the ads send people to, and the monthly budget. Once connected, a campaign Google Ads reports that is not here yet is added by itself.',
       'Not connected yet? Early each month, **Add a month’s results** for each campaign that ran: Impr., Clicks, Cost and Conversions from Google Ads → Campaigns, last month.',
       'Act on what it shows: **What the ads bring in** says which campaigns bring customers and which spend without a lead; **What people searched** lists the terms to block (negative keywords) and the ones worth adding as keywords.',
     ],
