@@ -1,6 +1,7 @@
 // Marketing → Website analytics — the site's months from Google Analytics.
-// Pulled each morning once a service account is connected (server ga4.js);
-// typed in by hand until then, with the exported report filed in Documents.
+// Filled in each morning once connected (server ga4.js) — by the Google script,
+// which needs no key file, or a service-account key file; typed in by hand
+// until then, with the exported report filed in Documents.
 // One report per month; the newest leads, set against the month before it;
 // under it the last 90 days by day and last month's top pages.
 import { useState } from 'react';
@@ -10,6 +11,7 @@ import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, PageTabs, MARKETING_TABS, Modal, Field, EmptyState, Delta, Icon, num } from '../components/ui.jsx';
 import { toBase64 } from '../components/Attachments.jsx';
 import { ColumnChart } from '../components/Charts.jsx';
+import { analyticsScript } from '../analyticsScript.js';
 import { fmtCount, fmtCountShort, fmtDate, fmtMonth, monthLabel, prevMonth, todayISO } from '../format.js';
 
 // What the vault takes for an exported report, by file extension.
@@ -20,17 +22,87 @@ const lastChanged = (row) =>
   row.updated_by_name ? `Last changed ${fmtDate(row.updated_at)} by ${row.updated_by_name}` : row.updated_at ? `Pulled from Google Analytics ${fmtDate(row.updated_at)}` : undefined;
 
 const dayLabel = (iso) => `${Number(iso.slice(8, 10))} ${monthLabel(iso)}`;
+const hoursSince = (ts) => (Date.now() - new Date(`${String(ts).replace(' ', 'T')}Z`).getTime()) / 36e5;
 
-// The connection to Google Analytics: what it is set to, when it last pulled,
-// and a manager's Sync now. A manager uploads the key file here once; it is
-// kept on the server and never shown again. The property id is typed in once.
+// The Google script (analyticsScript.js), made here with this system's address
+// and its own key, for a manager to paste once at script.google.com — where it
+// runs as them, so no key file is needed.
+function ScriptSetup() {
+  const setup = useLoad(() => api('/marketing/ga/setup'));
+  const [note, setNote] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const script = setup.data ? analyticsScript({ url: `${window.location.origin}${setup.data.path}`, key: setup.data.key }) : '';
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(script);
+      setNote({ ok: true, text: 'Script copied.' });
+    } catch {
+      setNote({ ok: false, text: 'Could not copy — select it and copy it instead.' });
+    }
+  };
+  const rotate = async () => {
+    if (!window.confirm('Make a new key? The script at script.google.com stops working until it is pasted again with the new key.')) return;
+    setNote(null);
+    setBusy(true);
+    try {
+      await api('/marketing/ga/setup/rotate', { method: 'POST' });
+      setup.reload();
+      setNote({ ok: true, text: 'New key made — copy the script again and paste it over the old one at script.google.com.' });
+    } catch (err) {
+      setNote({ ok: false, text: err.message });
+    }
+    setBusy(false);
+  };
+
+  return (
+    <div className="ga-script">
+      <h3>Connect with a Google script — no key file</h3>
+      <p className="guide-summary">
+        It reads Google Analytics as you, so there is no key file and no Google Cloud project to set up. About five minutes, once:
+      </p>
+      <ol className="ga-steps">
+        <li><strong>Copy the script</strong> below.</li>
+        <li>At <a href="https://script.google.com/" target="_blank" rel="noopener noreferrer">script.google.com</a>: <strong>New project</strong>, paste it over what is there, and <strong>Save</strong>.</li>
+        <li>On the left, <strong>Services → + → Google Analytics Data API → Add</strong>.</li>
+        <li>
+          Pick <strong>setUp</strong> in the function menu at the top → <strong>Run</strong> → <strong>Review permissions</strong> →
+          choose the Google account that can see Google Analytics. If Google says the app is not verified:
+          <strong> Advanced → Go to … → Allow</strong> — it is your own script.
+        </li>
+        <li>The log shows what was sent. It then runs every morning by itself.</li>
+      </ol>
+      <div className="ads-script-head">
+        <button className="btn primary small" onClick={copy} disabled={!script}>Copy the script</button>
+        <span className="dim">It carries its own key to this system — keep it out of email and chat.</span>
+      </div>
+      {setup.error && <div className="form-error">{setup.error}</div>}
+      <textarea className="input ads-script" readOnly rows={10} value={script || 'Loading…'} onFocus={(e) => e.target.select()}
+        aria-label="The Google Analytics script" spellCheck={false} />
+      <p className="form-note">
+        <button className="link-btn" onClick={rotate} disabled={busy}>Make a new key</button> — if the script was shared by
+        mistake. The old one stops working until the new one is pasted in.
+      </p>
+      {note && <div className={note.ok ? 'form-ok' : 'form-error'}>{note.text}</div>}
+    </div>
+  );
+}
+
+// The connection to Google Analytics: how it is connected — the Google script,
+// or a service-account key file — when it last pulled, and a manager's way to
+// connect it. The script leads: many Google organisations block key files.
+// A key file is uploaded once, kept on the server and never shown again; the
+// property id is typed in once.
 function GoogleCard({ status, onChange }) {
   const { can } = useAuth();
   const [propertyId, setPropertyId] = useState(status.property_id || '');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(null);
+  const [showScript, setShowScript] = useState(false);
   const manager = can('manager');
   const last = status.last_run;
+  const byScript = status.mode === 'script';
+  const quiet = byScript && last && hoursSince(last.ran_at) > 36;
 
   const savePropertyId = async () => {
     setNote(null);
@@ -83,16 +155,26 @@ function GoogleCard({ status, onChange }) {
       <div className="card-title">
         <span className="card-title-main"><Icon name="globe" size={15} />Google Analytics</span>
         <span className="hint">
-          {status.configured ? 'connected — pulls every morning' : status.account_email ? 'nearly there' : 'not connected'}
+          {!status.mode ? 'not connected'
+            : byScript ? (quiet ? 'the script has stopped' : 'connected — the Google script sends it every morning')
+              : status.configured ? 'connected — pulls every morning' : 'nearly there'}
         </span>
       </div>
       <div className="card-body">
-        {!status.account_email && (
-          <>
-            <p className="guide-summary">
-              Not connected yet, so the figures below are typed in each month. Connect it once and this page fills itself in every
-              morning — users, sessions, engagement, key events, where visitors came from, the top pages. It takes about ten
-              minutes in Google:
+        {!status.mode && (
+          <p className="guide-summary">
+            Not connected yet, so the figures below are typed in each month. Connect it once and this page fills itself in every
+            morning — users, sessions, engagement, key events, where visitors came from, the top pages.
+          </p>
+        )}
+        {manager && (!status.mode || showScript) && <ScriptSetup />}
+        {!manager && !status.mode && <p className="form-note">A manager connects it — with a Google script, no key file needed.</p>}
+        {manager && !status.mode && (
+          <details className="policy-note ga-keyfile">
+            <summary>Or connect with a Google key file</summary>
+            <p>
+              Some Google organisations block key files — Google Cloud then says “Service account key creation is disabled”.
+              If yours does, use the script above; it reads the same figures.
             </p>
             <ol className="ga-steps">
               <li>At <a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">console.cloud.google.com</a>, make a project (any name), then <strong>APIs &amp; Services → Library</strong> → enable <strong>Google Analytics Data API</strong>.</li>
@@ -100,18 +182,14 @@ function GoogleCard({ status, onChange }) {
               <li>In Google Analytics, <strong>Admin → Property access management → +</strong>: add the account’s email (it ends <code>iam.gserviceaccount.com</code>) as <strong>Viewer</strong>.</li>
               <li>Upload the file here.</li>
             </ol>
-            {manager
-              ? (
-                <label className="btn primary ga-upload">
-                  {busy ? 'Checking…' : 'Upload the key file'}
-                  <input type="file" accept=".json,application/json" hidden disabled={busy}
-                    onChange={(e) => { uploadKey(e.target.files?.[0]); e.target.value = ''; }} />
-                </label>
-              )
-              : <p className="form-note">A manager uploads the key file.</p>}
-          </>
+            <label className="btn ga-upload">
+              {busy ? 'Checking…' : 'Upload the key file'}
+              <input type="file" accept=".json,application/json" hidden disabled={busy}
+                onChange={(e) => { uploadKey(e.target.files?.[0]); e.target.value = ''; }} />
+            </label>
+          </details>
         )}
-        {status.account_email && !status.property_id && (
+        {status.mode === 'key' && !status.property_id && (
           <p className="guide-summary">
             The key for <strong>{status.account_email}</strong> is set. Make sure that email is a Viewer on the GA4 property
             (Admin → Property access management), then enter the property id here.
@@ -126,19 +204,27 @@ function GoogleCard({ status, onChange }) {
             </div>
           </Field>
           <div className="ga-status">
-            {status.account_email && (
+            {byScript && (
+              <div>
+                <span className="dim">Sent by</span> the Google script{status.script_account && <>, as {status.script_account}</>}
+                {manager && <> · <button className="link-btn" onClick={() => setShowScript((v) => !v)}>{showScript ? 'hide the script' : 'the script and its key'}</button></>}
+              </div>
+            )}
+            {status.mode === 'key' && (
               <div>
                 <span className="dim">Reads as</span> {status.account_email}
                 {status.key_source === 'server' && <span className="dim"> · key set on the server</span>}
                 {status.key_source === 'app' && manager && <> · <button className="link-btn" onClick={removeKey}>remove key</button></>}
               </div>
             )}
-            {last ? (
-              <div className={last.ok ? '' : 'late-text'}>
+            {status.mode && last ? (
+              <div className={last.ok && !quiet ? '' : 'late-text'}>
                 <span className="dim">Last pull</span> {fmtDate(last.ran_at)} — {last.ok ? last.message : `failed: ${last.message}`}
+                {quiet && <div>It has not sent anything for over a day — at script.google.com, the project → Executions shows why.</div>}
               </div>
-            ) : status.configured && <div className="dim">Not pulled yet — the first run is on the next morning, or Sync now.</div>}
-            {manager && status.configured && (
+            ) : status.mode === 'key' && status.configured && <div className="dim">Not pulled yet — the first run is on the next morning, or Sync now.</div>}
+            {byScript && <div className="dim">It runs every morning by itself. To run it now: script.google.com → the project → sync → Run.</div>}
+            {manager && status.mode === 'key' && status.configured && (
               <button className="btn primary small" onClick={syncNow} disabled={busy}>{busy ? 'Pulling…' : 'Sync now'}</button>
             )}
           </div>

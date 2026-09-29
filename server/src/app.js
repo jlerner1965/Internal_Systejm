@@ -35,8 +35,10 @@ app.use('/api', (req, res, next) => {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
   // The website's form posts from another origin, with its own key (routes/inbound.js).
   if (req.path.startsWith('/inbound/')) return next();
-  // So does the Google Ads script, from Google's servers (routes/ads.js).
+  // So do the Google Ads and Google Analytics scripts, from Google's servers
+  // (routes/ads.js, routes/ga4.js).
   if (req.path === '/ads/sync' || req.path === '/ads/sync/') return next();
+  if (req.path === '/ga4/push' || req.path === '/ga4/push/') return next();
   const site = req.get('Sec-Fetch-Site');
   if (site && site !== 'same-origin' && site !== 'none') {
     return res.status(403).json({ error: 'Requests from other sites are refused' });
@@ -52,6 +54,7 @@ app.use(express.json({ limit: '40mb' })); // base64 document uploads (25 MB infl
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 app.use('/api/inbound', require('./routes/inbound'));
 app.use('/api/ads/sync', require('./routes/ads').sync);
+app.use('/api/ga4/push', require('./routes/ga4').push);
 app.use('/api/auth', require('./routes/auth-routes'));
 app.use('/api/users', authRequired, require('./routes/users'));
 app.use('/api/minerals', authRequired, masters.minerals);
@@ -93,8 +96,9 @@ app.use('/api/ads', authRequired, require('./routes/ads').router);
 app.use('/api/setup', authRequired, require('./routes/setup'));
 
 // The time-based work: the notifications sweep (notify.js), the Google
-// Analytics pull (ga4.js), the going-cold nudges and the digest (hub.js), the
-// nightly backup (backups.js) —
+// Analytics pull with a key file (ga4.js; the Google script needs nothing
+// here), the going-cold nudges and the digest (hub.js), the nightly backup
+// (backups.js) —
 // shortly after boot, then every six hours; each is once a day or once per
 // thing by itself. Skipped under test, where the tests call them directly.
 if (process.env.NODE_ENV !== 'test' && !process.env.NOTIFY_NO_SWEEP) {

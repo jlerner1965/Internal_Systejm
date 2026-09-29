@@ -645,6 +645,11 @@ textarea.input { resize: vertical; min-height: 58px; }
 
 .ga-steps { margin: 0 0 12px; padding-left: 20px; font-size: 13px; color: var(--ink-2); line-height: 1.6; }
 .ga-upload { margin-bottom: 12px; cursor: pointer; }
+.ga-script { margin-bottom: 14px; }
+.ga-script h3 { font-family: var(--font-serif); font-size: 15px; font-weight: 600; margin: 0 0 6px; }
+.ga-script .ads-script { margin-bottom: 6px; }
+.ga-keyfile p { margin: 8px 0 0; line-height: 1.5; }
+.ga-keyfile .ga-upload { margin: 0 0 4px; }
 .link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; }
 .dim { color: var(--ink-3); }
 

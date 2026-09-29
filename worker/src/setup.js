@@ -81,15 +81,20 @@ export function composeSetup(f) {
     at: heard, at_label: 'last heard from',
   });
 
-  // Google Analytics.
+  // Google Analytics: the Google script (no key file), or a key file.
   const ga = f.ga;
+  const byScript = ga.mode === 'script';
+  const gaQuiet = byScript && ga.last_run ? hoursSince(ga.last_run.ran_at) > 36 : false;
   add({
     key: 'analytics', group: 'essentials', title: 'Google Analytics fills in by itself', link: '/marketing/website', link_label: 'Marketing → Website analytics',
-    state: !ga.account_email ? 'todo' : ga.last_run && !ga.last_run.ok ? 'warn' : ga.configured && ga.last_run?.ok ? 'done' : 'todo',
-    detail: !ga.account_email ? 'No Google key file yet'
-      : !ga.property_id ? 'The key is set; the GA4 property id is missing'
+    state: !ga.mode ? 'todo' : ga.last_run && !ga.last_run.ok ? 'warn' : gaQuiet ? 'warn' : ga.configured && ga.last_run?.ok ? 'done' : 'todo',
+    detail: !ga.mode ? 'Not connected yet — a Google script connects it, no key file needed'
+      : !ga.property_id ? 'The GA4 property id is missing'
         : ga.last_run && !ga.last_run.ok ? `The last pull failed: ${ga.last_run.message}`
-          : ga.last_run ? `Reading as ${ga.account_email}` : 'The key is set — press Sync now to check it works',
+          : gaQuiet ? 'The Google script has not sent anything for over a day — script.google.com → the project → Executions shows why'
+            : !ga.last_run ? 'The key is set — press Sync now to check it works'
+              : byScript ? `Reading through the Google script${ga.script_account ? `, as ${ga.script_account}` : ''}`
+                : `Reading as ${ga.account_email}`,
     at: ga.last_run?.ok ? ga.last_run.ran_at : null, at_label: 'last pull',
   });
 

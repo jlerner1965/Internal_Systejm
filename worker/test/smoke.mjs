@@ -1247,6 +1247,81 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   const topW = (await call('GET', '/api/marketing/ga/pages', { cookie: andrew })).data;
   assert.equal(topW[0].path, '/');
   assert.equal(topW[1].key_events, 2);
+
+  // With no key file: the Google script's way in (routes/ga4.js). Its own key,
+  // a manager's to see; no session. What it sends is stored exactly as the
+  // pull above stored the same answers from Google.
+  assert.equal((await call('GET', '/api/marketing/ga/setup', { cookie: andrew })).status, 403);
+  const { key, path: pushPath } = (await call('GET', '/api/marketing/ga/setup', { cookie: shane })).data;
+  assert.equal(pushPath, '/api/ga4/push');
+  assert.ok(key && key.length >= 24);
+  const script = async (method, body, k = key) => {
+    queries = 0;
+    const res = await worker.fetch(new Request(`https://aragocor.test${pushPath}`, {
+      method, headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'cross-site', ...(k ? { 'X-GA-Key': k } : {}) },
+      body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
+    }), env, {});
+    return { status: res.status, data: await res.json(), queries };
+  };
+  assert.equal((await script('GET', undefined, null)).status, 401);
+  assert.equal((await script('GET', undefined, 'not-the-key')).status, 401);
+  assert.equal((await script('POST', {}, 'not-the-key')).status, 401);
+  const asked = await script('GET');
+  assert.equal(asked.status, 200, JSON.stringify(asked.data));
+  assert.equal(asked.data.property_id, '555000');
+  assert.deepEqual(Object.keys(asked.data.reports), ['months', 'sources', 'daily', 'pages']);
+
+  const figures = () => ({
+    months: raw.prepare(`SELECT month, users, sessions, views, engagement_rate, key_events, top_sources FROM web_reports WHERE month = '2026-09'`).all().map((r) => ({ ...r })),
+    days: raw.prepare('SELECT date, users, sessions, views, key_events FROM web_daily ORDER BY date').all().map((r) => ({ ...r })),
+    pages: raw.prepare('SELECT month, path, views, key_events FROM web_pages ORDER BY month, views DESC').all().map((r) => ({ ...r })),
+  });
+  const byKeyFile = figures();
+  raw.exec(`DELETE FROM web_daily; DELETE FROM web_pages;
+    UPDATE web_reports SET users = NULL, sessions = NULL, views = NULL, engagement_rate = NULL, key_events = NULL, top_sources = NULL WHERE month = '2026-09'`);
+  const answers = {};
+  for (const [name, body] of Object.entries(asked.data.reports)) {
+    answers[name] = await (await google('https://analyticsdata.googleapis.com/v1beta/properties/555000:runReport', { body: JSON.stringify(body) })).json();
+  }
+  const sent = await script('POST', { reports: answers, account: 'shane@aragocorminerals.com', errors: [] });
+  assert.equal(sent.status, 200, JSON.stringify(sent.data));
+  assert.deepEqual(sent.data, { ok: true, message: '1 months, 2 days, 2 page rows, from the Google script' });
+  assert.ok(sent.queries <= 10, `a push took ${sent.queries} queries`);
+  assert.deepEqual(figures(), byKeyFile);
+
+  const viaScript = (await call('GET', '/api/marketing/ga/status', { cookie: andrew })).data;
+  assert.deepEqual([viaScript.mode, viaScript.script_account, viaScript.configured], ['script', 'shane@aragocorminerals.com', true]);
+  const gaItem = async () => (await call('GET', '/api/setup', { cookie: andrew })).data.items.find((i) => i.key === 'analytics');
+  const doneW = await gaItem();
+  assert.deepEqual([doneW.state, doneW.detail], ['done', 'Reading through the Google script, as shane@aragocorminerals.com']);
+  const nowW = await call('POST', '/api/marketing/ga/sync', { cookie: shane });
+  assert.equal(nowW.status, 502);
+  assert.match(nowW.data.message, /comes in through the Google script/);
+  assert.equal(nowW.data.status.last_run.id, viaScript.last_run.id, 'a pull with no key file records nothing');
+
+  // One report Google refused, one that is not a report: both named, the rest stored.
+  const partial = await script('POST', { reports: { months: answers.months, sources: answers.sources, pages: { rows: 'all' } }, errors: ['The daily report: Quota exceeded'] });
+  assert.equal(partial.data.ok, false);
+  assert.match(partial.data.message, /^1 months, 0 days, 0 page rows, from the Google script · 2 problems: The daily report: Quota exceeded$/);
+  assert.equal((await gaItem()).state, 'warn');
+  // Bounded: at most 5000 rows a report, unknown reports ignored, too much refused.
+  const many = await script('POST', {
+    reports: {
+      pages: { ...answers.pages, rows: Array.from({ length: 6000 }, (_, i) => ({ dimensionValues: [{ value: '202609' }, { value: `/p-${i}` }], metricValues: [{ value: String(6000 - i) }, { value: '0' }] })) },
+      evil: { dimensionHeaders: [], metricHeaders: [], rows: [] },
+    },
+  });
+  assert.equal(many.data.message, '0 months, 0 days, 5000 page rows, from the Google script');
+  assert.equal(raw.prepare(`SELECT COUNT(*) AS c FROM web_pages WHERE month = '2026-09'`).get().c, 15);
+  assert.equal((await script('POST', JSON.stringify({ padding: 'x'.repeat(4_100_000) }))).status, 413);
+  assert.equal((await script('POST', '{"reports":')).status, 400);
+
+  // A new key retires the old script.
+  assert.equal((await call('POST', '/api/marketing/ga/setup/rotate', { cookie: andrew })).status, 403);
+  const rotatedW = (await call('POST', '/api/marketing/ga/setup/rotate', { cookie: shane })).data;
+  assert.notEqual(rotatedW.key, key);
+  assert.equal((await script('GET')).status, 401, 'the old key no longer works');
+  assert.equal((await script('GET', undefined, rotatedW.key)).status, 200);
 }
 
 // ---- The team hub: conversations, mentions, tasks, the inbox, chat, the digest ----
