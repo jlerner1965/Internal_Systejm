@@ -135,7 +135,9 @@ CREATE TABLE IF NOT EXISTS invoices (
   status TEXT NOT NULL DEFAULT 'unpaid' CHECK (status IN ('unpaid','partial','paid','void')),
   notes TEXT,
   created_by INTEGER REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  customer_po TEXT,
+  quote_document_id INTEGER -- the quote it was raised from (WP-3); no FK: invoices restore before documents
 );
 
 CREATE TABLE IF NOT EXISTS invoice_items (

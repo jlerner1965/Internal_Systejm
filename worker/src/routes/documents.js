@@ -131,7 +131,8 @@ router.get('/invoice-data/:invoiceId', async (c) => {
     issueDate: inv.issue_date,
     dueDate: inv.due_date || '',
     terms: inv.due_date ? termsFrom(inv.issue_date, inv.due_date) : 'On receipt',
-    poNumber: inv.order_number || undefined,
+    // The customer's own reference (from the quote), never AragoCor's order number.
+    poNumber: inv.customer_po || undefined,
     siteCode: inv.site_code || undefined,
     customer: {
       name: inv.customer_name,

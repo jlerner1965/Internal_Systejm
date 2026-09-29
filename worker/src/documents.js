@@ -6,7 +6,7 @@
 // matrix (policy §4) rather than defining a second one.
 import { get, all, run, batch } from './db.js';
 import { allocateDocNumber } from './doc-numbering.js';
-import { today } from './validate.js';
+import { today, addDays } from './validate.js';
 import { loadActiveBrand, paymentGaps } from './brand.js';
 import * as store from './vault-store.js';
 import { approvalRequirement, ApiError, nextDocNumber, withDocNumberRetry, bumpPipelineStage } from './services.js';
@@ -481,23 +481,36 @@ export async function convertQuoteToInvoice(id, opts, userId) {
   }
 
   const issueDate = opts.issue_date || today();
-  const dueDate = opts.due_date || null;
+  // The due date: given, or read from the quote's terms ("Net 30 from invoice
+  // date" → issue date + 30 days), else nobody has said when it falls due.
+  const netDays = String(payload.terms || '').match(/net\s*(\d+)/i);
+  const dueDate = opts.due_date || (netDays ? addDays(issueDate, Number(netDays[1])) : null);
+  if (!dueDate) throw new ApiError(400, 'Set a due date — the quote\'s terms do not say when the invoice falls due');
   const siteCode = quote.site_code || 'CA-STK-01';
 
+  // Every line the customer said yes to, freight included: the quote's total
+  // is what Google Ads was told, and the invoice must come to the same figure.
+  const freight = Number(payload.freight) > 0 ? round2(Number(payload.freight)) : 0;
+  const lines = payload.lines.map((l) => ({ mineralId: l.mineralId ?? null, description: l.description, quantity: l.quantity, unitPrice: l.unitPrice }));
+  if (freight > 0) lines.push({ mineralId: null, description: 'Freight', quantity: 1, unitPrice: freight });
+  const invoiceTotal = round2(lines.reduce((sum, l) => sum + round2(Number(l.quantity) * Number(l.unitPrice)), 0));
+  const customerPo = String(payload.reference || '').trim() || null;
+
   // The invoice takes its number from the Sales module, like every other one.
+  // No "Converted from quote …" note: notes print on the customer's PDF, and
+  // the link is quote_document_id.
   return withDocNumberRetry(async () => {
     const number = await nextDocNumber('INV', 'invoices', 'invoice_number', issueDate);
     const inv = await run(
-      `INSERT INTO invoices (invoice_number, customer_id, site_code, issue_date, due_date, notes, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      number, customerId, siteCode, issueDate, dueDate,
-      `Converted from quote ${quote.doc_number || quote.id}`, userId
+      `INSERT INTO invoices (invoice_number, customer_id, site_code, issue_date, due_date, notes, customer_po, quote_document_id, created_by)
+       VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
+      number, customerId, siteCode, issueDate, dueDate, customerPo, quote.id, userId
     );
     const invoiceId = Number(inv.lastInsertRowid);
     try {
-      await batch(payload.lines.map((l) => ({
+      await batch(lines.map((l) => ({
         sql: 'INSERT INTO invoice_items (invoice_id, mineral_id, description, quantity, unit_price) VALUES (?, ?, ?, ?, ?)',
-        params: [invoiceId, l.mineralId ?? null, l.description, l.quantity, l.unitPrice],
+        params: [invoiceId, l.mineralId, l.description, l.quantity, l.unitPrice],
       })));
     } catch (err) {
       await run('DELETE FROM invoices WHERE id = ?', invoiceId); // items cascade
@@ -517,9 +530,10 @@ export async function convertQuoteToInvoice(id, opts, userId) {
        ON CONFLICT (document_id) DO UPDATE SET outcome = 'accepted', reason = NULL, decided_at = excluded.decided_at, decided_by = excluded.decided_by`,
       quote.id, userId ?? null
     );
-    await ads.milestone(customerId, 'quote_accepted', { value: quote.amount });
+    // What Google is told the yes was worth is what the invoice bills.
+    await ads.milestone(customerId, 'quote_accepted', { value: invoiceTotal });
 
-    return { invoice_id: invoiceId, invoice_number: number, document: doc };
+    return { invoice_id: invoiceId, invoice_number: number, invoice_total: invoiceTotal, due_date: dueDate, document: doc };
   });
 }
 

@@ -472,6 +472,54 @@ const iRow = regAfter.data.find((d) => d.id === converted.data.document.id);
 assert.equal(iRow.source_document_number, qIssued.data.doc_number, 'the invoice points back at the quote');
 assert.equal(qRow.status, 'issued', 'the quote is left as it was sent');
 
+// WP-3: an invoice raised from a quote carries the freight, the terms and the
+// customer's reference, and Google Ads is told the same figure the invoice bills.
+{
+  const co = await call('POST', '/api/customers', { cookie: shane, body: { name: 'Bayou Reef Supply', country: 'USA' } });
+  assert.equal(co.status, 201, JSON.stringify(co.data));
+  raw.prepare(`INSERT INTO lead_attribution (customer_id, gclid, click_at) VALUES (?, 'Cj0KCQjw_smoke_wp3', datetime('now', '-3 days'))`).run(co.data.id);
+  const freightQuote = await call('POST', '/api/documents', { cookie: shane, body: {
+    doc_type: 'quote', title: 'Quotation for Bayou Reef', linked_type: 'customer', linked_id: co.data.id, site_code: 'CA-STK-01',
+    payload: {
+      customerId: co.data.id, customer: { name: 'Bayou Reef Supply', address: ['Houma, LA'] },
+      issueDate: '2026-09-02', validUntil: '2026-10-02', terms: 'Net 30 from invoice date', reference: 'PO-778', freight: 1850,
+      lines: [{ description: 'Oolitic aragonite — bulk', grade: 'ARG-B', mineralId: bulk.id, quantity: 20, unit: 't', unitPrice: 300, amount: 6000 }],
+      subtotal: 6000, total: 7850, currency: 'USD',
+    },
+  } });
+  assert.equal(freightQuote.status, 200, JSON.stringify(freightQuote.data));
+  assert.equal(freightQuote.data.amount, 7850, 'the quote is priced with its freight');
+  assert.equal((await call('POST', `/api/documents/${freightQuote.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } })).status, 200);
+  const raised = await call('POST', `/api/documents/${freightQuote.data.id}/convert`, { cookie: shane, body: { issue_date: '2026-09-10' } });
+  assert.equal(raised.status, 200, JSON.stringify(raised.data));
+  assert.equal(raised.data.invoice_total, 7850, 'goods plus freight');
+  assert.equal(raised.data.due_date, '2026-10-10', 'Net 30 from the invoice date');
+  const invRow = raw.prepare('SELECT due_date, notes, customer_po, quote_document_id FROM invoices WHERE id = ?').get(raised.data.invoice_id);
+  assert.equal(invRow.due_date, '2026-10-10');
+  assert.equal(invRow.customer_po, 'PO-778', 'the customer’s reference is the PO');
+  assert.equal(invRow.quote_document_id, freightQuote.data.id, 'the link is a column, not a note');
+  assert.equal(invRow.notes, null, 'no "Converted from quote" note — notes print on the PDF');
+  const items = raw.prepare('SELECT description, quantity, unit_price FROM invoice_items WHERE invoice_id = ? ORDER BY id').all(raised.data.invoice_id).map((r) => ({ ...r }));
+  assert.deepEqual(items, [{ description: 'Oolitic aragonite — bulk', quantity: 20, unit_price: 300 }, { description: 'Freight', quantity: 1, unit_price: 1850 }]);
+  assert.equal(raw.prepare(`SELECT SUM(quantity * unit_price) AS total FROM invoice_items WHERE invoice_id = ?`).get(raised.data.invoice_id).total, 7850);
+  assert.equal(raised.data.document.amount, 7850, 'the invoice document commits to the same figure');
+  assert.equal(raw.prepare(`SELECT value FROM ads_conversions WHERE customer_id = ? AND milestone = 'quote_accepted'`).get(co.data.id).value, 7850, 'Google is told what the invoice bills');
+  const mappedPo = (await call('GET', `/api/documents/invoice-data/${raised.data.invoice_id}`, { cookie: shane })).data;
+  assert.equal(mappedPo.poNumber, 'PO-778', 'the PDF prints the customer’s reference');
+  assert.equal(mappedPo.total, 7850);
+  // Terms that name no period, and no due date given: refused, not guessed.
+  const vague = await call('POST', '/api/documents', { cookie: shane, body: {
+    doc_type: 'quote', title: 'On receipt', linked_type: 'customer', linked_id: co.data.id,
+    payload: { customerId: co.data.id, customer: { name: 'Bayou Reef Supply', address: [] }, issueDate: '2026-09-02', validUntil: '2026-10-02', terms: 'On receipt',
+      lines: [{ description: 'Fines', quantity: 1, unit: 't', unitPrice: 100, amount: 100 }], subtotal: 100, total: 100, currency: 'USD' },
+  } });
+  await call('POST', `/api/documents/${vague.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } });
+  const noDue = await call('POST', `/api/documents/${vague.data.id}/convert`, { cookie: shane, body: { issue_date: '2026-09-10' } });
+  assert.equal(noDue.status, 400, JSON.stringify(noDue.data));
+  assert.match(noDue.data.error, /Set a due date/);
+  assert.equal((await call('POST', `/api/documents/${vague.data.id}/convert`, { cookie: shane, body: { issue_date: '2026-09-10', due_date: '2026-09-20' } })).status, 200, 'with one given it goes through');
+}
+
 // ---- the vault: bytes in R2, index in D1 -------------------------------------
 // The point of the split. A file this system did not generate goes to the
 // bucket; the database records only what is there.
@@ -1799,7 +1847,7 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.equal((await call('POST', `/api/documents/${q.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } })).status, 200);
   const yes = await call('POST', `/api/documents/${q.data.id}/outcome`, { cookie: andrew, body: { outcome: 'accepted' } });
   assert.equal(yes.status, 200, JSON.stringify(yes.data));
-  const inv = await call('POST', `/api/documents/${q.data.id}/convert`, { cookie: shane, body: { issue_date: '2031-02-01' } });
+  const inv = await call('POST', `/api/documents/${q.data.id}/convert`, { cookie: shane, body: { issue_date: '2031-02-01', due_date: '2031-03-03' } });
   assert.equal(inv.status, 200, JSON.stringify(inv.data));
   const pay = (amount) => call('POST', `/api/invoices/${inv.data.invoice_id}/payments`, { cookie: shane, body: { date: '2031-02-10', amount } });
   assert.equal((await pay(1000)).status, 201);
@@ -1873,11 +1921,13 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   const status = (await call('GET', '/api/ads/status', { cookie: andrew })).data;
   assert.equal(status.connected, true);
   assert.equal(status.account.name, 'AragoCor Minerals');
-  assert.equal(status.conversions.sent, 3);
+  // Every conversion the script was handed (Reef's three, plus whatever earlier
+  // blocks queued for their own attributed companies) is now sent.
+  assert.equal(status.conversions.sent, todo.data.conversions.length);
 
   // The page's settings: names, sending again, a new key.
   await call('PUT', '/api/ads/conversion-names', { cookie: shane, body: { names: { qualified: 'Lead — qualified' } } });
-  assert.equal((await call('POST', '/api/ads/conversions/resend', { cookie: shane, body: {} })).data.queued, 3);
+  assert.equal((await call('POST', '/api/ads/conversions/resend', { cookie: shane, body: {} })).data.queued, todo.data.conversions.length);
   assert.ok((await script('GET')).data.conversions.some((c) => c.conversion_name === 'Lead — qualified'));
   const fresh = (await call('POST', '/api/ads/setup/rotate', { cookie: shane, body: {} })).data.key;
   assert.equal((await script('GET')).status, 401, 'the old key is retired');

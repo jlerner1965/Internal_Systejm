@@ -60,16 +60,24 @@ function DeclineDialog({ quote, onClose, onDone }) {
 }
 
 function ConvertDialog({ quote, onClose, onDone }) {
+  // The quote's terms ("Net 30 from invoice date") give the due date; the
+  // server reads them the same way, and refuses without one.
+  const payload = payloadOf(quote);
+  const netDays = (String(payload.terms || '').match(/net\s*(\d+)/i) || [])[1];
+  const fromTerms = (issue) => (netDays ? addDays(issue, Number(netDays)) : '');
   const [issueDate, setIssueDate] = useState(todayISO());
-  const [dueDate, setDueDate] = useState('');
+  const [dueDate, setDueDate] = useState(() => fromTerms(todayISO()));
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
+  const changeIssue = (v) => { setIssueDate(v); if (netDays) setDueDate(fromTerms(v)); };
+  const freight = Number(payload.freight) > 0 ? Number(payload.freight) : 0;
   const submit = async () => {
+    if (!dueDate) { setError('Set a due date'); return; }
     setBusy(true);
     setError(null);
     try {
-      setResult(await api(`/documents/${quote.id}/convert`, { method: 'POST', body: { issue_date: issueDate, due_date: dueDate || null } }));
+      setResult(await api(`/documents/${quote.id}/convert`, { method: 'POST', body: { issue_date: issueDate, due_date: dueDate } }));
       onDone();
     } catch (err) {
       setError(err.message);
@@ -80,16 +88,21 @@ function ConvertDialog({ quote, onClose, onDone }) {
     <Modal title={`${quote.doc_number} — raise the invoice`} onClose={onClose}
       footer={result
         ? <button className="btn primary" onClick={onClose}>Done</button>
-        : <><button className="btn" onClick={onClose} disabled={busy}>Cancel</button><button className="btn primary" onClick={submit} disabled={busy}>{busy ? 'Creating…' : 'Create invoice'}</button></>}>
+        : <><button className="btn" onClick={onClose} disabled={busy}>Cancel</button><button className="btn primary" onClick={submit} disabled={busy || !dueDate}>{busy ? 'Creating…' : 'Create invoice'}</button></>}>
       {error && <div className="banner error">{error}</div>}
       {result ? (
-        <p>Invoice <strong>{result.invoice_number}</strong> raised, carrying the quoted lines. It is on <Link to="/invoices">Invoices</Link>, with its document to issue from there.</p>
+        <p>Invoice <strong>{result.invoice_number}</strong> raised for {fmtMoney(result.invoice_total)}, due {fmtDate(result.due_date)}, carrying the quoted lines{freight ? ' and the freight' : ''}. It is on <Link to="/invoices">Invoices</Link>, with its document to issue from there.</p>
       ) : (
         <>
-          <p className="guide-summary">The customer said yes. This raises a real invoice with the quoted lines; the quote stays as it was sent.</p>
+          <p className="guide-summary">
+            The customer said yes. This raises a real invoice with the quoted lines{freight ? `, freight of ${fmtMoney(freight)} as a line of its own` : ''}
+            {payload.reference ? `, and their reference (${payload.reference}) as the customer PO` : ''}; the quote stays as it was sent.
+          </p>
           <div className="form-grid">
-            <Field label="Invoice date"><input className="input" type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} /></Field>
-            <Field label="Due date" hint="Optional"><input className="input" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></Field>
+            <Field label="Invoice date"><input className="input" type="date" value={issueDate} onChange={(e) => changeIssue(e.target.value)} /></Field>
+            <Field label="Due date" hint={netDays ? `From the quote's terms: ${payload.terms}` : `The quote's terms (${payload.terms || 'none'}) do not say — set one`}>
+              <input className="input" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} required />
+            </Field>
           </div>
         </>
       )}
