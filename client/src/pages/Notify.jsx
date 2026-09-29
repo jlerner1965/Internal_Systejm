@@ -171,6 +171,10 @@ export default function Notify() {
   const settings = useLoad(() => api('/notify/settings'));
   const log = useLoad(() => api('/notify/log'));
   const inbound = useLoad(() => (can('manager') ? api('/notify/inbound') : Promise.resolve(null)), []);
+  // How the website last came in: signed by Vercel ('vercel', or 'vercel+key' when
+  // it still sends the key too), with the key ('key'), or not yet (null).
+  const siteVia = inbound.data?.website_via ?? null;
+  const siteSigned = siteVia === 'vercel' || siteVia === 'vercel+key';
   const [editing, setEditing] = useState(null);
   const [figure, setFigure] = useState(null);
   const [testTo, setTestTo] = useState('');
@@ -364,9 +368,25 @@ export default function Notify() {
           <div className="card-body">
             <p className="guide-summary">
               Every submission to the website’s contact form becomes a lead on <strong>Leads &amp; customers</strong>, with what they
-              wrote on its timeline, and whoever ticked <strong>A new lead arrives</strong> gets an email. aragocorminerals.com needs
-              no key: Vercel signs each of its requests, from the live site only, and it checks in by itself each morning. The key
-              below is for any other form tool that can send a web request — Wix, Webflow, Zapier — as JSON or a plain form post.
+              wrote on its timeline, and whoever ticked <strong>A new lead arrives</strong> gets an email. The key below is for any
+              other form tool that can send a web request — Wix, Webflow, Zapier — as JSON or a plain form post.
+            </p>
+            <p className="guide-summary">
+              {siteVia === 'vercel+key' ? (
+                <>aragocorminerals.com needs no key — Vercel signs each of its requests — but it still sends <code>INTERNAL_LEADS_KEY</code>.
+                  Delete that on Vercel (the project aragocor-buddy-finder → Settings → Environment Variables, from every environment),
+                  redeploy, then press <strong>New key</strong>: any preview deployment could read the old one.</>
+              ) : siteSigned ? (
+                <>aragocorminerals.com needs no key: Vercel signs each of its requests, from the live site only, and it checks in by
+                  itself each morning. If <code>INTERNAL_LEADS_KEY</code> is still set on Vercel from before, delete it there — from every
+                  environment — redeploy, then press <strong>New key</strong>: any preview deployment could read the old one.</>
+              ) : siteVia === 'key' ? (
+                <>aragocorminerals.com last came in with this key — <code>INTERNAL_LEADS_KEY</code> on Vercel — not signed by Vercel.
+                  After <strong>New key</strong>, put the new one there too, for Production only, and redeploy, or its leads stop arriving.</>
+              ) : (
+                <>aragocorminerals.com needs no key once Vercel signs its requests — it checks in by itself each morning, and
+                  Settings → Setup ticks when it does.</>
+              )}
             </p>
             <dl className="kv">
               <dt>Post to</dt><dd><code>{inbound.data.url}</code></dd>
@@ -382,7 +402,11 @@ export default function Notify() {
             </dl>
             <div className="field-row">
               <button className="btn ghost" onClick={async () => {
-                if (!window.confirm('Make a new key? Any other form tool that sends here has to be given it, or its submissions stop arriving. The website does not use it.')) return;
+                if (!window.confirm(siteSigned
+                  ? 'Make a new key? Any other form tool that sends here has to be given it, or its submissions stop arriving. The website does not need it — Vercel signs its requests.'
+                  : siteVia === 'key'
+                    ? 'Make a new key? The website last came in with this one: put the new key in INTERNAL_LEADS_KEY on Vercel and redeploy, or its leads stop arriving. Any other form tool that sends here has to be given it too.'
+                    : 'Make a new key? Any form tool that sends here has to be given it, or its submissions stop arriving — the website too, if it has INTERNAL_LEADS_KEY on Vercel.')) return;
                 await api('/notify/inbound/rotate', { method: 'POST', body: {} });
                 inbound.reload();
               }}>New key</button>

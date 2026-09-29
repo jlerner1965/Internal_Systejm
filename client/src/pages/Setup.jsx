@@ -31,7 +31,26 @@ const HOW = {
   ],
   website: [
     'Nothing to do by hand: the website checks in by itself each morning, and this ticks when it does.',
-    'The key on Settings → Notify is only for other form tools — Wix, Zapier and the like.',
+    'Not ticked by the next morning? Open www.aragocorminerals.com/api/health — checks.internal says whether the website gets through.',
+    'Once it ticks, the key on Settings → Notify is only for other form tools — Wix, Zapier and the like. If INTERNAL_LEADS_KEY is still set on Vercel from before, this then asks you to delete it and make a new key.',
+  ],
+  // The website came in with the key, and the key has changed since.
+  website_key: [
+    'Settings → Notify → The website form → Copy the key.',
+    'In Vercel (team ARProject), the project aragocor-buddy-finder → Settings → Environment Variables → INTERNAL_LEADS_KEY: paste it, as Sensitive, for Production only.',
+    'Deployments → the latest → ⋯ → Redeploy. This ticks when the website next comes in.',
+  ],
+  // Its morning check has stopped.
+  website_quiet: [
+    'Open www.aragocorminerals.com/api/health and read checks.internal.',
+    '“refused”: the system does not trust the website’s Vercel signature — a renamed Vercel team or project needs WEBSITE_OIDC_ISSUER, WEBSITE_OIDC_AUDIENCE and WEBSITE_OIDC_SUBJECTS set (docs/OPERATIONS.md).',
+    '“unreachable”, or nothing ticks the next morning either: Vercel → aragocor-buddy-finder → Logs, and Settings → Cron Jobs.',
+  ],
+  // Signed by Vercel, with the key from before still there.
+  website_old_key: [
+    'In Vercel (team ARProject), the project aragocor-buddy-finder → Settings → Environment Variables: delete INTERNAL_LEADS_KEY, from every environment.',
+    'Deployments → the latest → ⋯ → Redeploy.',
+    'Settings → Notify → The website form → New key, so the old one — which any preview deployment could read — stops working. Give the new one to any other form tool that sends here.',
   ],
   analytics: [
     'At console.cloud.google.com: a project → enable the Google Analytics Data API → a service account → Keys → Add key → JSON.',
@@ -80,6 +99,8 @@ function Step({ item, open, canConfirm, onConfirm, busy }) {
   const { can } = useAuth();
   // Users & Access is an admin's page; the others see where to go in the words.
   const showLink = item.link && !(item.link === '/users' && !can('admin'));
+  // A step whose fix depends on what is wrong names its steps (server/src/setup.js).
+  const how = HOW[item.how || item.key];
   return (
     <li className={`setup-item ${item.state}`}>
       <Mark state={item.state} />
@@ -89,10 +110,10 @@ function Step({ item, open, canConfirm, onConfirm, busy }) {
           {item.detail}
           {item.at && <span className="dim"> · {item.at_label} {fmtDate(item.at)}</span>}
         </div>
-        {item.state !== 'done' && HOW[item.key] && (
+        {item.state !== 'done' && how && (
           <details className="setup-how" open={open}>
             <summary>How</summary>
-            <ol>{HOW[item.key].map((s) => <li key={s}>{s}</li>)}</ol>
+            <ol>{how.map((s) => <li key={s}>{s}</li>)}</ol>
           </details>
         )}
       </div>

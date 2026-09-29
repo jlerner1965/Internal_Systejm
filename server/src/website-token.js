@@ -11,31 +11,40 @@
 // keep the checks the same.
 const crypto = require('node:crypto');
 
-// Who is trusted unless WEBSITE_OIDC_ISSUER, WEBSITE_OIDC_AUDIENCE and
-// WEBSITE_OIDC_SUBJECTS (comma-separated) say otherwise: the Vercel team, and
-// the website's project in production only. A preview deployment is built from
-// any branch anyone pushes, so its token proves only that some code ran on
-// Vercel, not that it is the live site.
+// Who is trusted unless WEBSITE_OIDC_ISSUER, WEBSITE_OIDC_AUDIENCE,
+// WEBSITE_OIDC_SUBJECTS, WEBSITE_OIDC_OWNER_ID and WEBSITE_OIDC_PROJECT_IDS
+// (lists comma-separated) say otherwise: the Vercel team, and the website's
+// project in production only. A preview deployment is built from any branch
+// anyone pushes, so its token proves only that some code ran on Vercel, not
+// that it is the live site. The names in the first three can be renamed and
+// then taken by someone else; the team and project ids never are.
 const DEFAULTS = {
   issuer: 'https://oidc.vercel.com/arp-roject',
   audience: 'https://vercel.com/arp-roject',
   subjects: ['owner:arp-roject:project:aragocor-buddy-finder:environment:production'],
+  ownerId: 'team_YIUQCFkyUZRJ2ARZbiA04PJC',
+  projectIds: ['prj_5EXwKBXExUpEgWC3IpAWGQaUjtZj'],
 };
 
 const MAX_TOKEN = 8192;
 const SKEW_S = 60; // clocks may disagree by a minute
 const KEYS_KEPT_MS = 60 * 60e3; // Vercel's keys are kept an hour,
-const REFETCH_MS = 60e3; // and fetched at most once a minute
-const FETCH_TIMEOUT_MS = 5e3;
+const REFETCH_MS = 60e3; // and fetched again for a kid they lack at most once a minute
+const FETCH_TIMEOUT_MS = 2e3; // well inside the website's own 5 s, so the key can still answer
 const MIN_RSA_BITS = 2048;
 const SEGMENTS = /^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/;
 
+const list = (value) => String(value || '').split(',').map((s) => s.trim()).filter(Boolean);
+
 function websiteConfig(env = process.env) {
-  const subjects = String(env.WEBSITE_OIDC_SUBJECTS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const subjects = list(env.WEBSITE_OIDC_SUBJECTS);
+  const projectIds = list(env.WEBSITE_OIDC_PROJECT_IDS);
   return {
     issuer: String(env.WEBSITE_OIDC_ISSUER || '').trim() || DEFAULTS.issuer,
     audience: String(env.WEBSITE_OIDC_AUDIENCE || '').trim() || DEFAULTS.audience,
     subjects: subjects.length ? subjects : DEFAULTS.subjects,
+    ownerId: String(env.WEBSITE_OIDC_OWNER_ID || '').trim() || DEFAULTS.ownerId,
+    projectIds: projectIds.length ? projectIds : DEFAULTS.projectIds,
   };
 }
 
@@ -44,14 +53,16 @@ const segmentJson = (segment) => {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
 };
 
-// Issuer, audience and subject exactly; a time, when there is one, a number
-// and not in the future; an expiry, always, and not past.
+// Issuer, audience, subject, team id and project id exactly; a time, when
+// there is one, a number and not in the future; an expiry, always, and not past.
 function claimsOk(c, cfg, nowS) {
   const audiences = Array.isArray(c.aud) ? c.aud : [c.aud];
   const notAhead = (t) => t === undefined || (Number.isFinite(t) && t <= nowS + SKEW_S);
   return c.iss === cfg.issuer
     && audiences.includes(cfg.audience)
     && typeof c.sub === 'string' && cfg.subjects.includes(c.sub)
+    && c.owner_id === cfg.ownerId
+    && typeof c.project_id === 'string' && cfg.projectIds.includes(c.project_id)
     && Number.isFinite(c.exp) && c.exp > nowS - SKEW_S
     && notAhead(c.nbf) && notAhead(c.iat);
 }
@@ -83,6 +94,7 @@ function readKeys(jwks) {
 function createVerifier({ fetch: fetchFn = (...a) => fetch(...a), now = Date.now, config = () => websiteConfig() } = {}) {
   let jwks = null; // { issuer, at, keys: Map(kid → KeyObject | null) }
   let fetchedAt = -Infinity; // when a fetch last went out
+  let inflight = null; // the fetch under way, which every request waiting on the keys shares
 
   // From the configured issuer's own address, never one the token names.
   async function fetchKeys(issuer) {
@@ -96,19 +108,25 @@ function createVerifier({ fetch: fetchFn = (...a) => fetch(...a), now = Date.now
     }
   }
 
+  const fresh = (issuer) => (jwks && jwks.issuer === issuer && now() - jwks.at < KEYS_KEPT_MS ? jwks : null);
+
   async function keyFor(issuer, kid) {
-    const t = now();
-    const kept = jwks && jwks.issuer === issuer && t - jwks.at < KEYS_KEPT_MS ? jwks : null;
+    const kept = fresh(issuer);
     if (kept?.keys.has(kid)) return kept.keys.get(kid);
-    // None yet, an hour old, or a kid it has not seen (Vercel rotates its
-    // keys): fetch them again — once a minute at most, so made-up kids cannot
-    // become a stream of requests to Vercel.
-    if (t - fetchedAt < REFETCH_MS) return null;
-    fetchedAt = t;
-    const keys = await fetchKeys(issuer);
-    if (!keys) return null;
-    jwks = { issuer, at: t, keys };
-    return keys.get(kid) || null;
+    if (!inflight) {
+      // None yet, an hour old, or the last fetch failed: fetch them. Kept, but
+      // not this kid (Vercel rotates its keys): fetch again — once a minute at
+      // most, so made-up kids cannot become a stream of requests to Vercel.
+      const t = now();
+      if (kept && t - fetchedAt < REFETCH_MS) return null;
+      fetchedAt = t;
+      inflight = fetchKeys(issuer)
+        .then((keys) => { if (keys) jwks = { issuer, at: t, keys }; })
+        .finally(() => { inflight = null; });
+    }
+    // A request that comes in while they are fetched waits for them too.
+    await inflight;
+    return fresh(issuer)?.keys.get(kid) || null;
   }
 
   /** The token's claims when it is the website's, otherwise null. Never throws. */

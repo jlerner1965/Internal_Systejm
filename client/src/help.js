@@ -333,7 +333,7 @@ export const GUIDES = [
       'Managers, once: connect mail. At resend.com → API Keys (the account the website’s form already uses), create a key with Sending access, paste it into **Mail service** and **Save key**. It is kept on the server and never shown again; **Remove key** takes it out.',
       '**Send a test** to check mail arrives. **Check for overdue things now** runs the morning check straight away.',
       '**Team chat**: paste a Slack, Google Chat, Microsoft Teams or Discord channel’s incoming-webhook address and **Connect**; tick what the channel hears (a new lead, a sample request, a quote won or lost, team board posts) and **Save**. **Send a test** checks it.',
-      '**The website form**: aragocorminerals.com sends its form submissions here as leads by itself — Vercel signs each request, from the live site only, so there is no key to copy. The key on the card is for other form tools (Wix, Zapier and the like); **New key** replaces it, and those tools have to be given the new one.',
+      '**The website form**: aragocorminerals.com sends its form submissions here as leads by itself — Vercel signs each request, from the live site only, so there is no key to copy. The key on the card is for other form tools (Wix, Zapier and the like); **New key** replaces it, and those tools have to be given the new one. If INTERNAL_LEADS_KEY is still set on Vercel from before, delete it there and press **New key** — any preview deployment could read the old one. The card says whether the website still uses the key.',
       'The list at the bottom is every notification the system raised, with who it went to and whether it was sent.',
     ],
     rules: [

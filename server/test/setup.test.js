@@ -17,7 +17,7 @@ delete process.env.RESEND_API_KEY;
 const { app } = require('../src/app');
 const { run } = require('../src/db');
 const backups = require('../src/backups');
-const { composeSetup } = require('../src/setup');
+const { composeSetup, inboundFacts } = require('../src/setup');
 const { createVerifier, useVerifier } = require('../src/website-token');
 const { claims, sign, jwksFetch } = require('./vercel-oidc');
 
@@ -94,7 +94,9 @@ test('each step turns done as the real thing happens', async () => {
   await as.shane('POST', '/notify/inbound/rotate', {});
   const rotated = await itemOf('website');
   assert.equal(rotated.state, 'warn');
-  assert.match(rotated.detail, /The key was changed after the last website lead/);
+  assert.match(rotated.detail, /The key was changed after the website last came in with it/);
+  assert.equal(rotated.how, 'website_key', 'with the steps to put the key on Vercel');
+  assert.equal((await as.shane('GET', '/notify/inbound')).body.website_via, 'key', 'and Notify says the website uses it');
 
   backups.nightly();
   assert.equal((await itemOf('backups')).state, 'done');
@@ -125,20 +127,40 @@ test('each step turns done as the real thing happens', async () => {
   assert.equal(s.left, s.total - 3);
 });
 
-test('the website ticks on its daily check alone, and a Vercel-signed site has no key to keep in step', async () => {
-  run(`DELETE FROM settings WHERE key IN ('inbound_last_at', 'inbound_last_via', 'inbound_checked_at', 'inbound_checked_via')`);
+test('the website ticks on its daily check alone; signed by Vercel, the key it had must go', async () => {
+  run(`DELETE FROM settings WHERE key IN ('inbound_last_at', 'inbound_last_via', 'inbound_checked_at', 'inbound_checked_via', 'inbound_signed_since')`);
   assert.equal((await itemOf('website')).state, 'todo');
+  assert.equal((await as.shane('GET', '/notify/inbound')).body.website_via, null);
 
+  // The key was made before the website first came in signed: it may still be on Vercel.
+  run(`UPDATE settings SET updated_at = datetime('now', '-1 days') WHERE key = 'inbound_key'`);
   useVerifier(createVerifier({ fetch: jwksFetch() }));
-  const check = await fetch(`${base}/api/inbound/check`, { method: 'POST', headers: { Authorization: `Bearer ${sign(claims())}` } });
-  assert.equal(check.status, 200);
+  const signedCheck = (headers = {}) => fetch(`${base}/api/inbound/check`, { method: 'POST', headers: { Authorization: `Bearer ${sign(claims())}`, ...headers } });
+  assert.equal((await signedCheck()).status, 200);
   const checked = await itemOf('website');
-  assert.equal(checked.state, 'done', 'a check, and no lead');
+  assert.equal(checked.state, 'warn', 'a check, and no lead — but the old key still works');
   assert.equal(checked.at_label, 'last heard from');
   assert.ok(checked.at);
-  assert.match(checked.detail, /Vercel signs each request, so there is no key to keep in step/);
+  assert.match(checked.detail, /The website no longer needs the key, but the one it had still works — delete INTERNAL_LEADS_KEY on Vercel, then make a new key/);
+  assert.equal(checked.how, 'website_old_key');
+  assert.equal((await as.shane('GET', '/notify/inbound')).body.website_via, 'vercel');
 
-  // A new key after it: nothing for the website to change.
+  // Still sending it beside the token: the key is on Vercel, and has to go.
+  const { key } = (await as.shane('GET', '/notify/inbound')).body;
+  assert.equal((await signedCheck({ 'X-Inbound-Key': key })).status, 200);
+  const keyed = await itemOf('website');
+  assert.equal(keyed.state, 'warn');
+  assert.equal(keyed.detail, 'INTERNAL_LEADS_KEY is still set on Vercel — delete it there, then make a new key');
+  assert.equal(keyed.how, 'website_old_key');
+
+  // Deleted on Vercel and a new key made: done, with no key to keep in step.
+  await as.shane('POST', '/notify/inbound/rotate', {});
+  assert.equal((await signedCheck()).status, 200);
+  const signed = await itemOf('website');
+  assert.equal(signed.state, 'done');
+  assert.match(signed.detail, /Vercel signs each request, so there is no key to keep in step/);
+
+  // A new key after the check: nothing for the website to change.
   run(`UPDATE settings SET value = datetime('now', '-1 hours') WHERE key = 'inbound_checked_at'`);
   await as.shane('POST', '/notify/inbound/rotate', {});
   assert.equal((await itemOf('website')).state, 'done', 'the website does not use the key');
@@ -147,15 +169,27 @@ test('the website ticks on its daily check alone, and a Vercel-signed site has n
   assert.equal((await itemOf('website')).state, 'warn');
   run(`UPDATE settings SET value = 'vercel' WHERE key = 'inbound_checked_via'`);
 
-  // A lead with the key, after the check: the lead's way is the one that counts.
-  const { key } = (await as.shane('GET', '/notify/inbound')).body;
+  // Another form tool's lead with the key, after the check, then a new key:
+  // only the website makes the check, so its way is the one that counts.
+  const { key: current } = (await as.shane('GET', '/notify/inbound')).body;
   const lead = await fetch(`${base}/api/inbound/lead`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Inbound-Key': key }, body: JSON.stringify({ company: 'Setup Wix Co' }),
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Inbound-Key': current }, body: JSON.stringify({ company: 'Setup Wix Co' }),
   });
   assert.equal(lead.status, 201);
-  const keyed = await itemOf('website');
-  assert.equal(keyed.state, 'done');
-  assert.equal(keyed.detail, 'The website’s form reaches the system');
+  run(`UPDATE settings SET updated_at = datetime('now', '+1 minutes') WHERE key = 'inbound_key'`);
+  const wix = await itemOf('website');
+  assert.equal(wix.state, 'done', 'a key changed after a Wix lead asks nothing of the website');
+  assert.match(wix.detail, /Vercel signs each request/);
+  assert.equal((await as.shane('GET', '/notify/inbound')).body.website_via, 'vercel');
+
+  // The morning check stops: two days without it needs a look, whatever else came in.
+  run(`UPDATE settings SET value = datetime('now', '-3 days') WHERE key = 'inbound_checked_at'`);
+  const quiet = await itemOf('website');
+  assert.equal(quiet.state, 'warn');
+  assert.match(quiet.detail, /morning check has not come in for two days — www\.aragocorminerals\.com\/api\/health says why/);
+  assert.equal(quiet.how, 'website_quiet');
+  run(`UPDATE settings SET value = datetime('now', '-1 days') WHERE key = 'inbound_checked_at'`);
+  assert.equal((await itemOf('website')).state, 'done', 'one missed morning is fine');
 });
 
 test('the Worker’s checks say exactly the same', async () => {
@@ -187,6 +221,28 @@ test('the Worker’s checks say exactly the same', async () => {
   const unheard = { ...facts, inboundLast: null, inboundCheckedAt: null, inboundVia: null };
   assert.deepEqual(worker.composeSetup(unheard), composeSetup(unheard));
   assert.equal(composeSetup(unheard).items.find((i) => i.key === 'website').state, 'todo');
+  const hoursAgo = (h) => new Date(Date.now() - h * 36e5).toISOString().slice(0, 19).replace('T', ' ');
+  const websiteOf = (f) => {
+    assert.deepEqual(worker.composeSetup(f), composeSetup(f));
+    const w = composeSetup(f).items.find((i) => i.key === 'website');
+    return `${w.state}:${w.how}`;
+  };
+  const recent = { ...facts, inboundLast: null, inboundCheckedAt: hoursAgo(2), inboundKeyAt: hoursAgo(30 * 24), inboundSignedSince: hoursAgo(20 * 24) };
+  assert.equal(websiteOf({ ...recent, inboundVia: 'vercel+key' }), 'warn:website_old_key', 'the key still sent beside the token');
+  assert.equal(websiteOf({ ...recent, inboundVia: 'vercel' }), 'warn:website_old_key', 'the key from before the token, never replaced');
+  assert.equal(websiteOf({ ...recent, inboundVia: 'vercel', inboundKeyAt: hoursAgo(1) }), 'done:website', 'replaced since');
+  assert.equal(websiteOf({ ...recent, inboundVia: 'vercel', inboundKeyAt: null }), 'done:website', 'never made');
+  assert.equal(websiteOf({ ...recent, inboundVia: 'vercel', inboundKeyAt: hoursAgo(1), inboundCheckedAt: hoursAgo(40 * 24) }), 'warn:website_quiet', 'a check forty days old');
+  assert.equal(websiteOf({ ...recent, inboundVia: 'key', inboundKeyAt: hoursAgo(1) }), 'warn:website_key');
+  // Via is the check's whenever there is one; a lead's only without.
+  const rows = (o) => Object.entries(o).map(([key, value]) => ({ key, value }));
+  const probe = rows({ inbound_checked_at: '2031-06-04 07:00:00', inbound_checked_via: 'vercel', inbound_last_at: '2031-06-04 12:00:00', inbound_last_via: 'key', inbound_signed_since: '2031-06-01 07:00:00' });
+  assert.deepEqual(worker.inboundFacts(probe), inboundFacts(probe));
+  assert.equal(inboundFacts(probe).inboundVia, 'vercel', 'a Wix lead after the check does not speak for the website');
+  const probed = { ...facts, ...inboundFacts(probe), inboundKeyAt: '2031-06-04 13:00:00' };
+  assert.deepEqual(worker.composeSetup(probed), composeSetup(probed));
+  assert.equal(composeSetup(probed).items.find((i) => i.key === 'website').detail, 'The website’s form reaches the system — Vercel signs each request, so there is no key to keep in step');
+  assert.equal(inboundFacts(rows({ inbound_last_at: '2031-06-04 12:00:00', inbound_last_via: 'key' })).inboundVia, 'key', 'no check yet: the lead’s');
   const words = composeSetup(facts).items.map((i) => `${i.key}:${i.state}`);
   assert.deepEqual(words, ['mail:warn', 'alerts:done', 'website:warn', 'analytics:done', 'ads:done', 'ads_actions:warn', 'backups:warn', 'emails:todo', 'passwords:todo', 'chat:done', 'my_email:todo']);
 });

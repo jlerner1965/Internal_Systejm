@@ -6,6 +6,7 @@ import { badReq, isStr, isNonNeg, readBody } from '../validate.js';
 import * as notify from '../notify.js';
 import * as leads from '../leads.js';
 import * as keys from '../keys.js';
+import { websiteVia } from '../setup.js';
 
 const router = new Hono();
 
@@ -139,7 +140,7 @@ router.post('/test', requireRole('manager'), async (c) => {
   return c.json(n || { status: 'failed', error: 'Could not raise the test' });
 });
 
-router.get('/inbound', requireRole('manager'), async (c) => c.json({ url: notify.link('/api/inbound/lead'), key: await leads.inboundKey() }));
+router.get('/inbound', requireRole('manager'), async (c) => c.json({ url: notify.link('/api/inbound/lead'), key: await leads.inboundKey(), website_via: await websiteVia() }));
 router.post('/inbound/rotate', requireRole('manager'), async (c) => c.json({ url: notify.link('/api/inbound/lead'), key: await leads.rotateInboundKey(c.get('user').id) }));
 
 router.post('/sweep', requireRole('manager'), async (c) => c.json(await notify.sweep()));

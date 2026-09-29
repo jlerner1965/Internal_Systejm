@@ -38,7 +38,8 @@ crons = ["0 * * * *"]
 # Where the app lives, for the links in notification mails. Not a secret.
 # The website proves itself with a token Vercel signs (src/website-token.js):
 # unset, only its production deployments are trusted; WEBSITE_OIDC_ISSUER,
-# WEBSITE_OIDC_AUDIENCE and WEBSITE_OIDC_SUBJECTS here would change that.
+# WEBSITE_OIDC_AUDIENCE, WEBSITE_OIDC_SUBJECTS, WEBSITE_OIDC_OWNER_ID and
+# WEBSITE_OIDC_PROJECT_IDS here would change that.
 [vars]
 APP_URL = "https://aragocor.jameslerner7.workers.dev"
 

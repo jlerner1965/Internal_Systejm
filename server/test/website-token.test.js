@@ -15,7 +15,7 @@ process.env.DATA_DIR = DATA_DIR;
 process.env.DB_PATH = path.join(DATA_DIR, 'aragocor.db');
 process.env.NOTIFY_NO_SWEEP = '1';
 delete process.env.RESEND_API_KEY;
-for (const k of ['WEBSITE_OIDC_ISSUER', 'WEBSITE_OIDC_AUDIENCE', 'WEBSITE_OIDC_SUBJECTS']) delete process.env[k];
+for (const k of ['WEBSITE_OIDC_ISSUER', 'WEBSITE_OIDC_AUDIENCE', 'WEBSITE_OIDC_SUBJECTS', 'WEBSITE_OIDC_OWNER_ID', 'WEBSITE_OIDC_PROJECT_IDS']) delete process.env[k];
 
 const { app } = require('../src/app');
 const { get } = require('../src/db');
@@ -54,6 +54,12 @@ test('only the production deployments of the website’s own project, in its own
     'another team’s subject under ours': good({ sub: 'owner:other-team:project:aragocor-buddy-finder:environment:production' }),
     'a subject that only starts right': good({ sub: `${DEFAULTS.subjects[0]}:extra` }),
     'no subject': good({ sub: undefined }),
+    // The names can be renamed and taken by someone else; the ids cannot.
+    'another team that took our name': good({ owner_id: 'team_SomeoneElse0000000000000' }),
+    'no team id': good({ owner_id: undefined }),
+    'another project that took our name': good({ project_id: 'prj_SomeoneElse00000000000000000' }),
+    'no project id': good({ project_id: undefined }),
+    'a project id that is not a string': good({ project_id: ['prj_5EXwKBXExUpEgWC3IpAWGQaUjtZj'] }),
     'the wrong issuer': good({ iss: 'https://oidc.vercel.com/arp-roject/' }),
     'the global issuer': good({ iss: 'https://oidc.vercel.com' }),
     'the wrong audience': good({ aud: 'https://vercel.com/other-team' }),
@@ -173,6 +179,45 @@ test('a kid it has not seen fetches the keys again, at most once a minute; they 
   assert.equal(fetch.calls.length, 4);
 });
 
+test('requests that come in while the keys are fetched wait for them: one fetch serves them all', async () => {
+  const vercel = jwksFetch();
+  const slow = async (...a) => { await new Promise((r) => setTimeout(r, 30)); return vercel(...a); };
+  const { v, clock } = verifier(slow);
+  // A cold start: three at once.
+  const cold = await Promise.all([1, 2, 3].map(() => v.verify(sign(good()))));
+  assert.ok(cold.every(Boolean), 'none refused while the first fetch was under way');
+  assert.equal(vercel.calls.length, 1);
+  // An hour on the keys are fetched again, and the same holds.
+  clock.t += 61 * 60e3;
+  const later = await Promise.all([1, 2, 3].map(() => v.verify(sign(claims({}, clock.t)))));
+  assert.ok(later.every(Boolean));
+  assert.equal(vercel.calls.length, 2);
+  // So do made-up kids that arrive while a fetch is under way: they wait, and are refused after it.
+  clock.t += 61e3;
+  const mixed = await Promise.all([v.verify(sign(claims({}, clock.t), { header: { kid: 'made-up' } })), v.verify(sign(claims({}, clock.t), { header: { kid: 'made-up-2' } }))]);
+  assert.deepEqual(mixed, [null, null]);
+  assert.equal(vercel.calls.length, 3, 'one fetch for both');
+});
+
+test('a fetch that failed does not keep the website out for a minute: the next request tries again', async () => {
+  let down = true;
+  const vercel = jwksFetch();
+  const flaky = async (...a) => { if (down) throw new Error('offline'); return vercel(...a); };
+  const { v } = verifier(flaky);
+  assert.equal(await v.verify(sign(good())), null);
+  down = false;
+  assert.ok(await v.verify(sign(good())), 'at once, with no minute to wait');
+});
+
+test('a fetch that hangs gives up in two seconds, well inside the website’s own five', async () => {
+  const hanging = (url, { signal }) => new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+  const { v } = verifier(hanging);
+  const started = Date.now();
+  assert.equal(await v.verify(sign(good())), null);
+  const took = Date.now() - started;
+  assert.ok(took >= 1500 && took < 3000, `gave up after ${took} ms`);
+});
+
 test('WEBSITE_OIDC_* change who is trusted; unset, the production site only', () => {
   assert.deepEqual(websiteConfig({}), DEFAULTS);
   assert.deepEqual(websiteConfig({ WEBSITE_OIDC_SUBJECTS: ' , ' }), DEFAULTS);
@@ -183,6 +228,12 @@ test('WEBSITE_OIDC_* change who is trusted; unset, the production site only', ()
   assert.equal(c.issuer, 'https://oidc.vercel.com/new-team');
   assert.equal(c.audience, 'https://vercel.com/new-team');
   assert.deepEqual(c.subjects, ['owner:new-team:project:site:environment:production', 'owner:new-team:project:site:environment:preview']);
+  assert.equal(c.ownerId, DEFAULTS.ownerId, 'a renamed team keeps its id');
+  assert.deepEqual(c.projectIds, DEFAULTS.projectIds);
+  const moved = websiteConfig({ WEBSITE_OIDC_OWNER_ID: ' team_New ', WEBSITE_OIDC_PROJECT_IDS: 'prj_A, prj_B,' });
+  assert.equal(moved.ownerId, 'team_New');
+  assert.deepEqual(moved.projectIds, ['prj_A', 'prj_B']);
+  assert.equal(websiteConfig({ WEBSITE_OIDC_PROJECT_IDS: ' , ' }).projectIds, DEFAULTS.projectIds);
 });
 
 // ---- the way in ---------------------------------------------------------------
@@ -275,6 +326,31 @@ test('with Vercel’s keys out of reach the website is refused, not answered wit
   try {
     const r = await post('check', undefined, bearer());
     assert.equal(r.status, 401);
+  } finally {
+    useVerifier(createVerifier({ fetch: vercel }));
+  }
+});
+
+test('the website’s token with the key beside it says the key is still on Vercel', async () => {
+  const { key } = await shane('GET', '/notify/inbound');
+  assert.deepEqual(await (await post('check', undefined, { ...bearer(), 'X-Inbound-Key': key })).json(), { ok: true, via: 'vercel+key' });
+  assert.equal(setting('inbound_checked_via'), 'vercel+key');
+  assert.equal((await post('lead', { company: 'Signed Site Co' }, { ...bearer(), 'X-Inbound-Key': key })).status, 200);
+  assert.equal(setting('inbound_last_via'), 'vercel+key');
+  // A key that no longer works is no risk: only the token counts.
+  assert.deepEqual(await (await post('check', undefined, { ...bearer(), 'X-Inbound-Key': 'an-old-key' })).json(), { ok: true, via: 'vercel' });
+  assert.match(setting('inbound_signed_since'), /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/, 'when it first came in signed');
+});
+
+test('with Vercel’s keys hanging, the key still answers before the website gives up', async () => {
+  useVerifier(createVerifier({ fetch: (url, { signal }) => new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason))) }));
+  try {
+    const { key } = await shane('GET', '/notify/inbound');
+    const started = Date.now();
+    const r = await post('check', undefined, { ...bearer(), 'X-Inbound-Key': key });
+    const took = Date.now() - started;
+    assert.deepEqual(await r.json(), { ok: true, via: 'key' });
+    assert.ok(took < 3500, `answered after ${took} ms; the website waits 5 s`);
   } finally {
     useVerifier(createVerifier({ fetch: vercel }));
   }

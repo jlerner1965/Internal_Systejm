@@ -67,17 +67,29 @@ export function composeSetup(f) {
   });
 
   // The website reaches here: a lead, or its daily check. It proves itself with
-  // a token Vercel signs; the key only matters if that is how it last came in.
+  // a token Vercel signs; the key only matters if that is how it last came in
+  // (its check says, once there is one: only the website makes it). Signed, the
+  // key it had before must go — deleted on Vercel and replaced here — or any
+  // preview deployment can still get in with it. And the check comes every
+  // morning: a morning can be missed, two in a row cannot.
   const heard = [f.inboundLast, f.inboundCheckedAt].filter(Boolean).sort().pop() || null;
-  const signed = f.inboundVia === 'vercel';
-  const rotatedSince = heard && !signed && f.inboundKeyAt && f.inboundKeyAt > heard;
+  const viaAt = f.inboundCheckedAt || f.inboundLast;
+  const signed = f.inboundVia === 'vercel' || f.inboundVia === 'vercel+key';
+  const rotatedSince = heard && !signed && f.inboundKeyAt && f.inboundKeyAt > viaAt;
+  const quietSite = f.inboundCheckedAt && hoursSince(f.inboundCheckedAt) > 50;
+  const keyOnVercel = f.inboundVia === 'vercel+key';
+  const oldKey = signed && f.inboundSignedSince && f.inboundKeyAt && f.inboundKeyAt < f.inboundSignedSince;
   add({
     key: 'website', group: 'essentials', title: 'Website leads arrive', link: '/notify', link_label: 'Settings → Notify',
-    state: !heard ? 'todo' : rotatedSince ? 'warn' : 'done',
+    state: !heard ? 'todo' : rotatedSince || quietSite || keyOnVercel || oldKey ? 'warn' : 'done',
     detail: !heard ? 'The website has not reached the system yet — it checks in by itself each morning, and this ticks when it does'
-      : rotatedSince ? 'The key was changed after the last website lead — put the new one in INTERNAL_LEADS_KEY on Vercel'
-        : signed ? 'The website’s form reaches the system — Vercel signs each request, so there is no key to keep in step'
-          : 'The website’s form reaches the system',
+      : rotatedSince ? 'The key was changed after the website last came in with it — put the new one in INTERNAL_LEADS_KEY on Vercel'
+        : quietSite ? 'The website’s morning check has not come in for two days — www.aragocorminerals.com/api/health says why, under checks.internal'
+          : keyOnVercel ? 'INTERNAL_LEADS_KEY is still set on Vercel — delete it there, then make a new key'
+            : oldKey ? 'The website no longer needs the key, but the one it had still works — delete INTERNAL_LEADS_KEY on Vercel, then make a new key'
+              : signed ? 'The website’s form reaches the system — Vercel signs each request, so there is no key to keep in step'
+                : 'The website’s form reaches the system',
+    how: rotatedSince ? 'website_key' : quietSite ? 'website_quiet' : keyOnVercel || oldKey ? 'website_old_key' : 'website',
     at: heard, at_label: 'last heard from',
   });
 
@@ -180,19 +192,30 @@ export function composeSetup(f) {
 // The sender a wrangler secret sets wins over the one on the page, as when mail goes out.
 const envSender = () => { try { return currentEnv().NOTIFY_FROM || null; } catch { return null; } };
 
-// When the website last came in with a lead and with its daily check, and how
-// the more recent of the two proved itself. One query.
-const INBOUND_SQL = `SELECT key, value FROM settings WHERE key IN ('inbound_last_at', 'inbound_last_via', 'inbound_checked_at', 'inbound_checked_via')`;
-function inboundFacts(rows) {
+// When the website last came in with a lead and with its daily check, how it
+// proved itself, and when it first came in signed by Vercel. The way is the
+// check's whenever there is one: only the website makes it, while a lead may
+// be another form tool's, with the key. One query.
+const INBOUND_SQL = `SELECT key, value FROM settings WHERE key IN ('inbound_last_at', 'inbound_last_via', 'inbound_checked_at', 'inbound_checked_via', 'inbound_signed_since')`;
+export function inboundFacts(rows) {
   const s = Object.fromEntries(rows.map((r) => [r.key, r.value]));
   const last = s.inbound_last_at || null;
   const checked = s.inbound_checked_at || null;
   return {
     inboundLast: last,
     inboundCheckedAt: checked,
-    inboundVia: (checked && (!last || checked > last) ? s.inbound_checked_via : s.inbound_last_via) || null,
+    inboundVia: (checked ? s.inbound_checked_via : s.inbound_last_via) || null,
+    inboundSignedSince: s.inbound_signed_since || null,
   };
 }
+
+// How the website last came in — 'vercel', 'vercel+key' or 'key' (before it
+// said, always the key) — or null if it never has. Settings → Notify says from
+// this whether the website uses the key.
+function viaOf(f) {
+  return f.inboundVia || (f.inboundLast || f.inboundCheckedAt ? 'key' : null);
+}
+export const websiteVia = async () => viaOf(inboundFacts(await all(INBOUND_SQL)));
 
 export async function setupStatus(user) {
   const [lastMail, lastSent, inboundKey, mailKey, sender, recipients, inbound, ga, adsStatus, stored, team, marks, chat, me] = await Promise.all([

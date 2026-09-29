@@ -333,19 +333,27 @@ function inboundKey() {
   return rotateInboundKey(null);
 }
 
-// When the website last got a lead through, and how it proved itself ('vercel'
-// or 'key') — Setup checks the form still reaches here.
+// When the website last got a lead through, and how it proved itself ('vercel',
+// 'vercel+key' or 'key') — Setup checks the form still reaches here.
 const NOTE_INBOUND_SQL = `
   INSERT INTO settings (key, value, updated_at) VALUES (?, datetime('now'), datetime('now')), (?, ?, datetime('now'))
   ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`;
+// And the first time it came in signed by Vercel: a key made before then may
+// still be on Vercel, where any preview deployment could read it (Setup).
+const NOTE_SIGNED_SQL = `
+  INSERT INTO settings (key, value, updated_at) VALUES ('inbound_signed_since', datetime('now'), datetime('now'))
+  ON CONFLICT (key) DO NOTHING`;
+const signedVia = (via) => via === 'vercel' || via === 'vercel+key';
 
 function noteInboundArrival(via = 'key') {
   run(NOTE_INBOUND_SQL, 'inbound_last_at', 'inbound_last_via', via);
+  if (signedVia(via)) run(NOTE_SIGNED_SQL);
 }
 
 /** The website's daily check came in (POST /api/inbound/check): it reaches here, and nothing is made. */
 function noteInboundCheck(via) {
   run(NOTE_INBOUND_SQL, 'inbound_checked_at', 'inbound_checked_via', via);
+  if (signedVia(via)) run(NOTE_SIGNED_SQL);
 }
 
 function rotateInboundKey(userId) {

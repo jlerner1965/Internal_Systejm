@@ -25,12 +25,15 @@ const constantEqual = (a, b) => {
 };
 
 // How the caller proved itself — 'vercel' or 'key' — or null. A refusal does
-// not say which check failed.
+// not say which check failed. The website sending the key beside its token is
+// 'vercel+key': INTERNAL_LEADS_KEY is still set on Vercel, where any preview
+// deployment can read it, and Setup asks for it to go.
 async function caller(req) {
   const bearer = /^Bearer +(\S+)$/i.exec(req.get('Authorization') || '');
-  if (bearer && (await verifyWebsiteToken(bearer[1]))) return 'vercel';
   const given = req.get('X-Inbound-Key') || req.query.key || req.body?.key;
-  return constantEqual(given, leads.inboundKey()) ? 'key' : null;
+  const keyOk = () => constantEqual(given, leads.inboundKey());
+  if (bearer && (await verifyWebsiteToken(bearer[1]))) return given && keyOk() ? 'vercel+key' : 'vercel';
+  return keyOk() ? 'key' : null;
 }
 const REFUSED = 'Bad or missing inbound key';
 
