@@ -44,7 +44,7 @@ const preview = (items, describe) =>
   items.slice(0, 2).map(describe).join(' · ') + (items.length > 2 ? ` · and ${items.length - 2} more` : '');
 
 export async function loadTasks(user, isManager, isAdmin) {
-  const [companies, drafts, samples, docs, webReports, campaigns, adResults, invoices, domains, quotes, myTasks, unread, me] = await Promise.all([
+  const [companies, drafts, samples, docs, webReports, campaigns, adResults, invoices, domains, quotes, myTasks, unread, me, setup] = await Promise.all([
     api('/customers'),
     api('/expenses?status=draft'),
     api('/samples'),
@@ -58,6 +58,7 @@ export async function loadTasks(user, isManager, isAdmin) {
     api('/tasks?scope=mine'),
     api('/inbox?filter=unread'),
     api('/people/me').catch(() => null),
+    isManager ? api('/setup').catch(() => null) : null,
   ]);
   // A register row carries no votes, so open the few that could be waiting on
   // this person and see whether they have voted already.
@@ -145,7 +146,7 @@ export async function loadTasks(user, isManager, isAdmin) {
   // planned (server/src/hub.js goingCold nudges the same ones).
   const coldSince = plusDays(today, -14);
   const cold = companies.filter((c) => !c.closed_reason && c.owner_id === user.id && (c.pipeline_stage || 'prospect') !== 'customer'
-    && !c.next_step_at && String(c.last_touch_at || c.created_at || '').slice(0, 10) <= coldSince);
+    && !c.next_step_at && (c.last_touch_at || localDate(c.created_at)) <= coldSince);
   add('lead-cold', cold, 'lead going cold', 'leads going cold', '/customers?whose=mine', {
     area: 'leads',
     detail: `${preview(cold, (c) => c.name)} — no contact for two weeks, nothing planned`,
@@ -225,6 +226,15 @@ export async function loadTasks(user, isManager, isAdmin) {
       `campaigns missing their ${fmtMonth(lastMonth)} results`, '/marketing/ads', {
         detail: `${preview(missing, (c) => c.name)} — from Google Ads`,
       });
+  }
+
+  // Setup not finished (Settings → Setup): the steps left, for whoever can finish them.
+  if (setup?.left > 0) {
+    const left = setup.items.filter((i) => (i.group === 'essentials' || i.group === 'team') && i.state !== 'done');
+    add('setup', left, 'setup step left', 'setup steps left', '/setup', {
+      area: 'setup',
+      detail: preview(left, (i) => i.title),
+    });
   }
 
   // Anything late first; otherwise the order above (sort is stable).

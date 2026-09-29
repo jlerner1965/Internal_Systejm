@@ -188,8 +188,16 @@ export function cleanPush(body) {
       campaign_name: text(c.campaign_name, 200), ad_group: text(c.ad_group, 200), keyword: text(c.keyword, 200), match_type: text(c.match_type, 40),
     }));
   const sent = (Array.isArray(b.sent) ? b.sent : []).map(Number).filter(Number.isInteger).slice(0, 1000);
-  const account = b.account && typeof b.account === 'object'
-    ? { id: text(b.account.id, 40), name: text(b.account.name, 200), currency: text(b.account.currency, 8) } : null;
+  const a = b.account && typeof b.account === 'object' ? b.account : null;
+  const account = a ? {
+    id: text(a.id, 40), name: text(a.name, 200), currency: text(a.currency, 8),
+    // What the script checks in the account for Setup: auto-tagging, and the conversion actions.
+    auto_tagging: typeof a.auto_tagging === 'boolean' ? a.auto_tagging : null,
+    conversion_actions: Array.isArray(a.conversion_actions)
+      ? a.conversion_actions.slice(0, 200).filter((c) => c && c.name)
+        .map((c) => ({ name: text(c.name, 200), type: text(c.type, 40), status: text(c.status, 20) }))
+      : null,
+  } : null;
   return { days, terms, clicks, sent, account, errors: Array.isArray(b.errors) ? b.errors.slice(0, 20).map((e) => text(e, 300)) : [] };
 }
 
@@ -218,6 +226,31 @@ export async function store(body) {
 
 /* ------------------------------------------------------------ what it shows */
 
+/**
+ * What the script found in the Google Ads account — the conversion actions
+ * and whether auto-tagging is on — set against what the system needs: each
+ * milestone's action, by its exact name, importing clicks and enabled. Null
+ * until a script that reports them has run.
+ */
+export function accountChecks(account, names) {
+  if (!account || !Array.isArray(account.conversion_actions)) return null;
+  const byName = new Map(account.conversion_actions.map((a) => [a.name, a]));
+  // A near miss — other capitals, spaces or dashes — is named, so it can be put right.
+  const loose = (name) => String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const byLoose = new Map(account.conversion_actions.map((a) => [loose(a.name), a]));
+  return {
+    auto_tagging: typeof account.auto_tagging === 'boolean' ? account.auto_tagging : null,
+    actions: MILESTONES.map((m) => {
+      const found = byName.get(names[m.key]) || null;
+      return {
+        key: m.key, name: names[m.key], found: !!found, type: found?.type || null, status: found?.status || null,
+        ok: !!found && found.type === 'UPLOAD_CLICKS' && found.status === 'ENABLED',
+        near: found ? null : byLoose.get(loose(names[m.key]))?.name || null,
+      };
+    }),
+  };
+}
+
 export async function status() {
   const last = await get(`SELECT * FROM sync_runs WHERE source = 'google_ads' ORDER BY id DESC LIMIT 1`);
   let account = null;
@@ -230,6 +263,7 @@ export async function status() {
     connected: !!last, last_run: last || null, account,
     conversions: { pending: counts.pending || 0, sent: counts.sent || 0, skipped: counts.skipped || 0 },
     milestones: MILESTONES.map((m) => ({ ...m, name: names[m.key] })),
+    checks: accountChecks(account, names),
   };
 }
 

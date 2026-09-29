@@ -90,6 +90,7 @@ app.use('/api/tasks', authRequired, require('./routes/tasks'));
 app.use('/api/inbox', authRequired, require('./routes/inbox'));
 app.use('/api/people', authRequired, require('./routes/people'));
 app.use('/api/ads', authRequired, require('./routes/ads').router);
+app.use('/api/setup', authRequired, require('./routes/setup'));
 
 // The time-based work: the notifications sweep (notify.js), the Google
 // Analytics pull (ga4.js), the going-cold nudges and the digest (hub.js), the

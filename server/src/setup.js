@@ -1,0 +1,204 @@
+// Setup (Settings → Setup): everything the system needs connected, each
+// checked from what it can see for itself — done, needs a look, or still to
+// do — so anyone can see what is left and where to fix it. The steps for each
+// are on the page (client/src/pages/Setup.jsx). The Worker port is
+// worker/src/setup.js; keep the checks and the words the same.
+//
+// Only one step is taken on trust: nobody still signing in with a starter
+// password, which an admin confirms by hand. Nothing here ever shows a key.
+const { get } = require('./db');
+const keys = require('./keys');
+const notify = require('./notify');
+const ga4 = require('./ga4');
+const ads = require('./ads');
+const hub = require('./hub');
+const backups = require('./backups');
+const { today } = require('./validate');
+
+const CHAT_NAMES = { slack: 'Slack', google: 'Google Chat', teams: 'Microsoft Teams', discord: 'Discord' };
+const MANUAL = ['passwords'];
+// The groups the page shows; the first two are what "done" counts.
+const COUNTED = ['essentials', 'team'];
+
+const hoursSince = (utc) => (Date.now() - Date.parse(`${String(utc).replace(' ', 'T')}Z`)) / 36e5;
+const daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${String(from).slice(0, 10)}T00:00:00Z`)) / 864e5);
+
+function manualMarks() {
+  try {
+    const marks = JSON.parse(notify.setting('setup_manual') || '{}');
+    return marks && typeof marks === 'object' ? marks : {};
+  } catch {
+    return {};
+  }
+}
+
+/** An admin confirms (or takes back) a step the system cannot see. */
+function setManual(key, done, user) {
+  if (!MANUAL.includes(key)) return false;
+  const marks = manualMarks();
+  if (done) marks[key] = { at: new Date().toISOString().slice(0, 19).replace('T', ' '), by: user.full_name };
+  else delete marks[key];
+  notify.setSetting('setup_manual', JSON.stringify(marks), user.id);
+  return true;
+}
+
+/**
+ * The checks, from what each one reads. Kept apart from the reading so the
+ * Worker's port shares the words exactly: `facts` is plain data.
+ */
+function composeSetup(f) {
+  const items = [];
+  const add = (item) => items.push({ at: null, at_label: null, manual: false, ...item });
+
+  // Email: the key, and whether the last attempt went.
+  add({
+    key: 'mail', group: 'essentials', title: 'Email goes out', link: '/notify', link_label: 'Settings → Notify',
+    state: !f.mailKey ? 'todo' : f.lastMail?.status === 'failed' ? 'warn' : 'done',
+    detail: !f.mailKey ? 'Not connected — alerts are only logged, and quotes cannot be emailed from here'
+      : f.lastMail?.status === 'failed' ? `The last email did not go: ${f.lastMail.error || 'no reason given'}`
+        : `Sending as ${f.sender}`,
+    at: f.mailKey ? f.lastSent : null, at_label: 'last sent',
+  });
+
+  // Somebody hears about a new lead.
+  const onLeads = f.recipients.filter((r) => r.events.includes('lead.new'));
+  add({
+    key: 'alerts', group: 'essentials', title: 'Someone is told about new leads', link: '/notify', link_label: 'Settings → Notify',
+    state: onLeads.length ? 'done' : f.recipients.length ? 'warn' : 'todo',
+    detail: onLeads.length
+      ? `${onLeads.map((r) => r.name).join(', ')} ${onLeads.length === 1 ? 'hears' : 'hear'} about new leads${f.recipients.length > onLeads.length ? ` · ${f.recipients.length} people get alerts in all` : ''}`
+      : f.recipients.length ? `${f.recipients.length === 1 ? 'One person gets' : `${f.recipients.length} people get`} alerts, but nobody hears about new leads`
+        : 'Nobody gets alerts yet — add the people who should',
+  });
+
+  // The website's form reaches here: a lead has arrived since the key last changed.
+  const rotatedSince = f.inboundLast && f.inboundKeyAt && f.inboundKeyAt > f.inboundLast;
+  add({
+    key: 'website', group: 'essentials', title: 'Website leads arrive', link: '/notify', link_label: 'Settings → Notify',
+    state: !f.inboundLast ? 'todo' : rotatedSince ? 'warn' : 'done',
+    detail: !f.inboundLast ? 'No lead has come from the website yet — set INTERNAL_LEADS_KEY on Vercel, then send the site’s form a test'
+      : rotatedSince ? 'The key was changed after the last website lead — put the new one in INTERNAL_LEADS_KEY on Vercel'
+        : 'The website’s form reaches the system',
+    at: f.inboundLast, at_label: 'last lead',
+  });
+
+  // Google Analytics.
+  const ga = f.ga;
+  add({
+    key: 'analytics', group: 'essentials', title: 'Google Analytics fills in by itself', link: '/marketing/website', link_label: 'Marketing → Website analytics',
+    state: !ga.account_email ? 'todo' : ga.last_run && !ga.last_run.ok ? 'warn' : ga.configured && ga.last_run?.ok ? 'done' : 'todo',
+    detail: !ga.account_email ? 'No Google key file yet'
+      : !ga.property_id ? 'The key is set; the GA4 property id is missing'
+        : ga.last_run && !ga.last_run.ok ? `The last pull failed: ${ga.last_run.message}`
+          : ga.last_run ? `Reading as ${ga.account_email}` : 'The key is set — press Sync now to check it works',
+    at: ga.last_run?.ok ? ga.last_run.ran_at : null, at_label: 'last pull',
+  });
+
+  // Google Ads: the script runs, and what it found in the account.
+  const ad = f.ads;
+  const quiet = ad.last_run ? hoursSince(ad.last_run.ran_at) > 36 : false;
+  add({
+    key: 'ads', group: 'essentials', title: 'Google Ads syncs every day', link: '/marketing/ads', link_label: 'Marketing → Google Ads',
+    state: !ad.connected ? 'todo' : quiet || !ad.last_run.ok ? 'warn' : 'done',
+    detail: !ad.connected ? 'The script is not in Google Ads yet'
+      : quiet ? 'The script has not run for over a day — Google Ads → Tools → Bulk actions → Scripts shows why'
+        : !ad.last_run.ok ? `The last sync had problems: ${ad.last_run.message}`
+          : `${ad.account?.name || 'Google Ads'}${ad.account?.id ? ` (${ad.account.id})` : ''}`,
+    at: ad.last_run?.ran_at || null, at_label: 'last sync',
+  });
+  let actionsState;
+  let actionsDetail;
+  if (!ad.connected) {
+    actionsState = 'todo';
+    actionsDetail = 'The script checks the conversion actions and auto-tagging on its first run';
+  } else if (!ad.checks) {
+    actionsState = 'warn';
+    actionsDetail = 'Paste the script in again (Script & settings → Copy the script): the new one checks the conversion actions and auto-tagging';
+  } else {
+    const missing = ad.checks.actions.filter((a) => !a.found)
+      .map((a) => (a.near ? `“${a.name}” (Google Ads has “${a.near}” — make the two names match)` : `“${a.name}”`));
+    const wrong = ad.checks.actions.filter((a) => a.found && !a.ok).map((a) => `“${a.name}”`);
+    const problems = [
+      missing.length && `not in Google Ads: ${missing.join(', ')}`,
+      wrong.length && `not an enabled “conversions from clicks” import: ${wrong.join(', ')}`,
+      ad.checks.auto_tagging === false && 'auto-tagging is off',
+    ].filter(Boolean);
+    actionsState = problems.length ? 'warn' : 'done';
+    actionsDetail = problems.length ? `${problems.join('; ')}` : 'All four conversion actions are ready, and auto-tagging is on';
+  }
+  add({
+    key: 'ads_actions', group: 'essentials', title: 'Won business can reach Google', link: '/marketing/ads', link_label: 'Marketing → Google Ads',
+    state: actionsState, detail: actionsDetail,
+  });
+
+  // Nightly backups.
+  const age = f.latestBackup ? daysBetween(f.latestBackup, f.today) : null;
+  add({
+    key: 'backups', group: 'essentials', title: 'A backup is made every night', link: '/users', link_label: 'Settings → Users & Access',
+    state: !f.latestBackup ? 'todo' : age > 2 ? 'warn' : 'done',
+    detail: !f.latestBackup ? 'The first is made tonight, by itself'
+      : age > 2 ? `The latest is ${age} days old — the nightly job may have stopped; download one by hand`
+        : 'Kept 30 days, and the first of each month for a year',
+    at: f.latestBackup, at_label: 'latest',
+  });
+
+  // The team.
+  const noEmail = f.team.filter((p) => !p.email);
+  add({
+    key: 'emails', group: 'team', title: 'Everyone has an email on their profile', link: '/users', link_label: 'Settings → Users & Access',
+    state: noEmail.length ? 'todo' : 'done',
+    detail: noEmail.length
+      ? `${f.team.length - noEmail.length} of ${f.team.length} — still without one: ${noEmail.map((p) => p.full_name).join(', ')}`
+      : `All ${f.team.length} — mentions, tasks, the morning email and replies to quotes reach them`,
+  });
+  add({
+    key: 'passwords', group: 'team', title: 'Nobody signs in with a starter password', link: '/users', link_label: 'Settings → Users & Access', manual: true,
+    state: f.marks.passwords ? 'done' : 'todo',
+    detail: f.marks.passwords ? `Confirmed by ${f.marks.passwords.by}`
+      : 'Each person changes theirs with the key icon at the foot of the menu; then an admin confirms it here',
+    at: f.marks.passwords?.at || null, at_label: 'on',
+  });
+
+  // Nice to have.
+  add({
+    key: 'chat', group: 'optional', title: 'The team chat hears the big moments', link: '/notify', link_label: 'Settings → Notify',
+    state: f.chat.chat_configured ? 'done' : 'todo',
+    detail: f.chat.chat_configured ? `Posting to ${CHAT_NAMES[f.chat.chat_kind] || 'the channel'}` : 'Slack, Google Chat, Teams or Discord — optional',
+  });
+
+  // The person looking.
+  add({
+    key: 'my_email', group: 'you', title: 'Your email', link: '/profile', link_label: 'Your profile',
+    state: f.myEmail ? 'done' : 'todo',
+    detail: f.myEmail || 'Add it so mentions, tasks and replies from customers reach you',
+  });
+
+  const counted = items.filter((i) => COUNTED.includes(i.group));
+  const done = counted.filter((i) => i.state === 'done').length;
+  return { items, done, total: counted.length, left: counted.length - done };
+}
+
+function setupStatus(user) {
+  const lastMail = get(`SELECT status, error, created_at FROM notifications WHERE status IN ('sent', 'failed') ORDER BY id DESC LIMIT 1`);
+  const lastSent = get(`SELECT created_at FROM notifications WHERE status = 'sent' ORDER BY id DESC LIMIT 1`);
+  const inboundKey = get(`SELECT updated_at FROM settings WHERE key = 'inbound_key'`);
+  return composeSetup({
+    mailKey: !!keys.keyValue('resend_api_key'),
+    sender: process.env.NOTIFY_FROM || notify.setting('notify_from'),
+    lastMail: lastMail || null,
+    lastSent: lastSent?.created_at || null,
+    recipients: notify.recipients().filter((r) => r.active),
+    inboundLast: notify.setting('inbound_last_at') || null,
+    inboundKeyAt: inboundKey?.updated_at || null,
+    ga: ga4.status(),
+    ads: ads.status(),
+    latestBackup: backups.listStored()[0]?.day || null,
+    team: hub.people(),
+    marks: manualMarks(),
+    chat: notify.chatStatus(),
+    myEmail: hub.person(user.id)?.email || null,
+    today: today(),
+  });
+}
+
+module.exports = { MANUAL, composeSetup, setupStatus, setManual };

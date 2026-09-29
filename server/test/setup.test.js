@@ -1,0 +1,143 @@
+// Setup: every connection the system needs, checked from what it can see —
+// each step turns done (or needs a look) as the real thing happens, and the
+// Worker's port says exactly the same.
+//   npm test   (from server/)
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const os = require('node:os');
+const path = require('node:path');
+const fs = require('node:fs');
+
+const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'aragocor-setup-'));
+process.env.DATA_DIR = DATA_DIR;
+process.env.DB_PATH = path.join(DATA_DIR, 'aragocor.db');
+process.env.NOTIFY_NO_SWEEP = '1';
+delete process.env.RESEND_API_KEY;
+
+const { app } = require('../src/app');
+const { run } = require('../src/db');
+const backups = require('../src/backups');
+const { composeSetup } = require('../src/setup');
+
+// The mail service, stood in for: it takes everything.
+const realFetch = global.fetch;
+global.fetch = async (url, opts) => (String(url).startsWith('https://api.resend.com/')
+  ? new Response('{"id":"re_1"}', { status: 200 })
+  : realFetch(url, opts));
+
+let base, server;
+const as = {};
+async function login(username) {
+  const res = await fetch(`${base}/api/auth/login`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password: `${username}123` }),
+  });
+  const cookie = String(res.headers.get('set-cookie')).split(';')[0];
+  return async (method, urlPath, body) => {
+    const r = await fetch(`${base}/api${urlPath}`, {
+      method, headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: r.status, body: await r.json() };
+  };
+}
+const itemOf = async (key, who = 'andrew') => (await as[who]('GET', '/setup')).body.items.find((i) => i.key === key);
+
+test.before(async () => {
+  await new Promise((resolve) => { server = app.listen(0, resolve); });
+  base = `http://127.0.0.1:${server.address().port}`;
+  for (const u of ['admin', 'shane', 'andrew']) as[u] = await login(u);
+});
+test.after(() => {
+  global.fetch = realFetch;
+  delete process.env.RESEND_API_KEY;
+  server.close();
+  fs.rmSync(DATA_DIR, { recursive: true, force: true });
+});
+
+test('a fresh system: everything still to do, and nothing counted twice', async () => {
+  const s = (await as.andrew('GET', '/setup')).body;
+  assert.equal(s.done, 0);
+  assert.equal(s.left, s.total);
+  assert.deepEqual(s.items.map((i) => i.key), ['mail', 'alerts', 'website', 'analytics', 'ads', 'ads_actions', 'backups', 'emails', 'passwords', 'chat', 'my_email']);
+  assert.equal(s.total, 9, 'the essentials and the team; the optional and your own are not counted');
+  assert.ok(s.items.every((i) => i.state === 'todo' && i.link && i.detail));
+});
+
+test('each step turns done as the real thing happens', async () => {
+  process.env.RESEND_API_KEY = 're_test';
+  assert.equal((await itemOf('mail')).state, 'done');
+  assert.match((await itemOf('mail')).detail, /Sending as AragoCor System <system@aragocorminerals\.com>/);
+
+  // Someone for alerts, but not for new leads: a look; with new leads ticked: done.
+  const r = await as.shane('POST', '/notify/recipients', { name: 'Andrew', email: 'andrew@aragocorminerals.com', events: ['quote.accepted'] });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.equal((await itemOf('alerts')).state, 'warn');
+  await as.shane('PUT', `/notify/recipients/${r.body.id}`, { name: 'Andrew', email: 'andrew@aragocorminerals.com', events: ['quote.accepted', 'lead.new'], active: true });
+  assert.equal((await itemOf('alerts')).state, 'done');
+  assert.match((await itemOf('alerts')).detail, /Andrew hears about new leads/);
+
+  // A lead through the website's way in; then a new key, which the website does not have yet.
+  const { key } = (await as.shane('GET', '/notify/inbound')).body;
+  const lead = await fetch(`${base}/api/inbound/lead`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Inbound-Key': key }, body: JSON.stringify({ company: 'Setup Test Co', message: 'Hi' }),
+  });
+  assert.equal(lead.status, 201);
+  const website = await itemOf('website');
+  assert.equal(website.state, 'done');
+  assert.ok(website.at, 'with when the last one came');
+  run(`UPDATE settings SET value = datetime('now', '-1 hours'), updated_at = datetime('now', '-1 hours') WHERE key = 'inbound_last_at'`);
+  await as.shane('POST', '/notify/inbound/rotate', {});
+  const rotated = await itemOf('website');
+  assert.equal(rotated.state, 'warn');
+  assert.match(rotated.detail, /The key was changed after the last website lead/);
+
+  backups.nightly();
+  assert.equal((await itemOf('backups')).state, 'done');
+
+  // Starter passwords: the one step an admin confirms by hand.
+  assert.equal((await as.andrew('PUT', '/setup/manual/passwords', { done: true })).status, 403);
+  assert.equal((await as.admin('PUT', '/setup/manual/nonsense', { done: true })).status, 404);
+  const confirmed = (await as.admin('PUT', '/setup/manual/passwords', { done: true })).body.items.find((i) => i.key === 'passwords');
+  assert.equal(confirmed.state, 'done');
+  assert.match(confirmed.detail, /Confirmed by System Administrator/);
+  assert.equal((await as.admin('PUT', '/setup/manual/passwords', { done: false })).body.items.find((i) => i.key === 'passwords').state, 'todo');
+
+  // Your own email.
+  assert.equal((await itemOf('my_email')).state, 'todo');
+  await as.andrew('PUT', '/people/me', { email: 'andrew@aragocorminerals.com' });
+  assert.equal((await itemOf('my_email')).state, 'done');
+  assert.match((await itemOf('emails')).detail, /1 of 6 — still without one/);
+
+  // A send that fails turns email to "needs a look", with the reason.
+  run(`INSERT INTO notifications (event, subject, body, to_emails, status, error) VALUES ('lead.new', 'x', 'x', '[]', 'failed', 'The domain is not verified')`);
+  const failing = await itemOf('mail');
+  assert.equal(failing.state, 'warn');
+  assert.match(failing.detail, /The last email did not go: The domain is not verified/);
+  run(`INSERT INTO notifications (event, subject, body, to_emails, status) VALUES ('lead.new', 'x', 'x', '[]', 'sent')`);
+
+  const s = (await as.andrew('GET', '/setup')).body;
+  assert.equal(s.done, 3, 'mail, alerts and backups');
+  assert.equal(s.left, s.total - 3);
+});
+
+test('the Worker’s checks say exactly the same', async () => {
+  const worker = await import(path.join(__dirname, '../../worker/src/setup.js'));
+  const facts = {
+    mailKey: true, sender: 'AragoCor System <system@aragocorminerals.com>', lastMail: { status: 'failed', error: 'domain not verified' }, lastSent: '2031-06-01 10:00:00',
+    recipients: [{ name: 'Andrew', events: ['lead.new'] }, { name: 'Nick', events: ['spend.over'] }],
+    inboundLast: '2031-06-02 10:00:00', inboundKeyAt: '2031-06-03 10:00:00',
+    ga: { account_email: 'svc@x.iam.gserviceaccount.com', property_id: '555034543', configured: true, last_run: { ok: 1, ran_at: '2031-06-04 14:00:00', message: 'ok' } },
+    ads: {
+      connected: true, last_run: { ok: 1, ran_at: new Date().toISOString().slice(0, 19).replace('T', ' '), message: 'ok' }, account: { name: 'AragoCor', id: '1-2-3' },
+      checks: { auto_tagging: false, actions: [{ key: 'qualified', name: 'AragoCor - Qualified lead', found: false, ok: false }] },
+    },
+    latestBackup: '2031-06-01', team: [{ full_name: 'A', email: 'a@b.c' }, { full_name: 'B', email: null }],
+    marks: {}, chat: { chat_configured: true, chat_kind: 'slack' }, myEmail: null, today: '2031-06-05',
+  };
+  assert.deepEqual(worker.composeSetup(facts), composeSetup(facts));
+  // A near miss is named, on both.
+  const near = { ...facts, ads: { ...facts.ads, checks: { auto_tagging: true, actions: [{ key: 'customer_paid', name: 'AragoCor - Customer paid', found: false, ok: false, near: 'Aragocor - customer paid' }] } } };
+  assert.deepEqual(worker.composeSetup(near), composeSetup(near));
+  assert.match(composeSetup(near).items.find((i) => i.key === 'ads_actions').detail, /Google Ads has “Aragocor - customer paid” — make the two names match/);
+  const words = composeSetup(facts).items.map((i) => `${i.key}:${i.state}`);
+  assert.deepEqual(words, ['mail:warn', 'alerts:done', 'website:warn', 'analytics:done', 'ads:done', 'ads_actions:warn', 'backups:warn', 'emails:todo', 'passwords:todo', 'chat:done', 'my_email:todo']);
+});

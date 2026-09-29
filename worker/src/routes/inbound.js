@@ -27,6 +27,7 @@ router.post('/lead', async (c) => {
   if (!constantEqual(given, await leads.inboundKey())) return c.json({ error: 'Bad or missing inbound key' }, 401);
   try {
     const { customer, created } = await leads.inboundLead(b || {}, { sourceLabel: String(b?.source || 'website') });
+    await leads.noteInboundArrival();
     return c.json({ ok: true, id: customer.id, company: customer.name, created }, created ? 201 : 200);
   } catch (err) {
     if (err.status) return c.json({ error: err.message }, err.status);

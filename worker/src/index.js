@@ -31,6 +31,7 @@ import { morningJob } from './morning.js';
 import leadsRoutes from './routes/leads.js';
 import inboundRoutes from './routes/inbound.js';
 import { sync as adsSync, router as adsRoutes } from './routes/ads.js';
+import setupRoutes from './routes/setup.js';
 
 const app = new Hono();
 
@@ -123,6 +124,7 @@ app.route('/api/tasks', tasksRoutes);
 app.route('/api/inbox', inboxRoutes);
 app.route('/api/people', peopleRoutes);
 app.route('/api/ads', adsRoutes);
+app.route('/api/setup', setupRoutes);
 app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));
 
 // Non-/api paths are served by Workers Assets (SPA fallback configured in

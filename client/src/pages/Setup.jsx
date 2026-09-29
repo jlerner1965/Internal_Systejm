@@ -1,0 +1,170 @@
+// Settings → Setup — everything the system needs connected, each step checked
+// from what the system can see (server/src/setup.js): done, needs a look, or
+// still to do — with how to do it, and a button to the page where it is done.
+// The steps tick themselves; the one exception, starter passwords, an admin
+// confirms here.
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { api } from '../api.js';
+import { useAuth } from '../auth.jsx';
+import { useLoad, PageHeader, Icon } from '../components/ui.jsx';
+import { fmtDate } from '../format.js';
+
+const GROUPS = [
+  { key: 'essentials', title: 'The essentials', sub: 'What lets the system run by itself' },
+  { key: 'team', title: 'The team', sub: 'Everyone in, and safe' },
+  { key: 'optional', title: 'Nice to have' },
+  { key: 'you', title: 'You' },
+];
+const STATE_WORDS = { done: 'done', warn: 'needs a look', todo: 'to do' };
+
+// How to do each step, short — the pages themselves say the rest.
+const HOW = {
+  mail: [
+    'At resend.com — the account the website already sends from — API Keys → Create API key, with Sending access.',
+    'Settings → Notify → Mail service: paste it and press Save key.',
+    'Send yourself a test from the same card.',
+  ],
+  alerts: [
+    'Settings → Notify → Add a person.',
+    'Tick “A new lead arrives” for whoever follows up leads — and whatever else each person should hear about.',
+  ],
+  website: [
+    'Settings → Notify → The website form → Copy the key.',
+    'In Vercel, the project that serves www.aragocorminerals.com → Settings → Environment Variables → add INTERNAL_LEADS_KEY with that key, for Production and Preview.',
+    'Deployments → the latest → ⋯ → Redeploy. Then send the website’s contact form a test — it ticks this off.',
+  ],
+  analytics: [
+    'At console.cloud.google.com: a project → enable the Google Analytics Data API → a service account → Keys → Add key → JSON.',
+    'Google Analytics → Admin → Property access management: add the service account’s email as a Viewer.',
+    'Marketing → Website analytics → Upload the key file, then Sync now.',
+  ],
+  ads: [
+    'Marketing → Google Ads → Connect Google Ads → Copy the script.',
+    'Google Ads → Tools → Bulk actions → Scripts → + → paste it → Authorize → Preview → Save.',
+    'In the list of scripts, set its Frequency to Daily.',
+  ],
+  ads_actions: [
+    'Google Ads → Goals → Conversions → + New conversion action → Import → Track conversions from clicks: one for each name listed on Marketing → Google Ads (Connect Google Ads, or Script & settings).',
+    'Google Ads → Admin → Account settings → Auto-tagging: on.',
+    'This ticks itself after the script’s next run.',
+  ],
+  backups: [
+    'Nothing to do: a copy is made every night by itself.',
+    'Once a month, download the latest from Users & Access and keep it in the company Google Drive.',
+  ],
+  emails: [
+    'Each person adds theirs on their profile — their name, at the foot of the menu.',
+    'Or an admin adds it: Users & Access → Edit.',
+  ],
+  passwords: [
+    'Each person: the key icon at the foot of the menu → a password of their own.',
+    'Then an admin presses Confirm here.',
+  ],
+  chat: [
+    'In the channel, add an incoming webhook (Slack: Apps → Incoming Webhooks; Google Chat: the space → Apps & integrations → Webhooks).',
+    'Settings → Notify → Team chat: paste it, press Connect, then Send a test.',
+  ],
+  my_email: ['Your profile → Email → Save.'],
+};
+
+function Mark({ state }) {
+  return (
+    <span className={`setup-mark ${state}`} title={STATE_WORDS[state]} aria-label={STATE_WORDS[state]} role="img">
+      {state === 'done' && <Icon name="check" size={14} />}
+      {state === 'warn' && <Icon name="alert" size={13} />}
+    </span>
+  );
+}
+
+function Step({ item, open, canConfirm, onConfirm, busy }) {
+  const { can } = useAuth();
+  // Users & Access is an admin's page; the others see where to go in the words.
+  const showLink = item.link && !(item.link === '/users' && !can('admin'));
+  return (
+    <li className={`setup-item ${item.state}`}>
+      <Mark state={item.state} />
+      <div className="setup-body">
+        <div className="setup-title">{item.title}</div>
+        <div className="setup-detail">
+          {item.detail}
+          {item.at && <span className="dim"> · {item.at_label} {fmtDate(item.at)}</span>}
+        </div>
+        {item.state !== 'done' && HOW[item.key] && (
+          <details className="setup-how" open={open}>
+            <summary>How</summary>
+            <ol>{HOW[item.key].map((s) => <li key={s}>{s}</li>)}</ol>
+          </details>
+        )}
+      </div>
+      <div className="setup-actions">
+        {item.manual && canConfirm && (
+          <button className={`btn small${item.state === 'done' ? ' ghost' : ''}`} disabled={busy} onClick={() => onConfirm(item.key, item.state !== 'done')}>
+            {item.state === 'done' ? 'Undo' : 'Confirm'}
+          </button>
+        )}
+        {showLink && item.state !== 'done' && <Link className="btn small" to={item.link}>{item.link_label}</Link>}
+      </div>
+    </li>
+  );
+}
+
+export default function Setup() {
+  const { can } = useAuth();
+  const { data, error, reload } = useLoad(() => api('/setup'));
+  const [override, setOverride] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState(null);
+  const s = override || data;
+
+  const confirm = async (key, done) => {
+    setProblem(null);
+    setBusy(true);
+    try {
+      setOverride(await api(`/setup/manual/${key}`, { method: 'PUT', body: { done } }));
+    } catch (err) {
+      setProblem(err.message);
+    }
+    setBusy(false);
+  };
+
+  // The first step still to do in the list opens its How by itself.
+  const firstOpen = s?.items.find((i) => i.state !== 'done' && (i.group === 'essentials' || i.group === 'team'))?.key;
+
+  return (
+    <>
+      <PageHeader
+        title="Setup"
+        sub="Everything the system needs connected — each step ticks itself as it is done"
+        actions={<button className="btn" onClick={() => { setOverride(null); reload(); }}>Check again</button>}
+      />
+      {(error || problem) && <div className="banner error">{error || problem}</div>}
+      {s && (
+        <>
+          <div className="setup-progress">
+            <div className="setup-count"><strong>{s.done}</strong> of {s.total} done</div>
+            <div className="meter" aria-hidden="true"><i style={{ width: `${Math.round((s.done / Math.max(1, s.total)) * 100)}%` }} /></div>
+          </div>
+          {s.left === 0 && <div className="banner ok">All set — the system runs by itself now. This page keeps watching: if something stops, it shows here.</div>}
+          {GROUPS.map((g) => {
+            const items = s.items.filter((i) => i.group === g.key);
+            if (!items.length) return null;
+            return (
+              <section key={g.key} className="setup-group">
+                <div className="locker-head">
+                  <h2>{g.title} {g.sub && <span className="count">{g.sub}</span>}</h2>
+                </div>
+                <ul className="setup-list card">
+                  {items.map((i) => (
+                    <Step key={i.key} item={i} open={i.key === firstOpen} canConfirm={can('admin')} onConfirm={confirm} busy={busy} />
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+          <p className="form-note">What runs by itself and when, and what to do if something stops: docs/OPERATIONS.md in the system’s code.</p>
+        </>
+      )}
+    </>
+  );
+}

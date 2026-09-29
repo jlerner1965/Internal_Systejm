@@ -224,6 +224,24 @@ test('what the ads bring in: cost beside leads, samples, quotes, customers and r
   assert.ok(r.insights.some((i) => /Glass — search spent \$130 and brought no leads/.test(i.text)), JSON.stringify(r.insights));
 });
 
+test('what the script finds in the account: each conversion action by its exact name, a near miss named, auto-tagging', () => {
+  const names = ads.conversionNames();
+  const checks = ads.accountChecks({ auto_tagging: false, conversion_actions: [
+    { name: names.qualified, type: 'UPLOAD_CLICKS', status: 'ENABLED' },
+    { name: names.sample_shipped, type: 'UPLOAD_CLICKS', status: 'HIDDEN' },
+    { name: 'Aragocor – quote ACCEPTED', type: 'UPLOAD_CLICKS', status: 'ENABLED' },
+  ] }, names);
+  assert.equal(checks.auto_tagging, false);
+  const by = Object.fromEntries(checks.actions.map((a) => [a.key, a]));
+  assert.equal(by.qualified.ok, true);
+  assert.equal(by.sample_shipped.found, true);
+  assert.equal(by.sample_shipped.ok, false, 'found, but not enabled');
+  assert.equal(by.quote_accepted.found, false);
+  assert.equal(by.quote_accepted.near, 'Aragocor – quote ACCEPTED', 'other capitals and dashes: a near miss');
+  assert.equal(by.customer_paid.near, null);
+  assert.equal(ads.accountChecks({ id: '1' }, names), null, 'an older script reports none');
+});
+
 test('a new script key retires the old one', async () => {
   const fresh = (await as.shane('POST', '/ads/setup/rotate')).body.key;
   assert.notEqual(fresh, key);
