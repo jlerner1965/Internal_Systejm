@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
 import { renderToBuffer } from '@react-pdf/renderer';
 import React from 'react';
-import Invoice from '../src/documents/templates/Invoice.tsx';
+import Invoice, { paymentGaps } from '../src/documents/templates/Invoice.tsx';
 import Quote from '../src/documents/templates/Quote.tsx';
 import TDS from '../src/documents/templates/TDS.tsx';
 import { TDS_SECTIONS, TDS_ANALYSIS, NOT_ESTABLISHED } from '../src/documents/tds-format.ts';
@@ -26,12 +26,15 @@ const DATA = {
   siteCode: 'CA-STK-01',
   customer: { name: 'GEO Specialty Chemicals', attention: 'Procurement', address: ['2409 N. Falkenburg Rd', 'Tampa, FL 33619'], country: 'USA' },
   lines: [
-    { description: 'Oolitic aragonite — bulk', grade: 'ARG-B', quantity: 12, unit: 'tons', unitPrice: 250, amount: 3000 },
+    { description: 'Oolitic aragonite — bulk', grade: 'ARG-B', quantity: 12, unit: 't', unitPrice: 250, amount: 3000 },
     { description: 'Oolitic aragonite — 50 lb bags', grade: 'ARG-50', quantity: 40, unit: 'bag', unitPrice: 7.5, amount: 300 },
   ],
   subtotal: 3300, total: 3300, currency: 'USD', remittance: [],
+  unitNote: 't = metric ton (2,204.6 lb)',
   notes: 'Certificate of analysis attached.',
 };
+// Test values only: the real details live on Settings → Brand, never in code.
+const PAYMENT = { bank: 'Test Bank', routing: '000000000', account: '000000000' };
 
 function inspect(buf) {
   const s = buf.toString('latin1');
@@ -70,6 +73,10 @@ console.log("note: ENOENT lines for /brand/aragocor-logo.png are expected under 
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
 
+// react-pdf writes a line as several runs where the script changes — "12 " then
+// "t", "[" then "Bank name]" — so a phrase is looked for with its spaces removed.
+const has = (text, want) => text.replace(/\s+/g, '').includes(String(want).replace(/\s+/g, ''));
+
 test('renders a valid single-page PDF', async () => {
   const buf = await renderToBuffer(<Invoice data={DATA} />);
   assert.equal(buf.subarray(0, 5).toString(), '%PDF-');
@@ -80,13 +87,35 @@ test('renders a valid single-page PDF', async () => {
 test('the whole invoice reaches the page', async () => {
   const { text } = inspect(await renderToBuffer(<Invoice data={DATA} />));
   for (const want of [
-    'INVOICE', 'INV-2026-0041', 'GEO Specialty Chemicals', 'Procurement', 'Tampa, FL 33619',
-    'Net 30', 'ORD-2026-0009', 'CA-STK-01', 'DESCRIPTION', 'GRADE', 'AMOUNT',
-    'ARG-B', 'ARG-50', 'tons', 'bag', 'USD 250.00', 'USD 3,000.00', 'USD 300.00',
-    'Subtotal', 'Total due', 'USD 3,300.00', 'Remittance', 'Page 1 of 1',
+    'Invoice', 'INV-2026-0041', 'GEO Specialty Chemicals', 'Procurement', 'Tampa, FL 33619',
+    'Net 30', 'ORD-2026-0009', 'CA-STK-01', 'Description', 'Grade', 'Quantity', 'Unit price', 'Amount',
+    'ARG-B', 'ARG-50', '12 t', '40 bags', '$250.00', '$3,000.00', '$300.00',
+    'Subtotal', 'Total due', '$3,300.00', 'Amounts in US dollars', 't = metric ton (2,204.6 lb)',
+    '2 Sep 2026', '2 Oct 2026', 'How to pay', 'Page 1 of 1',
   ]) {
-    assert.ok(text.includes(want), `missing from the rendered page: ${want}`);
+    assert.ok(has(text, want), `missing from the rendered page: ${want}`);
   }
+});
+
+// Where the page places the group that draws a piece of text: the outer
+// translate before its first glyph run, in points from the top of the page.
+function drawnAtY(buf, phrase) {
+  const { raw } = inspect(buf);
+  const pieces = [...raw.matchAll(/<([0-9A-Fa-f]+)>/g)].map((m) => [m.index, Buffer.from(m[1], 'hex').toString('latin1')]);
+  const joined = pieces.map((p) => p[1]).join('');
+  const k = joined.indexOf(phrase);
+  if (k < 0) return null;
+  let acc = 0;
+  let at = 0;
+  for (const [index, txt] of pieces) { if (acc + txt.length > k) { at = index; break; } acc += txt.length; }
+  const cms = [...raw.slice(0, at).matchAll(/1 0 0 1 ([-\d.]+) ([-\d.]+) cm/g)].map((m) => Number(m[2]));
+  return cms.length >= 6 ? cms[cms.length - 6] : null;
+}
+
+test('the footer is drawn on the page, not above it', async () => {
+  // A lineHeight on the footer's text once sent this fixed block to y ≈ -4985.
+  const y = drawnAtY(await renderToBuffer(<Invoice data={DATA} />), 'Page');
+  assert.ok(y !== null && y > 600 && y < 792, `the footer should sit near the foot of a 792pt page, found y=${y}`);
 });
 
 test('the header band is the ink token, at the configured height', async () => {
@@ -109,7 +138,7 @@ test('a brand version passed in is what renders — colours, footer and contact'
   assert.ok(!r.paints(STATIC_BRAND.colors.ink), 'the old ink is gone');
   assert.ok(r.text.includes('Vietnam export desk'), 'the footer follows the version');
   assert.ok(r.text.includes('exports@aragocorminerals.com'), 'the company block follows the version');
-  assert.ok(r.text.includes('USD 3,300.00'), 'the invoice content is unchanged');
+  assert.ok(has(r.text, '$3,300.00'), 'the invoice content is unchanged');
 });
 
 test('rendering one version does not leak into the next', async () => {
@@ -129,9 +158,9 @@ test('punctuation from the catalogue survives the base-14 faces', async () => {
 
 test('an optional block is omitted rather than rendered empty', async () => {
   const { text } = inspect(await renderToBuffer(<Invoice data={{ ...DATA, poNumber: undefined, siteCode: undefined, notes: undefined }} />));
-  assert.ok(!text.includes('CUSTOMER PO'));
-  assert.ok(!text.includes('ORIGIN SITE'));
-  assert.ok(text.includes('INV-2026-0041'), 'the rest still renders');
+  assert.ok(!has(text, 'Customer PO'));
+  assert.ok(!has(text, 'Origin site'));
+  assert.ok(has(text, 'INV-2026-0041'), 'the rest still renders');
 });
 
 test('freight and tax appear only when present', async () => {
@@ -141,8 +170,28 @@ test('freight and tax appear only when present', async () => {
     <Invoice data={{ ...DATA, freight: 1200, tax: 0, taxNote: 'Export sale — no US sales tax', total: 4500 }} />
   ));
   assert.ok(withExtras.text.includes('Freight'));
-  assert.ok(withExtras.text.includes('USD 1,200.00'));
-  assert.ok(withExtras.text.includes('Export sale'));
+  assert.ok(has(withExtras.text, '$1,200.00'));
+  assert.ok(has(withExtras.text, 'Export sale'));
+});
+
+test('How to pay shows its gaps as placeholders, and paymentGaps names them', async () => {
+  const { text } = inspect(await renderToBuffer(<Invoice data={DATA} />));
+  for (const w of ['[Bank name]', '[Routing number]', '[Account number]']) assert.ok(has(text, w), `placeholder missing: ${w}`);
+  assert.deepEqual(paymentGaps(DATA), ['bank name', 'routing number', 'account number']);
+  assert.deepEqual(paymentGaps({ payment: { ...PAYMENT, bank: '[Bank name]' } }), ['bank name'], 'a placeholder is still a gap');
+  assert.deepEqual(paymentGaps({ payment: PAYMENT }), []);
+});
+
+test('with the details in, How to pay prints them, the defaults, and the footer line', async () => {
+  const { text } = inspect(await renderToBuffer(
+    <Invoice data={{ ...DATA, payment: PAYMENT, remittance: ['Thank you for your business.'] }} />
+  ));
+  for (const w of ['Bank transfer', 'Test Bank', '000000000', 'Cheque', 'Payable to', 'Remit to',
+                   STATIC_BRAND.company.legalName, STATIC_BRAND.company.address.line1,
+                   'Payment due', '2 Oct 2026', 'Thank you for your business.']) {
+    assert.ok(has(text, w), `missing from How to pay: ${w}`);
+  }
+  assert.ok(!has(text, '[Bank name]'), 'no placeholder once the detail is in');
 });
 
 /* ------------------------------------------------------------------ quotes */
@@ -210,33 +259,33 @@ function winAnsi(latin1) {
 
 test('a quote carries a validity period, not a due date', async () => {
   const t = await allText(<Quote data={QUOTE} />);
-  assert.ok(t.includes('QUOTATION'), 'the header eyebrow says what it is');
-  assert.ok(t.includes('VALID UNTIL'));
-  assert.ok(t.includes('2026-10-02'));
+  assert.ok(t.includes('Quotation'), 'the band says what it is');
+  assert.ok(t.includes('Valid until'));
+  assert.ok(t.includes('2 Oct 2026'), 'dates print the way the app prints them');
   assert.ok(!t.includes('DUE'), 'a quote does not fall due');
   assert.ok(t.includes('Quoted total'), 'and nothing is owed, so it is not a total due');
   assert.ok(!t.includes('Total due'));
 });
 
-test('a quote has no remittance block — nothing is owed yet', async () => {
+test('a quote has no How to pay block — nothing is owed yet', async () => {
   const t = await allText(<Quote data={QUOTE} />);
-  assert.ok(!t.includes('Remittance'));
+  assert.ok(!t.includes('How to pay'));
+  assert.ok(!t.includes('Bank transfer'));
 });
 
 test('a quote ends with an acceptance block a customer can sign', async () => {
   const t = await allText(<Quote data={QUOTE} />);
   assert.ok(t.includes('Acceptance'));
-  assert.ok(t.includes('SIGNED FOR'));
-  assert.ok(t.includes('MEKONG AQUA FEED JSC'), 'made out to the customer by name');
-  assert.ok(t.includes('DATE'));
-  assert.ok(t.includes('NAME AND POSITION'));
-  assert.ok(t.includes('PURCHASE ORDER NO.'));
+  assert.ok(t.includes('Signed for Mekong Aqua Feed JSC'), 'made out to the customer by name');
+  assert.ok(t.includes('Date'));
+  assert.ok(t.includes('Name and position'));
+  assert.ok(t.includes('Purchase order no.'));
 });
 
 test('the commercial terms a quote needs all reach the page', async () => {
   const t = await allText(<Quote data={QUOTE} />);
-  for (const w of ['PAYMENT TERMS', 'Net 30 from invoice date', 'LEAD TIME', 'DELIVERY',
-                   'FOB Freeport, Bahamas', 'YOUR REFERENCE', 'RFQ-VN-0044', 'ORIGIN SITE']) {
+  for (const w of ['Payment terms', 'Net 30 from invoice date', 'Lead time', 'Delivery',
+                   'FOB Freeport, Bahamas', 'Your reference', 'RFQ-VN-0044', 'Origin site']) {
     assert.ok(t.includes(w), `missing: ${w}`);
   }
 });
@@ -244,10 +293,10 @@ test('the commercial terms a quote needs all reach the page', async () => {
 test('optional commercial terms are omitted rather than left blank', async () => {
   const bare = { ...QUOTE, leadTime: undefined, incoterms: undefined, reference: undefined, siteCode: undefined };
   const t = await allText(<Quote data={bare} />);
-  for (const w of ['LEAD TIME', 'DELIVERY', 'YOUR REFERENCE', 'ORIGIN SITE']) {
+  for (const w of ['Lead time', 'Delivery', 'Your reference', 'Origin site']) {
     assert.ok(!t.includes(w), `should be absent: ${w}`);
   }
-  assert.ok(t.includes('VALID UNTIL'), 'the validity is not optional');
+  assert.ok(t.includes('Valid until'), 'the validity is not optional');
 });
 
 test('the acceptance block stays whole — it never orphans a signature line', async () => {
@@ -262,7 +311,7 @@ test('the acceptance block stays whole — it never orphans a signature line', a
   assert.equal(countPages(buf), 2);
   const t = await allText(<Quote data={long} />);
   // Whole block present, wherever it landed.
-  for (const w of ['Acceptance', 'SIGNED FOR', 'PURCHASE ORDER NO.']) assert.ok(t.includes(w));
+  for (const w of ['Acceptance', 'Signed for', 'Purchase order no.']) assert.ok(t.includes(w));
 });
 
 test('a quote follows the brand version it is handed, like the invoice', async () => {
@@ -294,8 +343,9 @@ const SHEET = {
 };
 
 test('a data sheet reports every analyte the shared format defines', async () => {
-  const t = await allText(<TDS data={SHEET} />);
-  assert.ok(t.includes('TECHNICAL DATA SHEET'));
+  // The internal copy (omitEmpty={false}); a customer copy leaves out rows the lab has not valued.
+  const t = await allText(<TDS data={SHEET} omitEmpty={false} />);
+  assert.ok(t.includes('Technical data sheet'));
   assert.ok(t.includes('TDS-OA-001'));
   // The rows come from tds-format.ts, not from the template.
   for (const row of TDS_ANALYSIS) {
@@ -305,7 +355,7 @@ test('a data sheet reports every analyte the shared format defines', async () =>
 });
 
 test('the section order is the shared format, not the template', async () => {
-  const t = await allText(<TDS data={SHEET} />);
+  const t = await allText(<TDS data={SHEET} omitEmpty={false} />);
   const headings = TDS_SECTIONS.filter((x) => x.kind !== 'prose' || SHEET[x.key]).map((x) => x.heading);
   let cursor = -1;
   for (const h of headings) {
@@ -317,7 +367,7 @@ test('the section order is the shared format, not the template', async () => {
 });
 
 test('a figure the lab has not given is stated, never left blank', async () => {
-  const t = await allText(<TDS data={SHEET} />);
+  const t = await allText(<TDS data={SHEET} omitEmpty={false} />);
   // Nothing in `analysis` was supplied, so every analyte must say so rather
   // than leave a cell a reader could fill in with an assumption.
   const stated = (t.match(new RegExp(NOT_ESTABLISHED, 'g')) || []).length;
@@ -327,7 +377,7 @@ test('a figure the lab has not given is stated, never left blank', async () => {
 });
 
 test('a unit is only shown against a figure that exists', async () => {
-  const t = await allText(<TDS data={{ ...SHEET, physical: { hardness: '3.5–4' } }} />);
+  const t = await allText(<TDS data={{ ...SHEET, physical: { hardness: '3.5–4' } }} omitEmpty={false} />);
   // "Mohs" belongs to hardness, which is reported. Brightness is not, so its
   // GE unit must not appear as though something were measured in it.
   assert.ok(t.includes('Mohs'));
@@ -342,7 +392,7 @@ test('a filed application never reads as a granted one', async () => {
 });
 
 test('the sheet carries the limitation that makes its numbers honest', async () => {
-  const t = await allText(<TDS data={SHEET} />);
+  const t = await allText(<TDS data={SHEET} omitEmpty={false} />);
   assert.ok(t.includes('do not constitute a specification'));
   assert.ok(t.includes('Typical values from routine production testing'));
 });
@@ -350,6 +400,8 @@ test('the sheet carries the limitation that makes its numbers honest', async () 
 test('a continued table carries its header onto the next page', async () => {
   const full = {
     ...SHEET,
+    // Long enough that the analysis table starts near the foot of page 1 and continues on page 2.
+    description: Array.from({ length: 12 }, () => 'Naturally occurring marine oolitic aragonite, dried and screened, with a rounded grain that packs and drains well.').join(' '),
     analysis: Object.fromEntries(TDS_ANALYSIS.map((r) => [r.key, '1.0'])),
     gradation: { plus_16: '2', plus_30: '18', plus_50: '44', plus_100: '28', plus_200: '6', minus_200: '2' },
     packaging: 'Bulk, super sacks and 50 lb bags.',
@@ -357,9 +409,19 @@ test('a continued table carries its header onto the next page', async () => {
   const buf = await renderToBuffer(<TDS data={full} />);
   assert.ok(countPages(buf) >= 2, 'a full sheet runs to more than one page');
   const t = await allText(<TDS data={full} />);
-  // One PROPERTY header per table, plus one more wherever a table continued.
-  const headers = (t.match(/PROPERTY/g) || []).length;
+  // One header per table (Property, Property, Sieve), plus one more wherever a table continued.
+  const headers = (t.match(/\bProperty\b|\bSieve\b/g) || []).length;
   assert.ok(headers > 3, `expected a repeated header across the break, found ${headers}`);
+});
+
+test('a customer copy leaves out what the lab has not valued, and names a department', async () => {
+  const t = await allText(<TDS data={{ ...SHEET, revision: { ...SHEET.revision, preparedBy: 'Nguyen Van A' } }} />);
+  // SHEET carries no analysis figures, so the customer copy has no analysis rows at all.
+  for (const row of TDS_ANALYSIS) assert.ok(!t.includes(row.label), `an unvalued analyte is left out: ${row.label}`);
+  assert.ok(t.includes('Hardness'), 'a supplied figure still shows');
+  assert.ok(t.includes('Food-grade certification: Not established'), 'compliance states are still stated plainly');
+  assert.ok(t.includes('AragoCor Technical'), 'prepared by a department');
+  assert.ok(!t.includes('Nguyen Van A'), 'never by a person');
 });
 
 test('a data sheet follows the brand version it is handed', async () => {

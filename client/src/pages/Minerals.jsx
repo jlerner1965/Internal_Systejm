@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api.js';
+import { useSalesUnit } from '../units.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, Modal, Field, EmptyState, num } from '../components/ui.jsx';
 import { fmtMoney, fmtNum } from '../format.js';
@@ -13,6 +14,7 @@ function MineralForm({ initial, onClose, onSaved }) {
   });
   const [error, setError] = useState(null);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const su = useSalesUnit(); // what "t" means here is a brand setting
 
   const submit = async (e) => {
     e.preventDefault();
@@ -33,7 +35,7 @@ function MineralForm({ initial, onClose, onSaved }) {
           <Field label="Name"><input className="input" value={form.name} onChange={(e) => set('name', e.target.value)} autoFocus /></Field>
           <Field label="Code" hint="Short unique code, e.g. ARG-B"><input className="input" value={form.code} onChange={(e) => set('code', e.target.value)} /></Field>
           <Field label="Grade / spec"><input className="input" value={form.grade} onChange={(e) => set('grade', e.target.value)} /></Field>
-          <Field label="Unit" hint="e.g. t (tonne), bag, sack">
+          <Field label="Unit" hint={`e.g. t (${su.name}), bag, sack`}>
             <input className="input" value={form.unit} onChange={(e) => set('unit', e.target.value)} />
           </Field>
           <Field label="Price per unit (USD)">

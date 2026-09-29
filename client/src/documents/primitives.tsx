@@ -309,8 +309,11 @@ function makeStyles(b: DocumentBrand) {
       justifyContent: 'space-between',
       alignItems: 'flex-start',
     },
-    footerText: { fontFamily: sans(), fontSize: DOC_TYPE.footer, lineHeight: 1.4, color: ink2, flex: 1, paddingRight: 12 },
-    footerRight: { fontFamily: sans(), fontSize: DOC_TYPE.footer, lineHeight: 1.4, color: ink2, textAlign: 'right' },
+    // No lineHeight here: with one, react-pdf 4.9 lays the fixed, absolutely
+    // positioned footer out thousands of points above the page, and it never
+    // prints (found on the first real render; the HTML stand-in did not show it).
+    footerText: { fontFamily: sans(), fontSize: DOC_TYPE.footer, color: ink2, flex: 1, paddingRight: 12 },
+    footerRight: { fontFamily: sans(), fontSize: DOC_TYPE.footer, color: ink2, textAlign: 'right' },
 
     lockPrimary: { fontFamily: serif(), fontWeight: 600, fontSize: 30, color: colors.bone, letterSpacing: wordmarkLockup.primary.letterSpacing },
     lockSecondary: { fontFamily: sans(), fontWeight: 600, fontSize: 9, color: colors.sand, letterSpacing: wordmarkLockup.secondary.letterSpacing, marginTop: 5 },
@@ -359,6 +362,7 @@ const qtyNum = (n: number) =>
 const UNIT_ABBR: Record<string, string> = { t: 't', ton: 't', tons: 't', tonne: 't', tonnes: 't' };
 const UNIT_PLURAL: Record<string, string> = {
   bag: 'bags', sack: 'sacks', 'super sack': 'super sacks', pallet: 'pallets', drum: 'drums', unit: 'units',
+  'short ton': 'short tons',
 };
 
 /** "12 t", "40 bags" — the quantity and its unit in one cell. */

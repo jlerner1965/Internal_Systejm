@@ -6,6 +6,7 @@ import { useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, StatusBadge,
 import { Collaboration } from '../components/hub.jsx';
 import { prepareFile, toBase64 } from '../components/Attachments.jsx';
 import { fmtMoney, fmtDate, todayISO, personName } from '../format.js';
+import { useSalesUnit, lbToUnit, lbToQty } from '../units.js';
 
 // Samples program: request → approve → pull → ship → follow up → close.
 // The API enforces every rule; this screen only mirrors them in hints.
@@ -26,11 +27,6 @@ const SEGMENT_LABELS = {
 };
 const STAGE_LABELS = { prospect: 'Lead', sampling: 'Sampling', spec_approved: 'Spec approved', customer: 'Customer' };
 
-const lbToUnit = (unit, lb) => {
-  if (unit !== 'bag') return `${Math.round((lb / 2204.62) * 10000) / 10000} t`;
-  const bags = Math.round((lb / 50) * 100) / 100;
-  return `${bags} ${bags === 1 ? 'bag' : 'bags'}`;
-};
 
 function isoDaysAhead(days) {
   const d = new Date();
@@ -194,6 +190,7 @@ function SampleForm({ customers, minerals, meta, onClose, onSaved }) {
 
 // ---- detail -----------------------------------------------------------------
 function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
+  const su = useSalesUnit(); // metric or short ton, per Settings → Brand
   const { user, can } = useAuth();
   const { data: sample, reload } = useLoad(() => api(`/samples/${id}`), [id]);
   const [error, setError] = useState(null);
@@ -289,7 +286,7 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
           {sample.account_stage && <Badge kind={sample.account_stage === 'customer' ? 'ok' : 'accent'}>account: {STAGE_LABELS[sample.account_stage] || sample.account_stage}</Badge>}
         </dd>
         <dt>Quantity</dt>
-        <dd>{sample.quantity_lb} lb <span className="dim">≈ {lbToUnit(sample.mineral_unit, sample.quantity_lb)}</span></dd>
+        <dd>{sample.quantity_lb} lb <span className="dim">≈ {lbToUnit(sample.mineral_unit, sample.quantity_lb, su)}</span></dd>
         <dt>Contact</dt>
         <dd>{sample.contact_name ? `${sample.contact_name}${sample.contact_email ? ` · ${sample.contact_email}` : ''}` : '—'}</dd>
         <dt>Site</dt><dd>{sample.site_code}</dd>
@@ -332,7 +329,7 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
           <dt>Lot</dt><dd>{sample.lot_no}</dd>
           <dt>Pulled</dt><dd>{fmtDate(sample.pulled_at)} by {personName(sample.pulled_by_name)}{sample.warehouse_name ? ` · from ${sample.warehouse_name}` : ''}</dd>
           <dt>Material value</dt>
-          <dd>{fmtMoney((sample.unit_value || 0) * (sample.mineral_unit === 'bag' ? sample.quantity_lb / 50 : sample.quantity_lb / 2204.62))}
+          <dd>{fmtMoney((sample.unit_value || 0) * lbToQty(sample.mineral_unit, sample.quantity_lb, su))}
             <span className="dim"> at {fmtMoney(sample.unit_value)}/{sample.mineral_unit}</span></dd>
         </dl>
       )}
@@ -384,7 +381,7 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
             </Field>
             <Field label="Date"><input className="input" type="date" value={form.date || ''} onChange={(e) => set('date', e.target.value)} /></Field>
             <Field label="Material" hint="Valued at today’s list price as marketing spend — stock is not adjusted">
-              <div style={{ paddingTop: 8 }}>{lbToUnit(sample.mineral_unit, sample.quantity_lb)}</div>
+              <div style={{ paddingTop: 8 }}>{lbToUnit(sample.mineral_unit, sample.quantity_lb, su)}</div>
             </Field>
           </div>
           {paneFoot('Record pull', () => act('/pull', { lot_no: form.lot_no, date: form.date }))}

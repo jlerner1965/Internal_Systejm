@@ -296,10 +296,12 @@ const mapped = await call('GET', `/api/documents/invoice-data/${invId}`, { cooki
 assert.equal(mapped.status, 200);
 assert.equal(mapped.data.docNumber, invRow0.invoice_number);
 assert.equal(mapped.data.terms, 'Net 30');
-assert.equal(mapped.data.lines[0].unit, 'tons');
+assert.equal(mapped.data.lines[0].unit, 't', 'bulk product is priced per ton, the metric ton by default');
+assert.equal(mapped.data.unitNote, 't = metric ton (2,204.6 lb)', 'and the document says which ton');
 assert.equal(mapped.data.lines[0].amount, 3000);
 assert.equal(mapped.data.total, 3000);
-assert.deepEqual(mapped.data.remittance, [], 'no payment copy is invented (spec §9 item 5)');
+assert.equal(mapped.data.payment.bank, '', 'the bank details are empty until Settings → Brand has them');
+assert.deepEqual(mapped.data.remittance, [], 'no payment copy is invented: the invoice footer is a brand setting');
 
 // draft burns no number; the tier comes from the §4 matrix on the total
 const dDoc = await call('POST', '/api/documents', { cookie: shane, body: {
@@ -316,6 +318,19 @@ const donald = await login('donald');
 
 assert.equal((await call('POST', `/api/documents/${dDoc.data.id}/issue`, { cookie: andrew, body: { file_base64: FAKE_PDF, file_format: 'pdf' } })).status,
   403, 'staff cannot issue');
+
+// WP-11: the PDF prints "How to pay" from Settings → Brand, so until the bank
+// details are there no invoice document is issued, and the message says where
+// to go. The Brand screen's own save is exercised further down; here the
+// active row is filled in directly, with test values, so the flow can go on.
+const noBank = await call('POST', `/api/documents/${dDoc.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } });
+assert.equal(noBank.status, 409, JSON.stringify(noBank.data));
+assert.match(noBank.data.error, /Settings → Brand/);
+assert.match(noBank.data.error, /bank name, routing number, account number/);
+raw.prepare('UPDATE brand_config SET payment_json = ? WHERE is_active = 1')
+  .run(JSON.stringify({ bank: 'Test Bank', routing: '000000000', account: '000000000' }));
+assert.equal((await call('GET', `/api/documents/invoice-data/${invId}`, { cookie: shane })).data.payment.bank, 'Test Bank',
+  'the invoice data carries the details once they are in');
 const reserved = await call('POST', `/api/documents/${dDoc.data.id}/number`, { cookie: shane });
 assert.equal(reserved.status, 200, JSON.stringify(reserved.data));
 assert.equal(reserved.data.doc_number, invRow0.invoice_number, 'an invoice document reserves its invoice number');
@@ -570,6 +585,38 @@ const restored = await call('POST', '/api/brand/versions/1/restore', { cookie: d
 assert.equal(restored.status, 200, JSON.stringify(restored.data));
 assert.equal(restored.data.version, 3, 'a restore moves forward rather than rewriting history');
 assert.equal(restored.data.colors.aqua, '#42A7B9');
+
+// WP-11: "How to pay" and the ton the business sells by are brand settings,
+// saved as a version like any other change, and every version carries them.
+assert.equal(restored.data.payment.bank, 'Test Bank', 'a restore carries the payment details of the version it restores');
+assert.equal(restored.data.units.sales, 'metric', 'the metric ton until someone says otherwise');
+const paySaved = await call('POST', '/api/brand', { cookie: donald, body: {
+  payment: { chequePayee: 'AragoCor Minerals LLC', remitTo: 'PO Box 1\nStockton, CA 95207', invoiceFooter: 'Thank you for your business.' },
+  units: { sales: 'short' },
+} });
+assert.equal(paySaved.status, 200, JSON.stringify(paySaved.data));
+assert.equal(paySaved.data.version, 4);
+assert.equal(paySaved.data.payment.bank, 'Test Bank', 'fields left out of a save carry forward');
+assert.equal(paySaved.data.payment.chequePayee, 'AragoCor Minerals LLC');
+assert.equal(paySaved.data.units.sales, 'short');
+assert.equal(paySaved.data.units.lbPerTon, 2000);
+assert.equal((await call('POST', '/api/brand', { cookie: donald, body: { units: { sales: 'long' } } })).status, 400, 'the metric or the short ton, nothing else');
+assert.equal((await call('POST', '/api/brand', { cookie: donald, body: { payment: { iban: 'x' } } })).status, 400, 'only the known payment fields');
+assert.equal((await call('POST', '/api/brand', { cookie: shane, body: { payment: { bank: 'x' } } })).status, 403, 'executives only, like every brand change');
+// Documents print the short ton and its note, and a sample's pounds convert at 2,000 lb.
+const shortMapped = await call('GET', `/api/documents/invoice-data/${invId}`, { cookie: shane });
+assert.equal(shortMapped.data.lines[0].unit, 'short ton');
+assert.equal(shortMapped.data.unitNote, 'short ton = 2,000 lb');
+assert.deepEqual(shortMapped.data.payment.remitTo, ['PO Box 1', 'Stockton, CA 95207']);
+assert.equal(shortMapped.data.payment.chequePayableTo, 'AragoCor Minerals LLC');
+assert.deepEqual(shortMapped.data.remittance, ['Thank you for your business.'], 'the invoice footer prints under How to pay');
+const shortCsv = await (await worker.fetch(new Request('https://aragocor.test/api/backup/quickbooks/expenses.csv?month=2026-03', { headers: { Cookie: nick } }), env, {})).text();
+assert.ok(shortCsv.includes(`${sQb.data.sample_no},Sample program,Marketing,6.50`), `50 lb at $260 a short ton is $6.50: ${shortCsv}`);
+// Back to the metric ton for the rest of the walk.
+const metricAgain = await call('POST', '/api/brand', { cookie: donald, body: { units: { sales: 'metric' } } });
+assert.equal(metricAgain.data.version, 5);
+assert.equal(metricAgain.data.units.sales, 'metric');
+assert.equal((await call('GET', `/api/documents/invoice-data/${invId}`, { cookie: shane })).data.lines[0].unit, 't');
 
 // ---- Asset locker -----------------------------------------------------------
 // The rules are the Express side's (server/test/locker.test.js walks every

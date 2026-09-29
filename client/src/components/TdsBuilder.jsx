@@ -118,6 +118,7 @@ export default function TdsBuilder({ documentId, onClose, onIssued }) {
         date: form.revisionDate,
         supersedes: form.supersedes || undefined,
         preparedBy: user.full_name,
+        department: 'AragoCor Technical', // what the sheet prints; the person stays on the record
       },
     };
   }, [form, analysis, physical, gradation, compliance, doc, stored, user]);

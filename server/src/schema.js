@@ -404,6 +404,8 @@ CREATE TABLE IF NOT EXISTS brand_config (
   company_json TEXT NOT NULL,
   legal_footer_text TEXT NOT NULL,
   legal_footer_internal TEXT,
+  payment_json TEXT,
+  sales_unit TEXT,
   updated_by INTEGER REFERENCES users(id),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
