@@ -1,0 +1,92 @@
+# Launch status
+
+The autopilot (`AUTOPILOT.md`) keeps this file up to date in each pull request, and James reads it. To tick something off, edit this file on GitHub or tell the autopilot.
+
+Last updated: 29 Sep 2026, when the autopilot was set up. No packages have run yet.
+
+## Session capabilities
+
+The autopilot fills this in at the start of each session.
+
+| Can the session… | Answer |
+|---|---|
+| push a new branch (or only its own)? | |
+| push changes under `.github/workflows/`? | |
+| open a pull request? | |
+| merge a pull request? | |
+| read workflow runs, jobs and annotations? | |
+| start a workflow? | |
+| run `npm ci`? | |
+
+Mode: not set yet.
+
+## Packages
+
+States: Not started · In progress · Done · Done, with notes · Blocked · Skipped.
+
+| # | Package | State | Pull request | Deploy run | Notes |
+|---|---|---|---|---|---|
+| 1 | WP-1 Deploy safety and automatic deploys | Not started | | | |
+| 2 | WP-12 The v2 look | Not started | | | |
+| 3 | WP-11 Documents, "How to pay", ton unit | Not started | | | |
+| 4 | WP-2 Customer email and upload lockdown | Not started | | | |
+| 5 | WP-3 Quote → invoice | Not started | | | |
+| 6 | WP-4a Invoice integrity, part 1 | Not started | | | |
+| 7 | WP-4b Invoice integrity, part 2 | Not started | | | |
+| 8 | WP-5 Website lead intake | Not started | | | |
+| 9 | WP-6 Sign-in hardening | Not started | | | |
+| 10 | WP-7 Know when something breaks | Not started | | | |
+| 11 | WP-8 A copy outside Cloudflare | Not started | | | |
+| 12 | WP-9 Google Ads page and sync | Not started | | | |
+| 13 | WP-10 Billing address | Not started | | | |
+| 14 | Wrap-up: rotate the session secret (overnight; everyone signs in again), final report | Not started | | | |
+
+Phase 2 (from 16 Oct): A2, A1, A6, A7, A3, A8, A5, A10, A9, A4. None started yet.
+
+## Needs James
+
+These need a person: they delete something, involve passwords or accounts, or happen outside GitHub. The autopilot adds to this list as it goes.
+
+### Before starting the autopilot (about 15 minutes)
+
+- [ ] **Delete deploy runs #11 and #12.** Their logs hold the go-live passwords. Open each run, then choose Delete workflow run from the "…" menu at the top right:
+  - [run #12](https://github.com/jlerner1965/Internal_Systejm/actions/runs/32770928292)
+  - [run #11](https://github.com/jlerner1965/Internal_Systejm/actions/runs/32770297857)
+- [ ] **Everyone changes their password** (the key icon at the foot of the menu), to 12 characters or more.
+- [ ] **Roll the Cloudflare API token.** Before 27 Sep a token could be typed into the deploy form, which printed it in that run's log.
+  1. In Cloudflare, open My Profile → API Tokens, find the token the deploy uses, and choose Roll.
+  2. Straight away, paste the new value into GitHub → Settings → Secrets and variables → Actions → `CLOUDFLARE_API_TOKEN`.
+  3. Do the same for `CLOUDFLARE_D1_TOKEN`, if that secret exists.
+- [x] **Workers Paid plan.** Done 29 Sep 2026.
+
+### When the autopilot reaches them
+
+- [ ] **The Resend key, after WP-2 deploys.** Add it on Settings → Notify, not before.
+- [ ] **Cloudflare Access, after WP-6 deploys.** It is free for up to 50 users. Do the steps in this order, so deploys keep verifying:
+  1. Create an Access service token, and add its ID and secret to GitHub Actions secrets as `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`.
+  2. Create an Access application for `aragocor.jameslerner7.workers.dev` with two policies: Allow for the team's email addresses, and Service Auth for that token.
+  3. Add Bypass for the paths that authenticate themselves: `/api/inbound/*`, `/api/ads/sync`, `/api/ga4/push` and `/api/health`.
+  4. Test a real website lead, a Google Ads script Preview and the Google Analytics script.
+- [ ] **An uptime monitor.** Use any free service, on `https://aragocor.jameslerner7.workers.dev/api/health` and `https://www.aragocorminerals.com/api/health`, alerting James and one company admin. After WP-7 the health check also tests the database.
+- [ ] **The off-site copy, after WP-8.**
+  1. Pick the destination: company Google Drive, or a Backblaze B2 or S3 bucket with object lock.
+  2. Make a separate private repository that only the owners can reach.
+  3. Put `docs/launch/backup-offsite.yml` there as a workflow, add the secrets it lists, and run it once.
+- [ ] **The Google Ads script, after WP-9 deploys.** Copy it again from Marketing → Google Ads → Script & settings, and paste it over the old one in Google Ads.
+- [ ] **Settings → Brand, as soon as WP-11 deploys (third in the run).** From then on, invoice documents can't be issued until the payment details are in. Fill in:
+  - the payment details: bank, routing and account numbers, cheque payee and remit-to address;
+  - the tax note and the invoice footer wording (Nick);
+  - the ton unit, if AragoCor prices in short tons.
+- [ ] **Retire the shared `admin` login** once everyone signs in with their own account.
+
+### Optional
+
+- [ ] **GitHub Pro, and a rule protecting `main`.** Require the Test check and block force pushes and deletion. Don't require approvals, or the autopilot can't merge its own pull requests.
+
+## Decisions taken by default
+
+The autopilot adds each default it applies (see `AUTOPILOT.md`, section 5).
+
+## Log
+
+- 29 Sep 2026: autopilot set up. Workers Paid is active.
