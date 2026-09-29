@@ -123,14 +123,14 @@ export default function EmailDocument({ doc, onClose, onSent }) {
           <Field label="Message" hint="Plain text. The file goes with it as an attachment.">
             <textarea className="input" rows={10} value={draft.message} onChange={(e) => setDraft((d) => ({ ...d, message: e.target.value }))} />
           </Field>
-          {c.sender.email
+          {c.sender.replyToIsOwn
             ? (
               <label className="check">
                 <input type="checkbox" checked={ccMe} onChange={(e) => setCcMe(e.target.checked)} />
-                <span>Send me a copy ({c.sender.email})</span>
+                <span>Send me a copy ({c.sender.replyTo})</span>
               </label>
             )
-            : <p className="form-note">Replies will go to the company’s address{c.sender.replyTo ? ` (${c.sender.replyTo})` : ''}. Add your company email on your profile (your name, bottom of the menu) and they come to you.</p>}
+            : c.sender.email ? null : <p className="form-note">Replies will go to the company’s address{c.sender.replyTo ? ` (${c.sender.replyTo})` : ''}. Add your company email on your profile (your name, bottom of the menu) and they come to you.</p>}
           {c.sender.email && !c.sender.replyToIsOwn && (
             <p className="form-note">Your profile email ({c.sender.email}) is not on the company’s domain, so replies go to the company’s address{c.sender.replyTo ? ` (${c.sender.replyTo})` : ''}.</p>
           )}

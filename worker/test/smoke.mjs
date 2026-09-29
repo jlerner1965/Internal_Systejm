@@ -1961,6 +1961,13 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
     const fromNick = await call('POST', `/api/documents/${qDoc.data.id}/email`, { cookie: nick, body: { to: 'buyer@geo.example', subject: 'Quote', message: 'Attached.' } });
     assert.equal(fromNick.status, 200, JSON.stringify(fromNick.data));
     assert.equal(mailed.at(-1).reply_to, 'info@aragocorminerals.com', 'replies go to the company, not to an outside address');
+    // The copy to the sender goes to a company address only, and a look-alike domain is not the company's.
+    const nickCopy = await call('POST', `/api/documents/${qDoc.data.id}/email`, { cookie: nick, body: { to: 'buyer@geo.example', cc_me: true, subject: 'Quote', message: 'Attached.' } });
+    assert.equal(nickCopy.status, 200, JSON.stringify(nickCopy.data));
+    assert.equal(mailed.at(-1).cc, undefined, 'no copy to an outside address');
+    await call('PUT', '/api/people/me', { cookie: nick, body: { email: 'nick@aragocorminerals.com.evil.example' } });
+    await call('POST', `/api/documents/${qDoc.data.id}/email`, { cookie: nick, body: { to: 'buyer@geo.example', subject: 'Quote', message: 'Attached.' } });
+    assert.equal(mailed.at(-1).reply_to, 'info@aragocorminerals.com', 'a look-alike domain does not qualify');
 
     // The finance copy: a setting on Settings → Notify, blind-copied on every send.
     assert.equal((await call('PUT', '/api/notify/settings', { cookie: shane, body: { document_email_bcc: 'not an address' } })).status, 400);
@@ -1972,7 +1979,10 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
     assert.equal(bccSet.data.spend_review_amount, figureBefore, 'the other setting is untouched');
     await call('POST', `/api/documents/${qDoc.data.id}/email`, { cookie: shane, body: { to: 'buyer@geo.example', subject: 'Quote again', message: 'Attached.' } });
     assert.deepEqual(mailed.at(-1).bcc, ['finance@aragocorminerals.com'], 'finance is blind-copied');
-    await call('PUT', '/api/notify/settings', { cookie: shane, body: { document_email_bcc: '' } });
+    await call('POST', `/api/documents/${qDoc.data.id}/email`, { cookie: shane, body: { to: 'finance@aragocorminerals.com', subject: 'Quote', message: 'For the file.' } });
+    assert.equal(mailed.at(-1).bcc, undefined, 'not when finance is already a recipient');
+    const cleared = await call('PUT', '/api/notify/settings', { cookie: shane, body: { document_email_bcc: '' } });
+    assert.equal(cleared.data.document_email_bcc, '', 'cleared, with the row kept');
 
     // Only what the system generated goes out from here: an uploaded file does not.
     const filed = await call('POST', '/api/documents/upload', { cookie: shane, body: { title: 'A scanned letter', file_base64: FAKE_PDF, file_format: 'pdf', filename: 'letter.pdf' } });
@@ -1992,12 +2002,34 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
     assert.ok(forGenerate.length >= 1 && forGenerate.every((d) => d.doc_type === 'invoice'), 'the Generate dialog never sees an uploaded file as the invoice');
     assert.ok(forGenerate.some((d) => d.id === dDoc.data.id));
 
+    // An issued invoice document and a data sheet go out the same way as a quote.
+    // A second invoice, since the first one's document was voided above and its
+    // number stays taken (the register keeps void documents).
+    const o2 = await call('POST', '/api/orders', { cookie: shane, body: { customer_id: geo.id, warehouse_id: plant.id, order_date: '2026-09-03', items: [{ mineral_id: bulk.id, quantity: 5, unit_price: 250 }] } });
+    assert.equal(o2.status, 201, JSON.stringify(o2.data));
+    await call('POST', `/api/orders/${o2.data.id}/confirm`, { cookie: shane });
+    const inv2 = await call('POST', `/api/orders/${o2.data.id}/invoice`, { cookie: shane, body: { issue_date: '2026-09-03', due_date: '2026-10-03' } });
+    assert.equal(inv2.status, 201, JSON.stringify(inv2.data));
+    const inv2Id = inv2.data.invoice_id;
+    const inv2Number = raw.prepare('SELECT invoice_number FROM invoices WHERE id = ?').get(inv2Id).invoice_number;
+    const invDoc2 = await call('POST', '/api/documents', { cookie: shane, body: { doc_type: 'invoice', title: `Invoice ${inv2Number}`, linked_type: 'invoice', linked_id: inv2Id } });
+    assert.equal(invDoc2.status, 200, JSON.stringify(invDoc2.data));
+    const invIssued2 = await call('POST', `/api/documents/${invDoc2.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } });
+    assert.equal(invIssued2.status, 200, JSON.stringify(invIssued2.data));
+    const invSend = await call('POST', `/api/documents/${invDoc2.data.id}/email`, { cookie: shane, body: { to: 'buyer@geo.example', subject: 'Invoice', message: 'Attached.' } });
+    assert.equal(invSend.status, 200, JSON.stringify(invSend.data));
+    assert.equal(mailed.at(-1).attachments[0].filename, `${inv2Number}.pdf`);
+    const tdsSend = await call('POST', `/api/documents/${tdsDoc.data.id}/email`, { cookie: shane, body: { to: 'buyer@geo.example', subject: 'Data sheet', message: 'Attached.' } });
+    assert.equal(tdsSend.status, 200, JSON.stringify(tdsSend.data));
+    // A draft's link has to exist too.
+    assert.equal((await call('POST', '/api/documents', { cookie: andrew, body: { doc_type: 'letter', title: 'Beside nothing', linked_type: 'invoice', linked_id: 999999 } })).status, 400);
+
     // A void invoice's document does not go to the customer.
-    const voided = await call('POST', `/api/invoices/${invId}/void`, { cookie: shane });
+    const voided = await call('POST', `/api/invoices/${inv2Id}/void`, { cookie: shane });
     assert.equal(voided.status, 200, JSON.stringify(voided.data));
-    const voidSend = await call('POST', `/api/documents/${dDoc.data.id}/email`, { cookie: shane, body: { to: 'buyer@geo.example', subject: 'Invoice', message: 'Attached.' } });
+    const voidSend = await call('POST', `/api/documents/${invDoc2.data.id}/email`, { cookie: shane, body: { to: 'buyer@geo.example', subject: 'Invoice', message: 'Attached.' } });
     assert.equal(voidSend.status, 409, JSON.stringify(voidSend.data));
-    assert.match(voidSend.data.error, /void/);
+    assert.match(voidSend.data.error, /This invoice is void/);
 
     // Attachments: staff on their own expenses only; invoices are a manager's.
     const mine = await call('POST', '/api/expenses', { cookie: andrew, body: { date: '2031-08-07', vendor: 'Crossing', category: 'Other Operating', amount: 9, purpose: 'toll', site_code: 'CA-STK-01' } });

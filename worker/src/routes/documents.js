@@ -214,7 +214,7 @@ router.post('/upload', async (c) => {
   const user = c.get('user');
   // Anyone files paperwork; a file filed against an invoice is a manager's,
   // so nobody else can put a look-alike beside the real invoice (WP-2).
-  if (b?.linked_type === 'invoice' && ROLE_RANK[user.role] < ROLE_RANK.manager) {
+  if (String(b?.linked_type ?? '') === 'invoice' && ROLE_RANK[user.role] < ROLE_RANK.manager) {
     return c.json({ error: 'Only a manager files a document against an invoice' }, 403);
   }
   return c.json(await docs.uploadDocument(b, decodeFile(b, UPLOADED), user.id));

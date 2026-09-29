@@ -134,7 +134,7 @@ export const GUIDES = [
       '**On your phone**: put AragoCor on your home screen — on an iPhone, Safari → Share → **Add to Home Screen**; on Android, Chrome → ⋮ → **Install app**. It opens full screen, like an app.',
     ],
     rules: [
-      'Your email is also where replies come when you send a quote or an invoice to a customer from the system.',
+      'For managers, a company email here (on aragocorminerals.com) is also where replies come when you send a quote or an invoice to a customer from the system; any other address means replies go to the company’s own address.',
       'Teammates mention you as @ and your username (shown at the top of the page), or @ and your first name.',
       'The morning email comes only on days there is something: tasks due, follow-ups due, things waiting for a manager, or unread items.',
     ],
@@ -221,7 +221,7 @@ export const GUIDES = [
     steps: [
       '**New quote** — the customer, how long it is valid, the priced lines. Anyone can draft one; the preview is the document.',
       'A manager issues it — that is the sign-off; nobody else has to vote. It goes out with its number and the team hears about it.',
-      '**Email** sends it to the customer from here: their people are listed, the words are written for you, and the PDF goes as it was issued — from your name, with replies coming to you. It is noted on the company’s timeline.',
+      'Managers: **Email** sends it to the customer from here, from your name, with the PDF attached; replies come to your company email, or to the company’s own address if your profile email is elsewhere. Every send is on the company’s timeline.',
       'When the customer answers, mark it **Accepted** or **Declined…** with the reason. **Raise invoice** turns an accepted quote into a real invoice with the same lines.',
     ],
     rules: [

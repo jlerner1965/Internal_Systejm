@@ -187,6 +187,7 @@ export async function createDocument(input, userId) {
   if (!input.title || !String(input.title).trim()) {
     throw new ApiError(400, 'A document title is required');
   }
+  await assertLinkExists(input);
   const { amount, payload } = await priceDocument(input);
   const brand = await loadActiveBrand();
   const r = await run(
@@ -306,6 +307,18 @@ export function listFiles(documentId) {
   );
 }
 
+// What a document may be filed against, and where to check it exists. A link
+// to a record that is not there would list the document beside nothing (WP-2).
+const LINK_TABLES = { invoice: 'invoices', customer: 'customers', sample: 'samples', expense: 'expenses', site: 'mine_sites', sale: 'orders' };
+async function assertLinkExists(input) {
+  if (input.linked_type == null || input.linked_type === '') return;
+  const kind = String(input.linked_type);
+  const table = LINK_TABLES[kind];
+  if (!table) throw new ApiError(400, `A document cannot be filed against "${kind}"`);
+  const linked = input.linked_id ? await get(`SELECT id FROM ${table} WHERE id = ?`, Number(input.linked_id)) : null;
+  if (!linked) throw new ApiError(400, `That ${kind} does not exist`);
+}
+
 /** Refuses unless the document may be issued now. */
 async function assertIssuable(doc) {
   if (!doc) throw new ApiError(404, 'Document not found');
@@ -381,19 +394,11 @@ export async function issueDocument(id, file, userId) {
  * document, not two. It lands issued and unnumbered: nothing was drafted or
  * approved, and the sequences belong to documents this system produced.
  */
-// What an uploaded file may be filed against, and where to check it exists.
-const LINK_TABLES = { invoice: 'invoices', customer: 'customers', sample: 'samples', expense: 'expenses', site: 'mine_sites', sale: 'orders' };
-
 export async function uploadDocument(input, file, userId) {
   if (!input.title || !String(input.title).trim()) {
     throw new ApiError(400, 'A title is required so the file can be found again');
   }
-  if (input.linked_type != null && input.linked_type !== '') {
-    const table = LINK_TABLES[input.linked_type];
-    if (!table) throw new ApiError(400, `A file cannot be filed against "${input.linked_type}"`);
-    const linked = input.linked_id ? await get(`SELECT id FROM ${table} WHERE id = ?`, Number(input.linked_id)) : null;
-    if (!linked) throw new ApiError(400, `That ${input.linked_type} does not exist`);
-  }
+  await assertLinkExists(input);
   const brand = await loadActiveBrand();
   const r = await run(
     `INSERT INTO documents
@@ -608,7 +613,10 @@ async function senderOf(user) {
     loadActiveBrand(),
   ]);
   const name = String(user.full_name || user.username).replace(/\s*\([^)]*\)/g, '').trim() || user.username;
-  const companyEmail = String(brand.company?.email || '').trim().toLowerCase();
+  // A company email that is not a plain address (a typo on Settings → Brand)
+  // is never sent as a header: better no Reply-To than one the mail service refuses.
+  const brandEmail = String(brand.company?.email || '').trim().toLowerCase();
+  const companyEmail = EMAIL_RE.test(brandEmail) ? brandEmail : '';
   const domain = companyEmail.split('@')[1] || '';
   const own = String(profile?.email || '').trim().toLowerCase();
   const onDomain = !!own && !!domain && own.endsWith(`@${domain}`);
@@ -693,7 +701,9 @@ export async function emailDocument(id, body, user) {
   if (bytes.length > MAX_EMAIL_BYTES) throw new ApiError(413, 'The file is too large to email — send a download link instead');
 
   const sender = await senderOf(user);
-  const cc = body.cc_me && sender.email && !to.includes(sender.email.toLowerCase()) ? [sender.email] : [];
+  // A copy to the sender only at a company address: an outside address in the
+  // headers is what the Reply-To rule keeps out.
+  const cc = body.cc_me && sender.replyToIsOwn && !to.includes(sender.replyTo) ? [sender.replyTo] : [];
   // Finance's blind copy of every customer send, when Settings → Notify names one.
   const finance = String((await setting('document_email_bcc')) || '').trim().toLowerCase();
   const bcc = finance && !to.includes(finance) && !cc.includes(finance) ? [finance] : [];
