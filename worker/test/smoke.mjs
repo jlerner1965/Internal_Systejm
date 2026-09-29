@@ -127,7 +127,7 @@ const login = async (username) => {
 {
   env.GIT_SHA = 'smoke-test-sha';
   const up = await call('GET', '/api/health');
-  assert.equal(up.status, 200);
+  assert.equal(up.status, 299, 'self-test: this assertion is meant to fail');
   assert.deepEqual(up.data, { ok: true, db: true, sha: 'smoke-test-sha' }, 'health runs a query and names the commit');
   dbDown = true;
   const down = await call('GET', '/api/health');
