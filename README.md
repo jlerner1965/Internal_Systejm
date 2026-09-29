@@ -32,9 +32,13 @@ the Express server (`server/src/backups.js`) — kept 30 days, and the first of
 each month for a year; Users & Access lists them for download, and
 `worker/scripts/backup-to-sql.js` turns one back into SQL for a restore.
 
-Built with **React (Vite) + Express + SQLite** — the database is Node's
-built-in SQLite, so the only requirement is **Node.js ≥ 22.5**. No external
-database, no native modules.
+Built with **React (Vite)** on a **Cloudflare Worker** (`worker/`: the API,
+D1 for the data, R2 for document files), deployed from `main` by GitHub
+Actions. `server/` is the old Express version of the API: it is **not
+deployed and is frozen** — production logic lives in `worker/` — except that
+`server/src/schema.js` (the database schema) and the `server/src/*.json`
+configs are still read by the Worker build. The Express app still runs on
+plain **Node.js ≥ 22.5**, with no external database and no native modules.
 
 ## Quick start
 
@@ -392,7 +396,7 @@ script (or `GA_SERVICE_ACCOUNT_JSON` / a file path in
 `GA_SERVICE_ACCOUNT_FILE` on the server, which wins). With both, the key-file
 pull waits while the script is sending (its latest run, in the last 36 hours,
 went through; a script that only sends problems does not hold it back). The GA4 property id
-(555034543) is preset by `worker/patches/live.sql` and editable on the page. Either way: the last 13 months by month —
+(555034543) is preset by migration `worker/migrations/0001_carry_over_live_sql.sql` and editable on the page. Either way: the last 13 months by month —
 users, sessions, views, engagement rate, key events and the top traffic
 sources — the last 90 days by day, and each month's top pages with the
 enquiries they led to (`server/src/ga4.js`, mirrored in the Worker; every run
@@ -497,9 +501,13 @@ items. First-run reconciliation against the hand-built 7/15/2026 sheet:
 ## Architecture
 
 ```
-server/            Express API (no native dependencies)
-  src/schema.js      SQLite schema (20 tables) + in-place migration for
-                     pre-Plan-module databases
+server/            the old Express API — frozen and not deployed; production
+                   logic lives in worker/. The Worker build still reads two
+                   things here: src/schema.js (the D1 schema source; every
+                   deploy applies it) and src/*.json (configs)
+  src/schema.js      SQLite schema + in-place migration for pre-Plan-module
+                     databases (on D1, changes to existing tables are
+                     worker/migrations/ files instead)
   src/services.js    business logic: stock ledger, order lifecycle,
                      invoice/payment status, approval matrix (v1.1), budgets,
                      plan tables, payment schedule, site bootstrap
@@ -515,12 +523,14 @@ client/            React SPA (Vite), served by the API server from client/dist
   src/documents/     react-pdf primitives and templates — invoice, quotation,
                      technical data sheet (rendered in the browser); tds-format.ts
                      is shared with the website resources library
-worker/            Cloudflare Workers + D1 port (production) — same rules
+worker/            Cloudflare Workers + D1 + R2 — production. Deploys run by
+                   themselves from main (.github/workflows/deploy-cloudflare.yml):
+                   tests, migrations, schema, Worker, live check, rollback
 ```
 
 - Auth: HTTP-only session cookie (12 h), HS256-signed; passwords hashed with
-  scrypt; sign-in backs off after 8 failures per address and username in 15
-  minutes. A session that ends mid-task sends the person to sign in and back
+  PBKDF2-SHA256 (WebCrypto, `pbkdf2:<iterations>:<salt>:<hash>`); sign-in
+  backs off after 8 failures per address and username in 15 minutes. A session that ends mid-task sends the person to sign in and back
   to the page they were on.
 - Writes are accepted only from the app's own pages, as JSON; responses carry
   `nosniff`, same-origin framing and `no-store`. CSV exports neutralise

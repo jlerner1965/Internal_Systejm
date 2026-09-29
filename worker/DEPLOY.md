@@ -1,213 +1,153 @@
 # Deploying the Worker to Cloudflare
 
-The `worker/` directory is a full port of the Express server to Cloudflare
-Workers + D1 (same routes, same rules, same demo data), plus the built React
-client served as static assets. It exists so the system can run 24/7 on
-Cloudflare's free plan — which permits business use, needs no credit card,
-and has no server to maintain. Data lives in D1 (SQLite) with Cloudflare's
-30-day point-in-time Time Travel on top of the in-app JSON backup button.
+`worker/` is the production system: the API as a Cloudflare Worker, the built
+React client served as its static assets, the data in D1 (Cloudflare's SQLite)
+and document files in R2. The account is on Workers Paid (since 29 Sep 2026),
+which gives D1 1,000 queries per request and 30 days of Time Travel.
 
-## What the operator provides
+**Deploys run by themselves.** Merging a pull request to `main` starts
+**Deploy to Cloudflare** (`.github/workflows/deploy-cloudflare.yml`). Nobody
+deploys from a laptop, and nothing in the pipeline can wipe, seed or print a
+password: go-live is done (24 Aug 2026).
 
-One Cloudflare API token (from a free account):
-Dashboard → My Profile → API Tokens → Create Token → template
-**"Edit Cloudflare Workers"** → make sure Permissions include rows
-**Account · D1 · Edit** and **Account · Workers R2 Storage · Edit** (add them if
-the template didn't) → Create Token.
+## What the operator provides, once
 
-The **Deploy to Cloudflare** action reads the token from repository secrets
-only: GitHub → Settings → Secrets and variables → Actions →
+One Cloudflare API token: Dashboard → My Profile → API Tokens → Create Token →
+template **"Edit Cloudflare Workers"**, with the rows **Account · D1 · Edit**
+and **Account · Workers R2 Storage · Edit** added. It goes into the repository
+secrets only: GitHub → Settings → Secrets and variables → Actions →
 `CLOUDFLARE_API_TOKEN` (and `CLOUDFLARE_D1_TOKEN`, if the database permission
-sits on a second token). Until 2026-09-27 the action also took a token typed
-into the run form; GitHub does not mask those, so the token printed in plain
-text in that run's log. The inputs are gone. A token that was ever passed that
-way should be rolled (Cloudflare → My Profile → API Tokens → Roll) and the
-secret updated.
+sits on a second token). Until 27 Sep 2026 the workflow also took a token typed
+into its run form, which GitHub does not mask, so a token that was ever passed
+that way should be rolled (My Profile → API Tokens → Roll) and the secret
+updated. Never put a token anywhere else.
 
-R2 needs a payment method on the account even though the free tier covers this
-usage comfortably (10 GB storage, and no egress charges at all). Without the
-bucket the Worker still serves every other module; only document downloads fail,
-and they fail with a message naming the missing binding rather than a stack
-trace.
+R2 needs a payment method on the account. Without the bucket the Worker still
+serves every other module; only document downloads fail, with a message naming
+the missing binding.
 
-## Deploy steps (run from `worker/`)
+## What a deploy does
 
-```bash
-export CLOUDFLARE_API_TOKEN=...           # the token; never commit it
+The workflow runs on every push to `main` that changes anything but
+documentation (`docs/**`, Markdown files, `worker/ROTATE_SESSION_SECRET`), and
+by hand from Actions → Deploy to Cloudflare → Run workflow (a re-deploy of
+`main`, nothing to fill in). It refuses any other branch. One deploy runs at a
+time, and a run in progress is never cancelled by the next.
 
-npx wrangler whoami                       # confirms token + account id
+1. **Test** (`test.yml`, the same job every pull request runs): `npm ci` and
+   `npm test` in `worker/`, `client/` and `server/`, the client build, and the
+   migration rehearsal (below). The Worker suite must print
+   `WORKER SMOKE TEST PASSED`.
+2. **Build client**, and check the R2 bucket exists.
+3. **Restore points**, before anything touches D1: the Worker version that is
+   live now and the D1 Time Travel bookmark, written to the job summary and as
+   a notice annotation. If either can't be read, the run stops here.
+4. **Migrations:** `npx wrangler d1 migrations apply aragocor --remote` applies
+   the files in `migrations/` that D1's `d1_migrations` table doesn't list yet.
+5. **Schema:** `schema.sql` (generated from `server/src/schema.js`), which is
+   all `CREATE … IF NOT EXISTS`: new tables and indexes arrive here. A failure
+   fails the run.
+6. **Session secret:** set only if missing (rotation is its own workflow).
+7. **Deploy Worker:** `npx wrangler deploy --var GIT_SHA:<commit>`, so
+   `/api/health` can say which commit is live.
+8. **Verify**, against `APP_URL` from `wrangler.toml`: waits up to 2 minutes
+   for `/api/health` to report this commit with `db: true` (it runs a query),
+   then a sign-in probe with a username that can't exist (the clean 401), then
+   the page shell.
+9. **Rollback**, only when a step failed or was cancelled after the deploy
+   step started: `npx wrangler rollback <the recorded version>`. Its
+   annotation names the version and the D1 bookmark. Rolling the code back
+   doesn't undo migrations, which is why they only add.
 
-# 0. Document storage (first time only)
-# Document bytes live in R2, not D1: presentations and scanned contracts do not
-# belong in a database row. D1 keeps only the index (document_files).
-npx wrangler r2 bucket create aragocor-documents
+Every failing step writes a one-line reason as an annotation, readable through
+the API without downloading the log.
 
-# 1. Database (first time only)
-npx wrangler d1 create aragocor           # copy database_id into wrangler.toml
-node scripts/make-seed-sql.js             # schema.sql + seed-demo.sql
-npx wrangler d1 execute aragocor --remote -y --file schema.sql
-npx wrangler d1 execute aragocor --remote -y --file seed-demo.sql
+## Changing the database
 
-# 2. Client + Worker
-npm run build --prefix ../client
-npx wrangler deploy
-# If no workers.dev subdomain is registered yet, register one:
-#   curl -X PUT -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-#     https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/workers/subdomain \
-#     -d '{"subdomain":"<name>"}'
-# then `npx wrangler deploy` again.
+- **A new table, or any index** (including one on a column a migration adds):
+  add it to `SCHEMA` in `server/src/schema.js`. The schema step creates it.
+- **A new column on an existing table, or a one-off data fix:** add a file to
+  `migrations/`, numbered after the last one (`0002_invoice_po.sql`, say), and
+  add the column to the table's `CREATE TABLE` in `SCHEMA` as well, with the
+  same type and default, for fresh databases. If the migration needs a new
+  table, create it in the migration too (`CREATE TABLE IF NOT EXISTS`, matching
+  `SCHEMA`), because migrations run first.
+- **Migrations only add:** tables, columns, rows, and one-off fixes of values
+  that are safe to run twice. Never `DROP`, rename, or delete business rows. A
+  failed deploy rolls the Worker back but leaves them applied, so the previous
+  version must keep working with them. A CHECK constraint can't change this
+  way (SQLite would rebuild the table).
+- **Never edit, rename or delete a migration that has merged.** wrangler tracks
+  them by file name; add a new one.
+- **Rehearsal:** `npm run check:migrations` (also run by CI on every pull
+  request; `scripts/check-migrations.mjs`) builds the base commit's schema,
+  applies the new migrations and this commit's `schema.sql`, and compares the
+  result with a database built from `schema.sql` alone: columns, indexes,
+  UNIQUE and PRIMARY KEY constraints and CHECK clauses. A column added to
+  `SCHEMA` without a migration fails it, and so does a change to a merged
+  migration. Until A5 adds a baseline, it rehearses the change, not the whole
+  history, so the live database can still differ from the base in ways it
+  can't see.
+- **A database built from `schema.sql`** (a restore into a new database, or a
+  new environment) already has every migration's changes. Before its first
+  deploy, record them as applied: `npm run migrations:mark-applied` prints the
+  SQL; run it with `npx wrangler d1 execute <database> --remote -y --file …`.
+  Otherwise the deploy replays them and fails on "duplicate column".
 
-# 3. Session signing secret (auto-redeploys)
-openssl rand -hex 32 | npx wrangler secret put JWT_SECRET
+The first migration, `0001_carry_over_live_sql.sql`, holds the two statements
+that were in `patches/live.sql` when this mechanism replaced it (Sep 2026);
+both are safe to run again.
 
-# Notifications (Settings → Notify) go out as mail through resend.com once a
-# key is set. A manager normally pastes it on that page (Mail service), with
-# the address to send as; a secret set here wins over the page. Until either
-# exists, notifications are logged in the app, not sent. APP_URL, for the
-# links in each mail, is a var in wrangler.toml.
-npx wrangler secret put RESEND_API_KEY   # optional — the page is the usual way
+## Rotating the session secret
 
-# Google Analytics (Marketing → Website) fills itself in each morning once a
-# service account key is set. In Google Cloud (console.cloud.google.com):
-#   1. make or pick a project; APIs & Services → Library → enable the
-#      "Google Analytics Data API" (without it every pull answers 403);
-#   2. IAM & Admin → Service accounts → Create (no roles needed), then
-#      Keys → Add key → JSON — a file downloads. If Google says key creation
-#      is disabled, an organization admin has to lift the policy
-#      iam.disableServiceAccountKeyCreation for this project.
-# In Google Analytics → Admin → Property access management, add the account's
-# email (…@….iam.gserviceaccount.com) as Viewer. Then upload the file on
-# Marketing → Website (Upload the key file) — or, to keep it out of the
-# database, set it here, which wins over the page. The property id
-# (Admin → Property details, AragoCor's is 555034543) is preset by
-# patches/live.sql and editable on the page.
-npx wrangler secret put GA_SERVICE_ACCOUNT_JSON < service-account.json   # optional
+**Rotate session secret** (`rotate-session-secret.yml`) puts a new
+`JWT_SECRET` into the Worker, which signs everyone out; the value is never
+printed. Start it from Actions → Run workflow, or merge a change to
+`worker/ROTATE_SESSION_SECRET` (a one-line file with the date of the last
+rotation), which starts it without permission to run workflows. Do it out of
+hours.
 
-# 4. Verify
-curl https://aragocor.<subdomain>.workers.dev/api/health
-```
+## Mail, Google Analytics, and the other keys
 
-## Go-live (replacing practice data with real data)
+Notifications (Settings → Notify) go out as mail through resend.com once a
+key is set: a manager pastes it on that page, with the address to send as. A
+Worker secret of the same name (`RESEND_API_KEY`, `NOTIFY_FROM`) wins over the
+page. `APP_URL`, for the links in each mail, is a var in `wrangler.toml`.
 
-Automated: run the **Deploy to Cloudflare** GitHub Action with
-`seed: real` and `confirm_wipe: WIPE` (done 2026-08-24, run 12, before the
-confirmation existed). Without the typed WIPE the run stops at its first step,
-before anything touches the database: the live system holds real records now,
-and one pick in a dropdown should not be able to erase them. It wipes every table (`wipe.sql`,
-child-first; the old state stays restorable for ~30 days via D1 Time
-Travel), loads `seed-real.sql` — the six real accounts and the documented
-master data only, zero stock and zero transactions — randomizes all six
-passwords (printed once in the run log between `CREDENTIALS_BEGIN/END` and
-in the run summary), and rotates `JWT_SECRET` so every pre-go-live session
-is signed out. Anyone who can read the repository can read that log, so once
-the passwords are handed over and changed, delete the run (Actions → the run
-→ ⋯ → Delete workflow run). Run 12's log still holds the go-live passwords.
+Google Analytics (Marketing → Website) fills itself in each morning through
+the Google script on that card, with no key file. A service-account key file
+still works where Google allows one: upload it on the card, or set it as the
+secret `GA_SERVICE_ACCOUNT_JSON`, which wins over the page. The property id
+(AragoCor's is 555034543, preset by migration 0001) is editable on the page.
 
-Manual clean-start alternative (admin account only, no master data):
+## History
 
-```bash
-SEED_DEMO=0 ADMIN_PASSWORD='<choose one>' node scripts/make-seed-sql.js
-npx wrangler d1 execute aragocor --remote -y --file wipe.sql
-npx wrangler d1 execute aragocor --remote -y --file seed-clean.sql
-```
-
-After either path: sign in, change passwords (key icon, bottom of the
-sidebar), and enter opening stock balances from a physical count as
-`adjust` movements.
-
-## Updates
-
-Edit code → `npm run build --prefix ../client` (if the client changed) →
-`npx wrangler deploy`. Schema changes need an `ALTER TABLE` run via
-`wrangler d1 execute aragocor --remote` before the deploy — the pipeline's
-mechanism for this is `patches/live.sql`: fill it with the migration, run the
-**Deploy to Cloudflare** action (`seed: skip` for a data-preserving update),
-and empty the file in a follow-up commit once applied (runs 9 and 14 set the
-pattern).
-
-A **new table** needs no patch. `schema.sql` is all `CREATE ... IF NOT EXISTS`
-and the schema step applies it on every run, so a table the live database has
-never had is created by the next deploy and nothing else is touched. That is
-how the Asset Locker's `domains` and `asset_links` arrive: run the action with
-`seed: skip`, and check the schema step printed `schema applied`. It prints
-"skipped" on any failure (usually a token without D1 permission), and then the
-tables are not there yet.
-`patches/live.sql` stays for changing tables that already exist (a new column,
-a rebuilt CHECK) and for data.
-
-**The documents module is live** as of run 27 (2026-09-02). It took two runs, and
-the reason is worth keeping: run 26 applied the schema and the data patch but its
-Worker deploy failed, because R2 was not switched on for the Cloudflare account
-at all (`Please enable R2 through the Cloudflare Dashboard [code: 10042]`). That
-is an account setting, not a token scope — no API token can create a bucket until
-someone enables R2 at dash.cloudflare.com → R2 Object Storage (it asks for a
-payment method; the free tier, 10 GB with no egress charges, covers this usage
-comfortably). Once R2 was on and `aragocor-documents` existed, run 27 deployed
-unchanged code and wrangler reported the binding it had refused before:
-
-```
-env.DB (aragocor)                D1 Database
-env.VAULT (aragocor-documents)   R2 Bucket
-env.ASSETS                       Assets
-```
-
-The vault step now recognises 10042 and stops the run there, before the schema
-and patch steps mutate D1 for a Worker that cannot ship — so that ordering cannot
-repeat. `patches/live.sql` is empty and stays that way.
-
-Applied so far: run 9 (data patch), run 12 (go-live wipe + real seed),
-run 14 (April–July historical actuals), **run 19 (2026-08-25: the
-policy-v1.1 / Plan-module migration** — expenses rebuild with drafts +
-capital flag, per-site budgets with source statuses, plan tables, Phase 2
-intake drafts, and the recorded data corrections; 38 queries, applied
-atomically, pre-patch state restorable ~30 days via D1 Time Travel at
-bookmark `0000001d-00000011-000050d2-0276eaea…`). The migration SQL is in
-this file's git history (commit a426898) and was validated end-to-end
-against a local replica of the live database (schema + go-live seed +
-run-14 actuals); the July 2026 reconciliation in
-`docs/JULY-2026-RECONCILIATION.md` was produced from that patched replica.
-
-**Run 26 (2026-09-02: the documents-module migration)** — brand config
-version 1 and the `doc_sequences` priming, 2 queries, 2 rows written, on
-top of the schema step's 33 tables; pre-patch state restorable ~30 days
-via D1 Time Travel at bookmark
-`00000031-0000000d-000050da-7c7b1cae1819d36659c13df8605b6e33`. The
-migration SQL is in this file's git history (the commit that empties
-`patches/live.sql`). That run's Worker deploy failed on R2; **run 27**
-shipped the same commit successfully once R2 was enabled, and verified
-live (health, the 401 login probe, and the SPA shell). Worker version
-a4988952-c921-4362-ba25-dfe2ae3b93c8.
-
-**Runs 28–30 (2026-09-27)** — run 28 shipped the Asset Locker: the schema
-step created `domains` and `asset_links` (53 queries, 5 rows written, 35
-tables after), with no patch and the seed skipped on 6 user rows. Worker
-version 20325ba5-8acd-4911-9bf7-1fae03c658be. Run 29 shipped the complete
-JSON backup and changed nothing in the database (0 rows written). Worker
-version 534d7e92-d2d3-45bc-9c31-c00e6025b2a0. Run 30 shipped Needs you and
-Help & guides, again with 0 rows written. Worker version
-462fa86d-04cf-454a-bc14-c0835f14535b.
-
-**Runs 31–33 (2026-09-27)** — run 31 shipped Marketing: the schema step
-created `web_reports`, `ad_campaigns` and `ad_results` (56 queries, 9 rows
-written, 38 tables after), with no patch and the seed skipped on 6 user rows.
-Worker version ab0794c6-dfa8-4f60-b291-cb1ae68976ba. Run 32 shipped the design
-pass (phone top bar, Export menus, readable tables) and run 33 the dashboard
-redesign; neither changed the schema. Worker versions
-f02f77c6-58b3-4a5d-9b57-f455d31be5bb and fd71f59c-6a14-4bfc-9df8-66b4ed939a9a.
-
-**The launch-readiness release** adds one table, `login_attempts` (the
-sign-in back-off, below), which the schema step creates like any other: 39
-tables after. No patch, and no data changes.
+The live database was created on 24 Aug 2026 and seeded once at go-live (run
+12). Its later changes came through `patches/live.sql`, a file the deploy ran
+on each run until migrations replaced it: the Plan-module migration (run 19,
+25 Aug 2026), the documents module (runs 26–27, 2 Sep 2026; run 26 failed on
+R2 not being enabled for the account, an account setting no token can change,
+and run 27 shipped once it was), the Asset Locker, the complete backup, Needs
+you and Help (runs 28–30, 27 Sep 2026), Marketing (runs 31–33), and the
+launch-readiness release (`login_attempts`). Each run's summary named the D1
+Time Travel bookmark before its change; the migration SQL is in this file's
+git history.
 
 ## Local development
 
 ```bash
+cd worker
 echo 'JWT_SECRET=local-dev-secret' > .dev.vars
-node scripts/make-seed-sql.js
+node scripts/make-seed-sql.js                                  # schema.sql + seed-demo.sql
 npx wrangler d1 execute aragocor --local -y --file schema.sql
 npx wrangler d1 execute aragocor --local -y --file seed-demo.sql
+npx wrangler d1 migrations apply aragocor --local              # records the migrations
 npx wrangler dev --port 8788
 ```
+
+`npm test` runs the Worker in Node against a D1 stand-in (`test/smoke.mjs`), no
+wrangler needed, and `npx wrangler deploy --dry-run` checks the configuration
+without uploading anything.
 
 ## Porting notes (Express → Workers)
 
@@ -228,13 +168,12 @@ npx wrangler dev --port 8788
   because each Worker instance has its own memory and a count kept there
   reset whenever a request reached a fresh instance. The username in the key
   is trimmed and lower-cased, as the account lookup reads it.
-- D1 allows **50 queries per Worker invocation on the Free plan** (1,000 on
-  Paid), and every statement in a `batch()` counts. Lists are therefore built
-  set-wise — one query per kind of fact over `json_each(?)`, never one per
-  row — and the smoke test's *Query budget* section fills a month with 30
-  expenses and fails if any page's request needs more than 45. A request
-  over the cap fails outright, so a new list endpoint belongs in that
-  section.
+- D1 allows **1,000 queries per Worker invocation on Workers Paid** (50 on
+  the Free plan), and every statement in a `batch()` counts. Lists are
+  therefore built set-wise — one query per kind of fact over `json_each(?)`,
+  never one per row — and the smoke test's *Query budget* section fills a
+  month with 30 expenses and fails if any page's request needs more than 45,
+  as a performance guard. A new list endpoint belongs in that section.
 - Security headers on every API response (`nosniff`, `SAMEORIGIN` framing —
   the Documents page previews files in a frame — a strict referrer policy and
   `no-store`), and `client/public/_headers` gives the static files the same.
@@ -244,3 +183,5 @@ npx wrangler dev --port 8788
   already tomorrow after 4 or 5pm Pacific; `today()` and the helpers beside it
   in `src/validate.js` give the date there, so an evening invoice, a due date
   or a domain's "expires today" never lands a day ahead. Timestamps stay UTC.
+- `/api/health` runs `SELECT 1` on D1 and names the live commit (`GIT_SHA`,
+  set by the deploy): `{ ok, db, sha }`, or 503 when the query fails.

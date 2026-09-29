@@ -1,0 +1,102 @@
+# Every pull request runs the whole suite here, and the deploy workflow calls
+# this file before it touches anything (workflow_call), so nothing reaches the
+# live Worker untested. Each failing step writes a one-line reason as an
+# annotation: a session working from the API can read those where it often
+# cannot download the log.
+name: Test
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# `shell: bash` makes every step run with -e and -o pipefail, so a failing
+# command anywhere in a pipe fails its step.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The migration rehearsal compares this commit with the one it is
+          # measured against, so it needs the history, not just the files.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            worker/package-lock.json
+            client/package-lock.json
+            server/package-lock.json
+
+      - name: Install
+        run: |
+          for dir in worker client server; do
+            npm ci --no-audit --no-fund --prefix "$dir" \
+              || { echo "::error title=Install::npm ci failed in $dir/ (see the log)"; exit 1; }
+          done
+
+      - name: Worker smoke test
+        working-directory: worker
+        run: |
+          # The suite passes only if it exits 0 and prints the closing line;
+          # a run that dies half-way prints neither.
+          if ! npm test 2>&1 | tee smoke.log; then
+            reason=$(grep -m1 'AssertionError' smoke.log || tail -n 3 smoke.log | tr '\n' ' ')
+            echo "::error title=Worker smoke test::${reason:0:400}"
+            exit 1
+          fi
+          if ! grep -q 'WORKER SMOKE TEST PASSED' smoke.log; then
+            echo "::error title=Worker smoke test::the suite exited 0 without printing WORKER SMOKE TEST PASSED"
+            exit 1
+          fi
+
+      - name: Client tests
+        working-directory: client
+        run: |
+          if ! npm test 2>&1 | tee client-test.log; then
+            reason=$(grep -m1 -E 'AssertionError|^not ok|FAIL' client-test.log || tail -n 3 client-test.log | tr '\n' ' ')
+            echo "::error title=Client tests::${reason:0:400}"
+            exit 1
+          fi
+
+      - name: Client build
+        working-directory: client
+        run: |
+          if ! npm run build 2>&1 | tee client-build.log; then
+            reason=$(grep -m1 -iE 'error' client-build.log || tail -n 3 client-build.log | tr '\n' ' ')
+            echo "::error title=Client build::${reason:0:400}"
+            exit 1
+          fi
+
+      - name: Server tests
+        working-directory: server
+        run: |
+          if ! npm test 2>&1 | tee server-test.log; then
+            reason=$(grep -m1 -E '^not ok' server-test.log || tail -n 3 server-test.log | tr '\n' ' ')
+            echo "::error title=Server tests::${reason:0:400}"
+            exit 1
+          fi
+
+      - name: Migration rehearsal
+        working-directory: worker
+        # The script reads GITHUB_EVENT_NAME and the event payload to find the
+        # base commit, and writes its own annotation when something is wrong;
+        # the fallback below covers a crash before it could.
+        run: |
+          if ! npm run check:migrations 2>&1 | tee rehearsal.log; then
+            if ! grep -q '^::error' rehearsal.log; then
+              reason=$(grep -m1 -iE 'error' rehearsal.log || tail -n 3 rehearsal.log | tr '\n' ' ')
+              echo "::error title=Migration rehearsal::${reason:0:400}"
+            fi
+            exit 1
+          fi

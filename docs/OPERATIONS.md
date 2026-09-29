@@ -73,8 +73,8 @@ there. Managers see the steps left in **Needs you** on the dashboard.
   whether the site gets through to the system. The site proves itself with a
   token Vercel signs, so there is no key to match. `out of date` means the
   system running has not been deployed since it learned to take that token:
-  run **Deploy to Cloudflare** from `main` with `seed: skip` (until then the
-  site needs `INTERNAL_LEADS_KEY` on Vercel). If it reads `refused`, the system
+  run **Deploy to Cloudflare** on `main` (Actions → Run workflow; until then
+  the site needs `INTERNAL_LEADS_KEY` on Vercel). If it reads `refused`, the system
   refuses the site: look at `WEBSITE_OIDC_ISSUER`, `WEBSITE_OIDC_AUDIENCE` and
   `WEBSITE_OIDC_SUBJECTS` (Worker variables; the environment on a self-hosted
   server). Unset, they trust the production deployments of aragocor-buddy-finder
@@ -103,9 +103,19 @@ there. Managers see the steps left in **Needs you** on the dashboard.
   Take one by hand with **Download backup** right away. Then look at the Worker
   in the Cloudflare dashboard: Workers & Pages → aragocor → Logs, and its
   triggers.
-- **A deploy went wrong.** Re-run the last good **Deploy to Cloudflare** run in
-  GitHub Actions, or revert the merge on `main` and deploy again. The data is
-  untouched by a deploy, except schema additions, which only ever add.
+- **A deploy went wrong.** A failed or cancelled deploy rolls the Worker back
+  by itself: the run's Rollback step returns to the version its Restore points
+  step recorded before anything changed. If that step didn't succeed, roll
+  back in the Cloudflare dashboard (Workers → aragocor → Deployments →
+  Rollback). To go back further, use that same page, or a revert pull request:
+  merging it deploys. The data is untouched by a deploy except migrations and
+  schema additions, which only ever add, so a rolled-back Worker keeps working.
+  A database restore uses the D1 Time Travel bookmark in the run's summary
+  (`npx wrangler d1 time-travel restore aragocor --bookmark=…`; Time Travel
+  keeps 30 days on Workers Paid). After a restore, run **Deploy to Cloudflare**
+  on `main` by hand (Actions → Deploy to Cloudflare → Run workflow), so
+  migrations newer than the restore point are applied again. Never re-run an
+  old deploy run: it would put old code in front of the newest database.
 
 ## Getting everything back
 

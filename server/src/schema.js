@@ -1067,7 +1067,7 @@ function migrate(db) {
   if (!movementsSql.includes("'sample'")) {
     // The source CHECK gains 'sample' (sample pulls deduct stock without
     // counting as sales), so the table is rebuilt — SQLite cannot alter a
-    // CHECK in place. Mirrored for the live D1 in worker/patches/live.sql.
+    // CHECK in place. On D1 the same change ran through the deploy's data patch (run 19).
     db.exec('PRAGMA foreign_keys = OFF');
     db.exec(`
       CREATE TABLE stock_movements_new (

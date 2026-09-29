@@ -40,12 +40,14 @@ const asD1Row = (row) => {
 // D1 caps a Worker invocation at 50 queries on the Free plan, counting each
 // statement of a batch; the shim counts the same way (see "Query budget").
 let queries = 0;
+let dbDown = false; // simulates a D1 outage (see "/api/health")
 const bound = (sql, params) => ({
   _sql: sql,
   _params: params,
-  first: async () => { queries += 1; return asD1Row(raw.prepare(sql).get(...params)) ?? null; },
-  all: async () => { queries += 1; return { results: raw.prepare(sql).all(...params).map(asD1Row) }; },
+  first: async () => { if (dbDown) throw new Error('D1 is unavailable'); queries += 1; return asD1Row(raw.prepare(sql).get(...params)) ?? null; },
+  all: async () => { if (dbDown) throw new Error('D1 is unavailable'); queries += 1; return { results: raw.prepare(sql).all(...params).map(asD1Row) }; },
   run: async () => {
+    if (dbDown) throw new Error('D1 is unavailable');
     queries += 1;
     const r = raw.prepare(sql).run(...params);
     return { meta: { changes: r.changes, last_row_id: Number(r.lastInsertRowid) } };
@@ -118,6 +120,24 @@ const login = async (username) => {
   assert.equal(r.status, 200, `login ${username}: ${JSON.stringify(r.data)}`);
   return String(r.setCookie).split(';')[0];
 };
+
+// ---- /api/health: what the deploy's Verify step and an uptime monitor read ----
+// It runs a query, so a Worker that starts but cannot reach D1 reads as down,
+// and it names the commit that is live (GIT_SHA from `wrangler deploy --var`).
+{
+  env.GIT_SHA = 'smoke-test-sha';
+  const up = await call('GET', '/api/health');
+  assert.equal(up.status, 200);
+  assert.deepEqual(up.data, { ok: true, db: true, sha: 'smoke-test-sha' }, 'health runs a query and names the commit');
+  dbDown = true;
+  const down = await call('GET', '/api/health');
+  dbDown = false;
+  assert.equal(down.status, 503, 'a database outage is a 503, not a 200');
+  assert.equal(down.data.db, false);
+  assert.equal(down.data.sha, 'smoke-test-sha', 'and still says which commit is running');
+  delete env.GIT_SHA;
+  assert.equal((await call('GET', '/api/health')).data.sha, 'dev', 'without GIT_SHA (wrangler dev) the commit reads as dev');
+}
 
 // ---- the walk through the lifecycle -----------------------------------------
 const andrew = await login('andrew');

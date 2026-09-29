@@ -2,9 +2,9 @@
 //
 // Numbers are allocated at ISSUE, never at draft (spec §3.1), and allocation
 // skips any number the Sales module has already minted into
-// invoices.invoice_number — the two number spaces overlap, and the boot-time
-// priming in patches/live.sql is only a snapshot. See
-// docs/document-system-integration.md.
+// invoices.invoice_number — the two number spaces overlap, and the priming
+// done when the documents module went live (deploy run 26) was only a
+// snapshot. See docs/document-system-integration.md.
 import DEFAULTS from '../../server/src/doc-numbering.json' with { type: 'json' };
 import { get, run } from './db.js';
 import { today } from './validate.js';
