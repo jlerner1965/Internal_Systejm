@@ -307,7 +307,7 @@ export const GUIDES = [
     title: 'Products & prices',
     summary: 'The product catalog: each grade and pack size, its price, and the stock level that counts as low.',
     steps: [
-      'Managers: **Add product** — the name, code, unit (tonnes or bags), price per unit and the low-stock level.',
+      'Managers: **Add product** — the name, code, unit (t for tons — metric or short, as set on Settings → Brand — or bags), price per unit and the low-stock level.',
       'When stock falls below that level, the product shows on the dashboard’s low-stock list.',
     ],
     rules: [

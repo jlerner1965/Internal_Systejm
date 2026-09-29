@@ -71,7 +71,7 @@ function PropertyTable({
     <View>
       {/* fixed: a data table that continues onto the next page carries its
           header with it, rather than leaving a reader to guess the columns. */}
-      <View style={s.tableHeadRow} fixed>
+      <View style={s.tableHeadRow} fixed minPresenceAhead={40}>
         {head(firstColumn, COLS.label)}
         {head('Typical', COLS.value, 'right')}
         {head('Unit', COLS.unit)}

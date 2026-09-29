@@ -575,7 +575,9 @@ export function SpecTable<T extends Record<string, any>>({
   const s = useStyles();
   return (
     <View>
-      <View style={s.tableHeadRow} fixed>
+      {/* minPresenceAhead: a head with no room for a row under it moves to the
+          next page instead of standing alone at the foot of this one. */}
+      <View style={s.tableHeadRow} fixed minPresenceAhead={40}>
         {columns.map((c) => (
           <Text key={c.key} style={[s.tableHeadCell, { flex: c.width, textAlign: alignOf(c) }]}>
             {c.label}

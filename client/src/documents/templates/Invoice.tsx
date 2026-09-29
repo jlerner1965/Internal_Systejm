@@ -95,9 +95,9 @@ export function paymentGaps(data: Pick<InvoiceData, 'payment'>): string[] {
 /* -------------------------------------------------------------- template */
 
 const columns: Column[] = [
-  { key: 'description', label: 'Description', width: 3 },
+  { key: 'description', label: 'Description', width: 2.7 },
   { key: 'grade',       label: 'Grade',       width: 0.9 },
-  { key: 'quantity',    label: 'Quantity',    width: 1.2, numeric: true },
+  { key: 'quantity',    label: 'Quantity',    width: 1.5, numeric: true }, // room for "12.5 short tons"
   { key: 'unitPrice',   label: 'Unit price',  width: 1.2, numeric: true },
   { key: 'amount',      label: 'Amount',      width: 1.3, numeric: true },
 ];

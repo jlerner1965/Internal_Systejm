@@ -356,6 +356,13 @@ const revised = await call('POST', `/api/documents/${dDoc.data.id}/revise`, { co
 assert.equal(revised.status, 200, JSON.stringify(revised.data));
 assert.equal(revised.data.doc_number, invRow0.invoice_number);
 assert.equal(revised.data.revisions.length, 1);
+// A reissue prints the PDF again, so it needs the bank details just as an issue does.
+raw.prepare('UPDATE brand_config SET payment_json = NULL WHERE is_active = 1').run();
+const reviseNoBank = await call('POST', `/api/documents/${dDoc.data.id}/revise`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf', note: 'Again' } });
+assert.equal(reviseNoBank.status, 409, JSON.stringify(reviseNoBank.data));
+assert.match(reviseNoBank.data.error, /Settings → Brand/);
+raw.prepare('UPDATE brand_config SET payment_json = ? WHERE is_active = 1')
+  .run(JSON.stringify({ bank: 'Test Bank', routing: '000000000', account: '000000000' }));
 
 // a quote allocates from the register instead
 assert.equal((await call('POST', '/api/documents', { cookie: shane, body: { doc_type: 'quote', title: 'Quotation', amount: 200 } })).status,
@@ -617,6 +624,15 @@ const metricAgain = await call('POST', '/api/brand', { cookie: donald, body: { u
 assert.equal(metricAgain.data.version, 5);
 assert.equal(metricAgain.data.units.sales, 'metric');
 assert.equal((await call('GET', `/api/documents/invoice-data/${invId}`, { cookie: shane })).data.lines[0].unit, 't');
+// Restoring a version saved before the bank details existed brings its colours
+// back but keeps the active "How to pay": a rollback must not stop invoices.
+raw.prepare('UPDATE brand_config SET payment_json = NULL WHERE version = 2').run();
+const restoredOld = await call('POST', '/api/brand/versions/2/restore', { cookie: donald });
+assert.equal(restoredOld.status, 200, JSON.stringify(restoredOld.data));
+assert.equal(restoredOld.data.version, 6);
+assert.equal(restoredOld.data.colors.aqua, '#1B8A9C', 'version 2 colours are back');
+assert.equal(restoredOld.data.payment.bank, 'Test Bank', 'the bank details stay');
+assert.equal(restoredOld.data.payment.chequePayee, 'AragoCor Minerals LLC');
 
 // ---- Asset locker -----------------------------------------------------------
 // The rules are the Express side's (server/test/locker.test.js walks every

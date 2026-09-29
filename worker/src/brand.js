@@ -252,11 +252,16 @@ export async function restoreBrandVersion(version, userId) {
   const row = await get('SELECT * FROM brand_config WHERE version = ?', version);
   if (!row) throw new ApiError(404, `Brand version ${version} does not exist`);
   const source = fromRow(row);
+  // A version saved before the bank details were entered has none; bringing
+  // its colours back must not blank "How to pay" and stop invoices issuing,
+  // so the active details stay unless the restored version has its own.
+  const current = await loadActiveBrand();
   return saveBrandVersion({
     colors: source.colors, type: source.type, company: source.company,
     logo: { full: source.logo.full, knockout: source.logo.knockout, markOnly: source.logo.markOnly },
     legalFooter: source.legalFooter, legalFooterInternal: source.legalFooterInternal,
-    payment: source.payment, units: { sales: source.units.sales },
+    payment: paymentGaps(source.payment).length ? current.payment : source.payment,
+    units: { sales: source.units.sales },
   }, userId);
 }
 

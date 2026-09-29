@@ -15,7 +15,9 @@ import Invoice, { paymentGaps } from '../src/documents/templates/Invoice.tsx';
 import Quote from '../src/documents/templates/Quote.tsx';
 import TDS from '../src/documents/templates/TDS.tsx';
 import { TDS_SECTIONS, TDS_ANALYSIS, NOT_ESTABLISHED } from '../src/documents/tds-format.ts';
-import { STATIC_BRAND } from '../src/documents/primitives.tsx';
+import { STATIC_BRAND, registerBrandFonts } from '../src/documents/primitives.tsx';
+import path from 'node:path';
+import fs from 'node:fs';
 
 const DATA = {
   docNumber: 'INV-2026-0041',
@@ -429,6 +431,31 @@ test('a data sheet follows the brand version it is handed', async () => {
   const r = inspect(await renderToBuffer(<TDS data={SHEET} brand={v2} />));
   assert.ok(r.paints('#0E2A47'));
   assert.ok(!r.paints(STATIC_BRAND.colors.ink));
+});
+
+/* ------------------------------------------------- the shipped font files */
+// Last, because Font.register is global and the checks above read text through
+// the base-14 faces. A face that is missing or renamed fails every render in
+// production, so this is the one test that renders the way the browser does.
+test('the shipped fonts register and embed, and a long document still paginates', async () => {
+  const fontsDir = path.join(process.cwd(), 'public', 'fonts');
+  for (const f of ['Geist-Regular.ttf', 'Geist-Medium.ttf', 'Geist-SemiBold.ttf', 'SourceSerif4Subhead-SemiBold.ttf']) {
+    assert.ok(fs.existsSync(path.join(fontsDir, f)), `font file missing: ${f}`);
+  }
+  registerBrandFonts(fontsDir);
+  const long = { ...QUOTE, lines: Array.from({ length: 40 }, (_, i) => ({
+    description: `Grade line ${i + 1}`, grade: 'ARG-B', quantity: 10 + i, unit: 'short ton', unitPrice: 200, amount: (10 + i) * 200,
+  })), subtotal: 0, total: 0, unitNote: 'short ton = 2,000 lb' };
+  long.subtotal = long.lines.reduce((a, l) => a + l.amount, 0); long.total = long.subtotal;
+  const buf = await renderToBuffer(<Quote data={long} />);
+  const pdf = buf.toString('latin1');
+  for (const face of ['Geist-Regular', 'Geist-Medium', 'Geist-SemiBold', 'SourceSerif4Subhead-Semibold']) {
+    assert.ok(pdf.includes(face), `face not embedded: ${face}`);
+  }
+  assert.ok(!/BaseFont\s*\/Helvetica/.test(pdf), 'no base-14 fallback once the faces are registered');
+  assert.ok(countPages(buf) >= 2, 'a 40-line quote runs to more than one page');
+  const y = drawnAtY(buf, 'Page');
+  assert.ok(y === null || (y > 600 && y < 792), `footer still on the page with the real faces (y=${y})`);
 });
 
 let failed = 0;

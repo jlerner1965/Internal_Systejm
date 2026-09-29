@@ -342,6 +342,7 @@ export default function Brand() {
                         if (!window.confirm(`Make version ${v.version}'s values active again? They are saved as a new version; documents already issued keep theirs.`)) return;
                         try {
                           await api(`/brand/versions/${v.version}/restore`, { method: 'POST' });
+                          resetSalesUnitCache(); // the restored version may sell by the other ton
                           reload();
                         } catch (err) {
                           window.alert(`Could not restore it: ${err.message}`);
