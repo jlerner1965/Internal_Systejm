@@ -957,14 +957,18 @@ export async function bumpPipelineStage(customerId, stage) {
   }
 }
 
+// The metric ton, today's default. The business may sell by the short ton
+// instead: that is a brand setting (units.js, brand.salesUnit()), and callers
+// hand the figure in rather than reading a constant here.
 const LB_PER_TONNE = 2204.62;
 
 const isNonEmpty = (v) => typeof v === 'string' && v.trim() !== '';
 
-// Movements are denominated in the product's unit: tonnes for bulk products,
-// bags for the 50 lb bag SKU (1 bag = 50 lb).
-export function sampleDeduction(mineral, quantityLb) {
-  const qty = mineral.unit === 'bag' ? quantityLb / 50 : quantityLb / LB_PER_TONNE;
+// Quantities are denominated in the product's unit: tons for bulk products
+// (metric or short, per the brand's setting), bags for the 50 lb bag SKU
+// (1 bag = 50 lb).
+export function sampleDeduction(mineral, quantityLb, lbPerTon = LB_PER_TONNE) {
+  const qty = mineral.unit === 'bag' ? quantityLb / 50 : quantityLb / lbPerTon;
   return Math.max(Math.round(qty * 10000) / 10000, 0.0001);
 }
 

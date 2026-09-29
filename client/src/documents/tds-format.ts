@@ -101,7 +101,10 @@ export interface TdsRevision {
   revision: string;      // "A", "B", "2" — a sheet is revised, not reissued
   date: string;
   supersedes?: string;
+  /** Who drafted it — kept with the record, not printed. */
   preparedBy?: string;
+  /** What the sheet prints as "Prepared by": a department ("AragoCor Technical"). */
+  department?: string;
 }
 
 /** A regulatory position. Held separately so an unproven one cannot read as proven. */

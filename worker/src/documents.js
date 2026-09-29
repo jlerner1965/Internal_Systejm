@@ -7,7 +7,7 @@
 import { get, all, run, batch } from './db.js';
 import { allocateDocNumber } from './doc-numbering.js';
 import { today } from './validate.js';
-import { loadActiveBrand } from './brand.js';
+import { loadActiveBrand, paymentGaps } from './brand.js';
 import * as store from './vault-store.js';
 import { approvalRequirement, ApiError, nextDocNumber, withDocNumberRetry, bumpPipelineStage } from './services.js';
 import * as ads from './ads.js';
@@ -321,6 +321,19 @@ async function assertIssuable(doc) {
       ` — it has ${state.approvedCount}`
     );
   }
+  if (doc.doc_type === 'invoice') await assertPaymentDetails();
+}
+
+/**
+ * An invoice prints "How to pay" from Settings → Brand. Until finance has
+ * filled in the bank details there, the PDF would carry placeholders, so no
+ * invoice document is issued or reissued (WP-11).
+ */
+async function assertPaymentDetails() {
+  const gaps = paymentGaps((await loadActiveBrand()).payment);
+  if (gaps.length) {
+    throw new ApiError(409, `Fill in the payment details on Settings → Brand before issuing an invoice (missing: ${gaps.join(', ')})`);
+  }
 }
 
 /**
@@ -404,6 +417,7 @@ export async function reviseDocument(id, file, note, userId) {
   const doc = await get('SELECT * FROM documents WHERE id = ?', id);
   if (!doc) throw new ApiError(404, 'Document not found');
   if (doc.status !== 'issued') throw new ApiError(409, 'Only an issued document can be reissued');
+  if (doc.doc_type === 'invoice') await assertPaymentDetails();
 
   const nextNo = ((await get('SELECT MAX(revision_no) AS n FROM document_revisions WHERE document_id = ?', id))?.n || 1) + 1;
   const { key, stmt } = await putObject(id, file, { note, userId });

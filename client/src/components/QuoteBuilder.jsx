@@ -10,6 +10,7 @@ import { useAuth } from '../auth.jsx';
 import { Modal, Field, SelectInput, StatusBadge, Badge, num } from './ui.jsx';
 import { fmtMoney, fmtDate, todayISO, personName } from '../format.js';
 import { renderToPreviewUrl, renderToBase64 } from '../documents/render.js';
+import { unitsOf } from '../units.js';
 import Quote from '../documents/templates/Quote.tsx';
 
 const emptyLine = () => ({ description: '', mineral_id: '', quantity: '', unit_price: '' });
@@ -62,7 +63,11 @@ export default function QuoteBuilder({ documentId, onClose, onIssued }) {
           // Render against the version it was generated under, not today's.
           setBrand(await api(`/documents/brand?version=${d.brand_version}`));
         } else {
-          setBrand(await api('/documents/brand'));
+          const b = await api('/documents/brand');
+          if (cancelled) return;
+          setBrand(b);
+          // The default payment terms are a brand setting (Settings → Brand).
+          if (b.payment?.terms) setForm((f) => ({ ...f, terms: b.payment.terms }));
         }
       } catch (e) {
         if (!cancelled) setError(e.message);
@@ -79,6 +84,7 @@ export default function QuoteBuilder({ documentId, onClose, onIssued }) {
     // A registered quote is fixed: its content is the record, so it renders
     // from what was stored rather than from the form behind it.
     if (stored) return { ...stored, docNumber: doc?.doc_number || stored.docNumber };
+    const unit = unitsOf(brand); // bulk product is priced per ton; which ton is a brand setting
     const priced = lines
       .filter((l) => l.description.trim() && Number(l.quantity) > 0)
       .map((l) => {
@@ -90,7 +96,7 @@ export default function QuoteBuilder({ documentId, onClose, onIssued }) {
           grade: m?.code,
           mineralId: m ? m.id : null,
           quantity,
-          unit: m?.unit === 't' ? 'tons' : (m?.unit || 'units'),
+          unit: m?.unit === 't' ? unit.label : (m?.unit || 'units'),
           unitPrice,
           amount: Math.round(quantity * unitPrice * 100) / 100,
         };
@@ -119,9 +125,10 @@ export default function QuoteBuilder({ documentId, onClose, onIssued }) {
       freight,
       total,
       currency: 'USD',
+      unitNote: priced.some((l) => l.unit === unit.label) ? unit.note : undefined,
       notes: form.notes || undefined,
     };
-  }, [form, lines, customer, minerals, doc, stored]);
+  }, [form, lines, customer, minerals, doc, stored, brand]);
 
   // A new quote is ready once a customer and a priced line are in the form; a
   // reopened one is ready as soon as its stored content and brand have loaded.

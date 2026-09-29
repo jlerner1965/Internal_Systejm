@@ -206,7 +206,7 @@ export const GUIDES = [
     steps: [
       'Most invoices come from an accepted quote (**Raise invoice** on Quotes, or **Create invoice** on the quote in Documents). Managers: **New invoice** makes one that stands alone.',
       'Managers: **Record payment** when money arrives. The status follows by itself — unpaid, partial, paid — and late ones are flagged overdue.',
-      '**Generate** makes the branded PDF. It is approved on the same tiers as an expense of that amount; then a manager issues it, and it is filed in Documents.',
+      '**Generate** makes the branded PDF. It is approved on the same tiers as an expense of that amount; then a manager issues it, and it is filed in Documents. It prints **How to pay** from Settings → Brand, so until an executive has filled in the bank details there no invoice can be issued.',
       'Managers: **Export → QB invoices CSV** and **QB payments CSV** are the files for the bookkeeper.',
     ],
     rules: [
@@ -307,7 +307,7 @@ export const GUIDES = [
     title: 'Products & prices',
     summary: 'The product catalog: each grade and pack size, its price, and the stock level that counts as low.',
     steps: [
-      'Managers: **Add product** — the name, code, unit (tonnes or bags), price per unit and the low-stock level.',
+      'Managers: **Add product** — the name, code, unit (t for tons — metric or short, as set on Settings → Brand — or bags), price per unit and the low-stock level.',
       'When stock falls below that level, the product shows on the dashboard’s low-stock list.',
     ],
     rules: [
@@ -320,6 +320,8 @@ export const GUIDES = [
     summary: 'What every generated document looks like: colors, type, logo, company details and legal footers.',
     steps: [
       'Everyone can look. Executives: **Edit brand**.',
+      'Executives: fill in **How to pay** — bank, routing and account numbers, cheque payee and remit-to address — before the first invoice: invoices print it, and none can be issued until the bank details are in. The default payment terms go on new quotes; the tax note and invoice footer are optional and print on invoices when set.',
+      '**We sell by the** metric ton or the short ton. It sets how pounds turn into tons on Samples and in the QuickBooks export, and what documents print under the lines (“t = metric ton (2,204.6 lb)” or “short ton = 2,000 lb”).',
       'Each save creates a new version. Documents already issued keep the version they were made with, so an old invoice still prints the way it was sent.',
     ],
     rules: [],

@@ -6,16 +6,22 @@
  *
  *   * a validity period instead of a due date — a quote expires, it does not
  *     fall due;
- *   * no remittance block, because nothing is owed yet;
+ *   * no "How to pay" block, because nothing is owed yet;
  *   * an acceptance block at the foot, which is the point of sending one.
+ *
+ * Design v2 (design/SPEC.md, "Customer documents"): the same system as the
+ * invoice — seller's block, readable labels, "2 Sep 2026" dates (the validity
+ * line included), quantity and unit in one cell, and a Freight line in the
+ * totals whenever the quote carries freight.
  */
 
-import React, { useMemo } from 'react';
+import React from 'react';
 import { View, Text, StyleSheet } from '@react-pdf/renderer';
 import {
-  BrandedDocument, DocPage, H1, H2, SectionRule,
-  SpecTable, Callout, Column, useBrand,
-  type DocumentBrand,
+  BrandedDocument, DocPage, H2, Body, Note, Callout, SpecTable, TotalsBlock,
+  AddressBlock, KeyValues, Column, useBrand, useStyles,
+  fmtDate, fmtMoney, fmtQtyUnit,
+  type DocumentBrand, type TotalLine,
 } from '../primitives';
 
 /* ----------------------------------------------------------------- types */
@@ -31,7 +37,7 @@ export interface QuoteLine {
 
 export interface QuoteData {
   docNumber: string;
-  issueDate: string;
+  issueDate: string;             // ISO date; printed "2 Sep 2026"
   validUntil: string;            // instead of a due date
   terms: string;                 // payment terms offered, e.g. "Net 30 from invoice"
   leadTime?: string;             // "6–8 weeks from acceptance"
@@ -51,208 +57,128 @@ export interface QuoteData {
   taxNote?: string;
   total: number;
   currency: string;
+  /** What the unit abbreviation means, printed once under the table ("t = …"). */
+  unitNote?: string;
   notes?: string;
 }
 
 /* ---------------------------------------------------------------- styles */
 
-function makeStyles(colors: DocumentBrand['colors']) {
-  return StyleSheet.create({
-    metaRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 },
-    metaCol: { flex: 1, paddingRight: 18 },
-    metaLabel: { fontFamily: 'Courier', fontSize: 7.5, letterSpacing: 0.9, color: colors.shore, marginBottom: 3 },
-    metaValue: { fontFamily: 'Helvetica', fontSize: 10, color: colors.ink, lineHeight: 1.4 },
-    totalsWrap: { marginTop: 14, flexDirection: 'row', justifyContent: 'flex-end' },
-    totalsBox: { width: 240 },
-    totalRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
-    totalLabel: { fontFamily: 'Helvetica', fontSize: 9.5, color: colors.tide },
-    totalValue: { fontFamily: 'Helvetica', fontSize: 9.5, color: colors.ink, textAlign: 'right' },
-    grandRow: {
-      flexDirection: 'row', justifyContent: 'space-between',
-      paddingVertical: 8, marginTop: 4,
-      borderTopWidth: 1, borderTopColor: colors.ink,
-    },
-    grandLabel: { fontFamily: 'Times-Roman', fontSize: 12, color: colors.ink },
-    grandValue: { fontFamily: 'Helvetica', fontSize: 13, color: colors.ink, textAlign: 'right' },
-    small: { fontFamily: 'Helvetica', fontSize: 8.5, color: colors.tide, lineHeight: 1.5 },
-
-    // Acceptance. Two ruled lines a customer signs and dates — the reason the
-    // document exists, so it gets room rather than a footnote.
-    acceptWrap: { marginTop: 6 },
-    acceptRow: { flexDirection: 'row', marginTop: 20 },
-    acceptField: { flex: 2, marginRight: 24 },
-    acceptFieldNarrow: { flex: 1 },
-    acceptRule: { borderBottomWidth: 0.5, borderBottomColor: colors.ink, height: 1 },
-    acceptLabel: {
-      fontFamily: 'Courier', fontSize: 7.5, letterSpacing: 0.9,
-      color: colors.shore, marginTop: 5,
-    },
-  });
-}
-
-const money = (n: number, ccy: string) =>
-  `${ccy} ${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-const qty = (n: number) =>
-  n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+// Acceptance. Two ruled lines a customer signs and dates — the reason the
+// document exists, so it gets room rather than a footnote.
+const accept = StyleSheet.create({
+  wrap: { marginTop: 4 },
+  row: { flexDirection: 'row', marginTop: 26 },
+  field: { flex: 2, marginRight: 24 },
+  fieldNarrow: { flex: 1 },
+});
 
 /* -------------------------------------------------------------- template */
 
 const columns: Column[] = [
-  { key: 'description', label: 'DESCRIPTION', width: 4.2 },
-  { key: 'grade',       label: 'GRADE',       width: 1.1 },
-  { key: 'quantity',    label: 'QTY',         width: 1.1, numeric: true },
-  { key: 'unit',        label: 'UNIT',        width: 1.2 },
-  { key: 'unitPrice',   label: 'UNIT PRICE',  width: 1.5, numeric: true },
-  { key: 'amount',      label: 'AMOUNT',      width: 1.6, numeric: true },
+  { key: 'description', label: 'Description', width: 2.7 },
+  { key: 'grade',       label: 'Grade',       width: 0.9 },
+  { key: 'quantity',    label: 'Quantity',    width: 1.5, numeric: true }, // room for "12.5 short tons"
+  { key: 'unitPrice',   label: 'Unit price',  width: 1.2, numeric: true },
+  { key: 'amount',      label: 'Amount',      width: 1.3, numeric: true },
 ];
 
+function SignLine({ label, narrow }: { label: string; narrow?: boolean }) {
+  const s = useStyles();
+  const { colors } = useBrand();
+  return (
+    <View style={narrow ? accept.fieldNarrow : accept.field}>
+      <View style={{ borderBottomWidth: 0.75, borderBottomColor: colors.ink, height: 1 }} />
+      <Text style={[s.label, { marginTop: 5 }]}>{label}</Text>
+    </View>
+  );
+}
+
 function QuoteBody({ data }: { data: QuoteData }) {
-  const { colors, company } = useBrand();
-  const s = useMemo(() => makeStyles(colors), [colors]);
+  const s = useStyles();
 
   const rows = data.lines.map((l) => ({
     description: l.description,
     grade: l.grade ?? '—',
-    quantity: qty(l.quantity),
-    unit: l.unit,
-    unitPrice: money(l.unitPrice, data.currency),
-    amount: money(l.amount, data.currency),
+    quantity: fmtQtyUnit(l.quantity, l.unit),
+    unitPrice: fmtMoney(l.unitPrice, data.currency),
+    amount: fmtMoney(l.amount, data.currency),
   }));
 
+  const totals: TotalLine[] = [
+    { label: 'Subtotal', amount: data.subtotal },
+    ...(data.freight != null ? [{ label: 'Freight', amount: data.freight }] : []),
+    ...(data.tax != null ? [{ label: 'Tax', amount: data.tax }] : []),
+  ];
+
+  const validUntil = fmtDate(data.validUntil);
+
   return (
-    <DocPage docType="QUOTATION" docNumber={data.docNumber}>
+    <DocPage docType="Quotation" docNumber={data.docNumber} title="Quotation">
 
-      <H1>Quotation</H1>
-
-      <View style={[s.metaRow, { marginTop: 18 }]}>
+      <View style={s.metaRow}>
         <View style={s.metaCol}>
-          <Text style={s.metaLabel}>PREPARED FOR</Text>
-          <Text style={s.metaValue}>{data.customer.name}</Text>
-          {data.customer.attention && (
-            <Text style={s.metaValue}>Attn: {data.customer.attention}</Text>
-          )}
-          {data.customer.address.map((l, i) => (
-            <Text key={i} style={s.metaValue}>{l}</Text>
-          ))}
-          {data.customer.country && <Text style={s.metaValue}>{data.customer.country}</Text>}
+          <AddressBlock
+            label="Prepared for"
+            name={data.customer.name}
+            lines={[
+              data.customer.attention ? `Attn: ${data.customer.attention}` : '',
+              ...data.customer.address,
+              data.customer.country ?? '',
+            ]}
+          />
         </View>
 
-        <View style={s.metaCol}>
-          <Text style={s.metaLabel}>ISSUED</Text>
-          <Text style={s.metaValue}>{data.issueDate}</Text>
-          {/* A quote expires; it does not fall due. */}
-          <Text style={[s.metaLabel, { marginTop: 8 }]}>VALID UNTIL</Text>
-          <Text style={s.metaValue}>{data.validUntil}</Text>
-          {data.leadTime && (
-            <>
-              <Text style={[s.metaLabel, { marginTop: 8 }]}>LEAD TIME</Text>
-              <Text style={s.metaValue}>{data.leadTime}</Text>
-            </>
-          )}
-        </View>
-
-        <View style={[s.metaCol, { paddingRight: 0 }]}>
-          <Text style={s.metaLabel}>PAYMENT TERMS</Text>
-          <Text style={s.metaValue}>{data.terms}</Text>
-          {data.incoterms && (
-            <>
-              <Text style={[s.metaLabel, { marginTop: 8 }]}>DELIVERY</Text>
-              <Text style={s.metaValue}>{data.incoterms}</Text>
-            </>
-          )}
-          {data.reference && (
-            <>
-              <Text style={[s.metaLabel, { marginTop: 8 }]}>YOUR REFERENCE</Text>
-              <Text style={s.metaValue}>{data.reference}</Text>
-            </>
-          )}
-          {data.siteCode && (
-            <>
-              <Text style={[s.metaLabel, { marginTop: 8 }]}>ORIGIN SITE</Text>
-              <Text style={s.metaValue}>{data.siteCode}</Text>
-            </>
-          )}
-        </View>
+        {/* A quote expires; it does not fall due. */}
+        <KeyValues rows={[
+          ['Issued', fmtDate(data.issueDate)],
+          ['Valid until', validUntil],
+          ['Lead time', data.leadTime],
+          ['Payment terms', data.terms],
+          ['Delivery', data.incoterms],
+          ['Your reference', data.reference],
+          ['Origin site', data.siteCode],
+        ]} />
       </View>
 
-      <SectionRule />
-
-      <SpecTable columns={columns} rows={rows} />
-
-      <View style={s.totalsWrap}>
-        <View style={s.totalsBox}>
-          <View style={s.totalRow}>
-            <Text style={s.totalLabel}>Subtotal</Text>
-            <Text style={s.totalValue}>{money(data.subtotal, data.currency)}</Text>
-          </View>
-          {data.freight != null && (
-            <View style={s.totalRow}>
-              <Text style={s.totalLabel}>Freight</Text>
-              <Text style={s.totalValue}>{money(data.freight, data.currency)}</Text>
-            </View>
-          )}
-          {data.tax != null && (
-            <View style={s.totalRow}>
-              <Text style={s.totalLabel}>Tax</Text>
-              <Text style={s.totalValue}>{money(data.tax, data.currency)}</Text>
-            </View>
-          )}
-          <View style={s.grandRow}>
-            <Text style={s.grandLabel}>Quoted total</Text>
-            <Text style={s.grandValue}>{money(data.total, data.currency)}</Text>
-          </View>
-        </View>
+      <View style={{ marginTop: 24 }}>
+        <SpecTable columns={columns} rows={rows} />
       </View>
 
-      {data.taxNote && (
-        <Text style={[s.small, { marginTop: 10 }]}>{data.taxNote}</Text>
-      )}
+      <TotalsBlock
+        lines={totals}
+        grandLabel="Quoted total"
+        grand={data.total}
+        currency={data.currency}
+        notes={[data.unitNote, data.taxNote]}
+      />
 
       {data.notes && (
         <Callout>
-          <Text style={s.small}>{data.notes}</Text>
+          <Note>{data.notes}</Note>
         </Callout>
       )}
 
-      <Text style={[s.small, { marginTop: 12 }]}>
-        Questions on this quotation: {company.email} · {company.phone}
-      </Text>
-
-      <SectionRule />
-
-      {/* No remittance block: nothing is owed until this is accepted and
-          invoiced. What goes here instead is the acceptance — and it is the
-          last thing on the page, because a signature block with content
+      {/* Nothing is owed until this is accepted and invoiced, so there is no
+          How to pay block. What goes here instead is the acceptance — and it
+          is the last thing on the page, because a signature block with content
           trailing after it reads as an afterthought. */}
-      <View wrap={false}>
+      <View style={{ marginTop: 26 }} wrap={false}>
         <H2>Acceptance</H2>
-        <Text style={s.small}>
-          Valid until {data.validUntil}, subject to material availability at the time of
-          acceptance. To proceed, sign below and return a copy — an invoice will follow against
-          the accepted quantities.
-        </Text>
+        <Body>
+          Valid until {validUntil}, subject to material availability at the time of acceptance.
+          To proceed, sign below and return a copy — an invoice will follow against the accepted
+          quantities.
+        </Body>
 
-        <View style={s.acceptWrap}>
-          <View style={s.acceptRow}>
-            <View style={s.acceptField}>
-              <View style={s.acceptRule} />
-              <Text style={s.acceptLabel}>SIGNED FOR {data.customer.name.toUpperCase()}</Text>
-            </View>
-            <View style={s.acceptFieldNarrow}>
-              <View style={s.acceptRule} />
-              <Text style={s.acceptLabel}>DATE</Text>
-            </View>
+        <View style={accept.wrap}>
+          <View style={accept.row}>
+            <SignLine label={`Signed for ${data.customer.name}`} />
+            <SignLine label="Date" narrow />
           </View>
-          <View style={s.acceptRow}>
-            <View style={s.acceptField}>
-              <View style={s.acceptRule} />
-              <Text style={s.acceptLabel}>NAME AND POSITION</Text>
-            </View>
-            <View style={s.acceptFieldNarrow}>
-              <View style={s.acceptRule} />
-              <Text style={s.acceptLabel}>PURCHASE ORDER NO.</Text>
-            </View>
+          <View style={accept.row}>
+            <SignLine label="Name and position" />
+            <SignLine label="Purchase order no." narrow />
           </View>
         </View>
       </View>

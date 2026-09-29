@@ -3,6 +3,7 @@ import { all } from '../db.js';
 import { requireRole } from '../auth.js';
 import { today } from '../validate.js';
 import * as svc from '../services.js';
+import { salesUnit } from '../brand.js';
 import * as backups from '../backups.js';
 
 // The table lists live with the nightly backups (backups.js); they are named
@@ -107,12 +108,13 @@ async function sampleExpenseLines(range) {
      ORDER BY s.pulled_at, s.id`,
     ...range.params
   );
+  const { lbPerTon } = await salesUnit(); // metric or short ton, per Settings → Brand
   return rows.map((s) => ({
     date: s.pulled_at,
     ref: s.sample_no,
     csv: [
       mdy(s.pulled_at), s.sample_no, 'Sample program', 'Marketing',
-      (svc.sampleDeduction({ unit: s.unit }, s.quantity_lb) * (s.unit_value || 0)).toFixed(2),
+      (svc.sampleDeduction({ unit: s.unit }, s.quantity_lb, lbPerTon) * (s.unit_value || 0)).toFixed(2),
       `${s.quantity_lb} lb ${s.mineral} to ${s.customer} — sample material at pull-time list value`,
       s.site_code, s.lot_no,
     ],

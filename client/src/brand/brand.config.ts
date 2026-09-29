@@ -64,7 +64,8 @@ export const type = {
     letterSpacing: -0.15,
   },
   body: {
-    family: 'Inter',
+    family: 'Geist', // one sans across the app, the PDFs and (later) the website
+
     fallback: 'Helvetica',
     officeFallback: 'Calibri',
     weight: 400,
@@ -81,7 +82,7 @@ export const type = {
     color: colors.shore,
   },
   data: {
-    family: 'Inter',
+    family: 'Geist',
     fallback: 'Helvetica',
     officeFallback: 'Calibri',
     size: 9.5,
@@ -165,8 +166,8 @@ export const page = {
   marginLeftPt: 54,   // 0.75in
   marginRightPt: 54,
   marginBottomPt: 36, // 0.5in
-  headerBandPt: 79,   // 1.1in, flush to top edge, full bleed
-  headerBandContinuationPt: 40, // 0.55in on pages 2+
+  headerBandPt: 56,   // flush to top edge, full bleed (design v2; was 79)
+  headerBandContinuationPt: 36, // on pages 2+ (design v2; was 40)
   footerPt: 36,
   slide: {
     wide:  { w: 13.33, h: 7.5 },

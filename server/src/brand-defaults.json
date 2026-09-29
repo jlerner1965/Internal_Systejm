@@ -23,7 +23,7 @@
       "letterSpacing": -0.15
     },
     "body": {
-      "family": "Inter",
+      "family": "Geist",
       "fallback": "Helvetica",
       "officeFallback": "Calibri",
       "weight": 400,
@@ -40,7 +40,7 @@
       "color": "#7C97A0"
     },
     "data": {
-      "family": "Inter",
+      "family": "Geist",
       "fallback": "Helvetica",
       "officeFallback": "Calibri",
       "size": 9.5,
@@ -101,8 +101,8 @@
     "marginLeftPt": 54,
     "marginRightPt": 54,
     "marginBottomPt": 36,
-    "headerBandPt": 79,
-    "headerBandContinuationPt": 40,
+    "headerBandPt": 56,
+    "headerBandContinuationPt": 36,
     "footerPt": 36,
     "slide": {
       "wide": {

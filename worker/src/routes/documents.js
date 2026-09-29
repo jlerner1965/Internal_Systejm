@@ -109,16 +109,19 @@ router.get('/invoice-data/:invoiceId', async (c) => {
        FROM invoice_items ii LEFT JOIN minerals m ON m.id = ii.mineral_id
       WHERE ii.invoice_id = ? ORDER BY ii.id`, id
   );
+  const brand = await loadActiveBrand();
+  // Bulk product is priced per ton; which ton is a brand setting (units.js).
+  const unit = brand.units;
   const lines = items.map((it) => ({
     description: it.description,
     grade: it.grade || undefined,
     quantity: it.quantity,
-    unit: it.unit === 't' ? 'tons' : (it.unit || 'units'),
+    unit: it.unit === 't' ? unit.label : (it.unit || 'units'),
     unitPrice: it.unit_price,
     amount: Math.round(it.quantity * it.unit_price * 100) / 100,
   }));
   const subtotal = Math.round(lines.reduce((s, l) => s + l.amount, 0) * 100) / 100;
-  const brand = await loadActiveBrand();
+  const pay = brand.payment;
 
   return c.json({
     invoiceId: inv.id,
@@ -140,8 +143,17 @@ router.get('/invoice-data/:invoiceId', async (c) => {
     subtotal,
     total: subtotal,
     currency: 'USD',
-    // Placeholder until remittance details are approved — spec §9 item 5.
-    remittance: [],
+    taxNote: pay.taxNote || undefined,
+    // "How to pay", from Settings → Brand. Empty fields print as placeholders
+    // in a preview, and the server refuses to issue until they are filled in.
+    payment: {
+      bank: pay.bank, routing: pay.routing, account: pay.account,
+      chequePayableTo: pay.chequePayee || undefined,
+      remitTo: pay.remitTo ? pay.remitTo.split('\n').map((l) => l.trim()).filter(Boolean) : undefined,
+    },
+    // Anything more finance wants under it: the invoice footer on Settings → Brand.
+    remittance: pay.invoiceFooter ? [pay.invoiceFooter] : [],
+    unitNote: lines.some((l) => l.unit === unit.label) ? unit.note : undefined,
     notes: inv.notes || undefined,
     status: inv.status,
     brandVersion: brand.version,

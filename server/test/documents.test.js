@@ -74,7 +74,7 @@ test('page geometry and the logo size cap stay with the code, not the row', () =
   // someone can raise from the Brand screen.
   assert.equal(b.logo.maxWidthIn, 1.2);
   assert.equal(b.logo.requiresDarkGround, true);
-  assert.equal(b.page.headerBandPt, 79);
+  assert.equal(b.page.headerBandPt, 56);
   assert.equal(b.page.marginLeftPt, 54);
 });
 
@@ -88,7 +88,7 @@ test('a partial row merges over the defaults instead of blanking them', () => {
   assert.equal(b.version, 2);
   assert.equal(b.colors.aqua, '#123456', 'the override applies');
   assert.equal(b.colors.ink, '#0E3540', 'untouched tokens read through');
-  assert.equal(b.type.body.family, 'Inter', 'an empty section reads through');
+  assert.equal(b.type.body.family, 'Geist', 'an empty section reads through');
   assert.equal(b.company.legalName, 'AragoCor Minerals LLC');
   assert.equal(b.legalFooter, 'Version two footer');
 });

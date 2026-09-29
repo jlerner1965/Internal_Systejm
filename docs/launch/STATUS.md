@@ -2,7 +2,7 @@
 
 The autopilot (`AUTOPILOT.md`) keeps this file up to date in each pull request, and James reads it. To tick something off, edit this file on GitHub or tell the autopilot.
 
-Last updated: 29 Sep 2026, first autopilot session: WP-1 done and live; WP-12 in progress.
+Last updated: 29 Sep 2026, first autopilot session: WP-1 and WP-12 done and live; WP-11 in progress.
 
 ## Session capabilities
 
@@ -27,8 +27,8 @@ States: Not started · In progress · Done · Done, with notes · Blocked · Ski
 | # | Package | State | Pull request | Deploy run | Notes |
 |---|---|---|---|---|---|
 | 1 | WP-1 Deploy safety and automatic deploys | Done | [#25](https://github.com/jlerner1965/Internal_Systejm/pull/25) | [#48](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36634012115) | 29 Sep 2026. Merge `7b6394d` deployed itself: migration 0001 applied, Verify saw the commit live with `db: true`. Restore points recorded in the run: Worker version `b2ffc80c…`, D1 bookmark `00000086-…`. |
-| 2 | WP-12 The v2 look | In progress | (opening) | | Branch `claude/confident-curie-8h25z7` |
-| 3 | WP-11 Documents, "How to pay", ton unit | Not started | | | |
+| 2 | WP-12 The v2 look | Done | [#26](https://github.com/jlerner1965/Internal_Systejm/pull/26) | [#49](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36636774150) | 29 Sep 2026. Merge `e214a8d` deployed itself and verified. The restyle patch plus small fixes; pages checked as admin, manager and staff at 1440 and 390 px (in the pull request). |
+| 3 | WP-11 Documents, "How to pay", ton unit | In progress | [#27](https://github.com/jlerner1965/Internal_Systejm/pull/27) | | Branch `claude/confident-curie-8h25z7` |
 | 4 | WP-2 Customer email and upload lockdown | Not started | | | |
 | 5 | WP-3 Quote → invoice | Not started | | | |
 | 6 | WP-4a Invoice integrity, part 1 | Not started | | | |
@@ -71,10 +71,12 @@ These need a person: they delete something, involve passwords or accounts, or ha
   2. Make a separate private repository that only the owners can reach.
   3. Put `docs/launch/backup-offsite.yml` there as a workflow, add the secrets it lists, and run it once.
 - [ ] **The Google Ads script, after WP-9 deploys.** Copy it again from Marketing → Google Ads → Script & settings, and paste it over the old one in Google Ads.
-- [ ] **Settings → Brand, as soon as WP-11 deploys (third in the run).** From then on, invoice documents can't be issued until the payment details are in. Fill in:
-  - the payment details: bank, routing and account numbers, cheque payee and remit-to address;
-  - the tax note and the invoice footer wording (Nick);
-  - the ton unit, if AragoCor prices in short tons.
+- [ ] **Settings → Brand, as soon as WP-11 deploys (third in the run).** From then on, invoice documents can't be issued until the payment details are in. Edit brand (executives), then fill in:
+  - **How to pay:** bank name, routing number and account number (an invoice cannot be issued until these three are in); cheque payable to and the remit-to address (blank prints the legal name and the company address);
+  - the tax note and the invoice footer wording (Nick), both optional; the default payment terms offered on new quotes;
+  - **We sell by the:** metric ton (today's maths) or short ton, if AragoCor prices in short tons.
+
+  Each save is a new brand version; documents already issued keep theirs.
 - [ ] **Retire the shared `admin` login** once everyone signs in with their own account.
 
 ### Optional
@@ -85,6 +87,9 @@ These need a person: they delete something, involve passwords or accounts, or ha
 
 The autopilot adds each default it applies (see `AUTOPILOT.md`, section 5).
 
+- **WP-11, the ton unit:** "We sell by the" defaults to the metric ton (2,204.62 lb, today's maths). James switches it on Settings → Brand if AragoCor prices in short tons.
+- **WP-11, payment details:** bank, routing, account, cheque payee, remit-to address, default terms, tax note and invoice footer start empty; nothing real is in code or tests. The server refuses to issue an invoice document until the bank name, routing number and account number are in (the same three the template's `paymentGaps()` names). Cheque payee and remit-to fall back to the legal name and company address on the PDF.
+- **WP-11, "Prepared by" on data sheets:** always "AragoCor Technical"; the person who typed it stays on the record only.
 - **WP-12, input and button outlines:** `--border-strong` stays at the SPEC's #8A948F. It is 3.13:1 on white but about 2.85:1 where a control stands on the bone page ground (search boxes and filter selects in page headers), under the 3:1 that WCAG 1.4.11 asks for control boundaries. Not a regression (the old outline was 2.21:1), so it was left as the design direction decided; a slightly darker token (about #85908B) would clear 3:1 on bone if James wants it.
 
 ## Log
@@ -92,3 +97,4 @@ The autopilot adds each default it applies (see `AUTOPILOT.md`, section 5).
 - 29 Sep 2026: autopilot set up. Workers Paid is active.
 - 29 Sep 2026: first session started (Full mode). Deploy runs #11 and #12 deleted at James's request. WP-1 started.
 - 29 Sep 2026: WP-1 merged (#25) and deployed by itself (run #48, verified). From here every merge to `main` deploys, tests first. WP-12 started.
+- 29 Sep 2026: WP-12 merged (#26) and deployed (run #49, verified). WP-11 started.

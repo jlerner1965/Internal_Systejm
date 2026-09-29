@@ -9,6 +9,7 @@ import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, Modal, Field, Badge, EmptyState } from '../components/ui.jsx';
 import { fmtDate, personName } from '../format.js';
+import { resetSalesUnitCache } from '../units.js';
 
 // The rules from spec §2.1 that the primitives enforce. Worth stating on the
 // page, because the swatches on their own invite misuse.
@@ -25,6 +26,27 @@ const ROLE_NOTES = {
 };
 const ACCENTS = ['aqua', 'leaf'];
 const DARK = ['ink', 'abyss', 'tide', 'leaf'];
+
+// "How to pay" on every invoice (WP-11). The first three are what an invoice
+// cannot be issued without; the rest print when set.
+const PAYMENT_FIELDS = [
+  ['bank', 'Bank name', 'For bank transfers'],
+  ['routing', 'Routing number', ''],
+  ['account', 'Account number', ''],
+  ['chequePayee', 'Cheque payable to', 'Blank prints the legal name'],
+  ['remitTo', 'Remit-to address', 'One line per address line. Blank prints the company address', 'multiline'],
+  ['terms', 'Default payment terms', 'Offered on new quotes, e.g. Net 30 from invoice date'],
+  ['taxNote', 'Tax note', 'Optional. Printed under the invoice lines, e.g. the export exemption'],
+  ['invoiceFooter', 'Invoice footer', 'Optional. Printed under How to pay'],
+];
+const UNIT_CHOICES = [
+  ['metric', 'Metric ton — t = 2,204.6 lb (today’s maths)'],
+  ['short', 'Short ton — 2,000 lb'],
+];
+// The same test as the server's: the three bank fields, empty or a placeholder.
+const paymentGaps = (p) => PAYMENT_FIELDS.slice(0, 3)
+  .filter(([k]) => !String(p?.[k] || '').trim() || /^\[.*\]$/.test(String(p[k]).trim()))
+  .map(([, label]) => label.toLowerCase());
 
 function Swatch({ token, hex }) {
   return (
@@ -48,6 +70,8 @@ function EditBrand({ active, onClose, onSaved }) {
   const [company, setCompany] = useState({ ...active.company });
   const [footer, setFooter] = useState(active.legalFooter);
   const [footerInternal, setFooterInternal] = useState(active.legalFooterInternal);
+  const [payment, setPayment] = useState({ ...(active.payment || {}) });
+  const [salesUnit, setSalesUnit] = useState(active.units?.sales || 'metric');
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -58,8 +82,9 @@ function EditBrand({ active, onClose, onSaved }) {
     try {
       const saved = await api('/brand', {
         method: 'POST',
-        body: { colors, company, legalFooter: footer, legalFooterInternal: footerInternal },
+        body: { colors, company, legalFooter: footer, legalFooterInternal: footerInternal, payment, units: { sales: salesUnit } },
       });
+      resetSalesUnitCache(); // other pages read the unit once per load
       onSaved(saved);
     } catch (err) {
       setError(err.message);
@@ -114,6 +139,28 @@ function EditBrand({ active, onClose, onSaved }) {
         ))}
       </div>
 
+      <div className="section-label">How to pay</div>
+      <p className="muted small">
+        Printed on every invoice. An invoice cannot be issued until the bank name, routing number and
+        account number are here.
+      </p>
+      <div className="form-grid">
+        {PAYMENT_FIELDS.map(([k, label, hint, kind]) => (
+          <Field key={k} label={label} hint={hint || undefined}>
+            {kind === 'multiline'
+              ? <textarea className="input" rows={3} value={payment[k] ?? ''} onChange={(e) => setPayment((p) => ({ ...p, [k]: e.target.value }))} />
+              : <input className="input" value={payment[k] ?? ''} onChange={(e) => setPayment((p) => ({ ...p, [k]: e.target.value }))} />}
+          </Field>
+        ))}
+      </div>
+
+      <div className="section-label">Units</div>
+      <Field label="We sell by the" hint="How pounds turn into tons on Samples and in the QuickBooks export, and what documents print under the lines">
+        <select className="input" value={salesUnit} onChange={(e) => setSalesUnit(e.target.value)}>
+          {UNIT_CHOICES.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+        </select>
+      </Field>
+
       <div className="section-label">Legal footers</div>
       <Field label="Customer-facing" hint="Appears at the foot of every issued document">
         <input className="input" value={footer} onChange={(e) => setFooter(e.target.value)} />
@@ -135,6 +182,9 @@ export default function Brand() {
 
   const b = data.active;
   const addr = b.company.address || {};
+  const pay = b.payment || {};
+  const gaps = paymentGaps(pay);
+  const unit = b.units || {};
 
   return (
     <>
@@ -181,8 +231,8 @@ export default function Brand() {
           </table>
         </div>
         <p className="muted small">
-          The PDF fallback is what actually renders: react-pdf ships only Helvetica, Times-Roman and
-          Courier, and no font files are served yet. The Office fallback is what a recipient's
+          Geist and Source Serif 4 ship with the app, so documents render in them; the PDF fallback is
+          only what renders if a font file cannot be loaded. The Office fallback is what a recipient's
           machine supplies for .docx and .pptx.
         </p>
       </div>
@@ -227,6 +277,37 @@ export default function Brand() {
       </div>
 
       <div className="card pad">
+        <div className="section-label">How to pay</div>
+        {gaps.length > 0 ? (
+          <div className="banner error">
+            Not filled in yet ({gaps.join(', ')}): invoices print these details, so no invoice can be
+            issued until an executive adds them with Edit brand.
+          </div>
+        ) : (
+          <p className="muted small">Printed on every invoice.</p>
+        )}
+        <div className="doc-meta">
+          {PAYMENT_FIELDS.map(([k, label]) => (
+            <div key={k}>
+              <span className="muted">{label}</span>
+              <strong style={{ whiteSpace: 'pre-line' }}>{String(pay[k] || '').trim() || '—'}</strong>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="card pad">
+        <div className="section-label">Units</div>
+        <div className="doc-meta">
+          <div>
+            <span className="muted">We sell by the</span>
+            <strong>{unit.name || 'metric ton'}</strong>
+            <span className="muted small"> — {unit.note || 't = metric ton (2,204.6 lb)'}; a sample’s pounds convert at {unit.lbPerTon ? unit.lbPerTon.toLocaleString('en-US') : '2,204.62'} lb a ton</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="card pad">
         <div className="section-label">Legal footers</div>
         <p className="muted small">Customer-facing</p>
         <p className="footer-sample">{b.legalFooter}</p>
@@ -261,6 +342,7 @@ export default function Brand() {
                         if (!window.confirm(`Make version ${v.version}'s values active again? They are saved as a new version; documents already issued keep theirs.`)) return;
                         try {
                           await api(`/brand/versions/${v.version}/restore`, { method: 'POST' });
+                          resetSalesUnitCache(); // the restored version may sell by the other ton
                           reload();
                         } catch (err) {
                           window.alert(`Could not restore it: ${err.message}`);

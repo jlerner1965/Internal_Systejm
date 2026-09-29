@@ -9,6 +9,7 @@ import DEFAULTS from '../../server/src/brand-defaults.json' with { type: 'json' 
 import { get, all, run, batch } from './db.js';
 import { ApiError } from './services.js';
 import { today } from './validate.js';
+import { UNITS, unitFor } from './units.js';
 
 function mergeSection(base, override) {
   if (!override || typeof override !== 'object') return base;
@@ -31,6 +32,33 @@ function parse(json, fallback) {
   }
 }
 
+// "How to pay" on invoices (WP-11). Empty until finance fills it in on
+// Settings → Brand: never a real value in code or tests. terms is the payment
+// terms a new quote offers; taxNote and invoiceFooter print on the invoice
+// when set; chequePayee and remitTo fall back to the legal name and address.
+export const PAYMENT_FIELDS = ['bank', 'routing', 'account', 'chequePayee', 'remitTo', 'terms', 'taxNote', 'invoiceFooter'];
+const EMPTY_PAYMENT = Object.fromEntries(PAYMENT_FIELDS.map((k) => [k, '']));
+function paymentFrom(json) {
+  const stored = parse(json, null) || {};
+  const out = { ...EMPTY_PAYMENT };
+  for (const k of PAYMENT_FIELDS) if (stored[k] != null) out[k] = String(stored[k]);
+  return out;
+}
+
+/**
+ * What stops an invoice document being issued: the bank details "How to pay"
+ * needs, missing or still a bracketed placeholder. The same three the
+ * template's paymentGaps() checks, so the screen and the server agree.
+ */
+export function paymentGaps(payment) {
+  const gap = (v) => !v || !String(v).trim() || /^\[.*\]$/.test(String(v).trim());
+  return [
+    gap(payment?.bank) && 'bank name',
+    gap(payment?.routing) && 'routing number',
+    gap(payment?.account) && 'account number',
+  ].filter(Boolean);
+}
+
 function fromRow(row) {
   return {
     version: row.version,
@@ -49,6 +77,8 @@ function fromRow(row) {
     page: DEFAULTS.page,
     legalFooter: row.legal_footer_text || DEFAULTS.legalFooter,
     legalFooterInternal: row.legal_footer_internal || DEFAULTS.legalFooterInternal,
+    payment: paymentFrom(row.payment_json),
+    units: unitFor(row.sales_unit),
     updatedBy: row.updated_by ?? null,
     updatedAt: row.updated_at ?? null,
     source: 'db',
@@ -68,6 +98,8 @@ export function staticBrand() {
     page: DEFAULTS.page,
     legalFooter: DEFAULTS.legalFooter,
     legalFooterInternal: DEFAULTS.legalFooterInternal,
+    payment: { ...EMPTY_PAYMENT },
+    units: unitFor('metric'),
     updatedBy: null,
     updatedAt: null,
     source: 'defaults',
@@ -100,7 +132,7 @@ export async function loadBrandVersion(version) {
 // Page geometry and the logo size cap are deliberately not editable: the 1.2in
 // raster cap is a property of the asset (spec §2.3), and margins are a layout
 // decision. Both keep coming from the static defaults.
-export const EDITABLE = ['colors', 'type', 'company', 'legalFooter', 'legalFooterInternal', 'logo'];
+export const EDITABLE = ['colors', 'type', 'company', 'legalFooter', 'legalFooterInternal', 'logo', 'payment', 'units'];
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
@@ -136,6 +168,20 @@ function validate(patch) {
   }
   if ('legalFooter' in patch && !String(patch.legalFooter || '').trim()) {
     errors.push('The legal footer cannot be empty');
+  }
+  if (patch.payment) {
+    if (typeof patch.payment !== 'object' || Array.isArray(patch.payment)) errors.push('payment must be an object of field: text');
+    else for (const [k, v] of Object.entries(patch.payment)) {
+      if (!PAYMENT_FIELDS.includes(k)) errors.push(`"${k}" is not a payment field`);
+      else if (v != null && typeof v !== 'string') errors.push(`payment.${k} must be text`);
+    }
+  }
+  if (patch.units) {
+    if (typeof patch.units !== 'object' || Array.isArray(patch.units)) errors.push('units must be an object');
+    else {
+      for (const k of Object.keys(patch.units)) if (k !== 'sales') errors.push(`"${k}" is not a unit setting`);
+      if ('sales' in patch.units && !(patch.units.sales in UNITS)) errors.push('We sell by the metric ton or the short ton');
+    }
   }
   for (const k of Object.keys(patch)) {
     if (!EDITABLE.includes(k)) errors.push(`"${k}" is not editable from the Brand screen`);
@@ -175,6 +221,8 @@ export async function saveBrandVersion(patch, userId, { effectiveFrom } = {}) {
     logo: { ...current.logo, ...(patch.logo || {}) },
     legalFooter: patch.legalFooter ?? current.legalFooter,
     legalFooterInternal: patch.legalFooterInternal ?? current.legalFooterInternal,
+    payment: { ...current.payment, ...Object.fromEntries(Object.entries(patch.payment || {}).map(([k, v]) => [k, String(v ?? '').trim()])) },
+    units: unitFor(patch.units?.sales ?? current.units.sales),
   };
 
   const maxRow = await get('SELECT MAX(version) AS v FROM brand_config');
@@ -185,13 +233,14 @@ export async function saveBrandVersion(patch, userId, { effectiveFrom } = {}) {
       sql: `INSERT INTO brand_config
               (version, effective_from, is_active, logo_full_url, logo_knockout_url, logo_mark_url,
                colors_json, type_json, company_json, legal_footer_text, legal_footer_internal,
-               updated_by, updated_at)
-            VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+               payment_json, sales_unit, updated_by, updated_at)
+            VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
       params: [
         version, effectiveFrom || today(),
         next.logo.full, next.logo.knockout, next.logo.markOnly,
         JSON.stringify(next.colors), JSON.stringify(next.type), JSON.stringify(next.company),
-        next.legalFooter, next.legalFooterInternal, userId,
+        next.legalFooter, next.legalFooterInternal,
+        JSON.stringify(next.payment), next.units.sales, userId,
       ],
     },
   ]);
@@ -203,11 +252,22 @@ export async function restoreBrandVersion(version, userId) {
   const row = await get('SELECT * FROM brand_config WHERE version = ?', version);
   if (!row) throw new ApiError(404, `Brand version ${version} does not exist`);
   const source = fromRow(row);
+  // A version saved before the bank details were entered has none; bringing
+  // its colours back must not blank "How to pay" and stop invoices issuing,
+  // so the active details stay unless the restored version has its own.
+  const current = await loadActiveBrand();
   return saveBrandVersion({
     colors: source.colors, type: source.type, company: source.company,
     logo: { full: source.logo.full, knockout: source.logo.knockout, markOnly: source.logo.markOnly },
     legalFooter: source.legalFooter, legalFooterInternal: source.legalFooterInternal,
+    payment: paymentGaps(source.payment).length ? current.payment : source.payment,
+    units: { sales: source.units.sales },
   }, userId);
+}
+
+/** The unit the business sells by (units.js), from the active brand. */
+export async function salesUnit() {
+  return (await loadActiveBrand()).units;
 }
 
 export { DEFAULTS };

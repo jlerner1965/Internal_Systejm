@@ -13,7 +13,7 @@ import { useAuth } from '../auth.jsx';
 import { Modal, Field, Badge, StatusBadge } from './ui.jsx';
 import { fmtMoney, fmtDate, personName } from '../format.js';
 import { renderToPreviewUrl, renderToBase64 } from '../documents/render.js';
-import Invoice from '../documents/templates/Invoice.tsx';
+import Invoice, { paymentGaps } from '../documents/templates/Invoice.tsx';
 
 const TIER_TEXT = (req) => {
   if (!req || req.count === 0) return '';
@@ -127,6 +127,9 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
 
   const voidDoc = () => act('void', () => api(`/documents/${doc.id}/void`, { method: 'POST', body: { reason } }));
 
+  // "How to pay" prints from Settings → Brand; until the bank details are in,
+  // the preview shows placeholders and the server refuses to issue.
+  const gaps = data ? paymentGaps(data) : [];
   const req = doc?.requirement;
   const isCreator = doc && user.id === doc.created_by;
   const awaitingMyVote = doc?.status === 'pending_approval' && canApprove && !isCreator
@@ -147,6 +150,12 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
       }
     >
       {error && <div className="banner error">{error}</div>}
+      {gaps.length > 0 && (
+        <div className="banner error">
+          This invoice cannot be issued yet: fill in the payment details on Settings → Brand (missing: {gaps.join(', ')}).
+          The preview shows placeholders where they go.
+        </div>
+      )}
 
       <div className="doc-meta">
         <div>
@@ -219,7 +228,7 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
           </button>
         )}
         {doc?.status === 'draft' && req?.count === 0 && canApprove && (
-          <button className="btn primary" disabled={busy} onClick={issue}>
+          <button className="btn primary" disabled={busy || gaps.length > 0} onClick={issue} title={gaps.length ? 'Fill in the payment details on Settings → Brand first' : undefined}>
             {busy === 'issue' ? 'Issuing…' : 'Issue invoice'}
           </button>
         )}
@@ -230,7 +239,7 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
           </>
         )}
         {doc?.status === 'pending_approval' && doc.satisfied && canApprove && (
-          <button className="btn primary" disabled={busy} onClick={issue}>
+          <button className="btn primary" disabled={busy || gaps.length > 0} onClick={issue} title={gaps.length ? 'Fill in the payment details on Settings → Brand first' : undefined}>
             {busy === 'issue' ? 'Issuing…' : 'Issue invoice'}
           </button>
         )}
