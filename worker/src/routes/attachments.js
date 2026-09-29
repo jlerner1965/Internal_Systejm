@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { get, all, run, blobBytes } from '../db.js';
-import { requireRole } from '../auth.js';
+import { requireRole, ROLE_RANK } from '../auth.js';
 import { badReq, readBody } from '../validate.js';
 
 // Documents attached to expenses (receipts, itemized quotes) and invoices
@@ -76,7 +76,14 @@ attachments.get('/:parentType/:parentId', async (c) => {
 attachments.post('/:parentType/:parentId', async (c) => {
   const type = c.req.param('parentType');
   const id = Number(c.req.param('parentId'));
-  await loadParent(type, id);
+  const parent = await loadParent(type, id);
+  const user = c.get('user');
+  // Staff attach receipts to their own expenses; what sits on an invoice is a
+  // manager's to file (WP-2).
+  if (ROLE_RANK[user.role] < ROLE_RANK.manager) {
+    if (type === 'invoice') return c.json({ error: 'Only a manager attaches files to an invoice' }, 403);
+    if (parent.submitted_by !== user.id) return c.json({ error: 'You can attach files only to your own expenses' }, 403);
+  }
   const b = await readBody(c);
   if (!ATTACHMENT_MIMES.includes(b.mime)) {
     throw badReq('Only photos (JPEG/PNG/WebP) and PDFs can be attached');

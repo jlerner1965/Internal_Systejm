@@ -274,7 +274,7 @@ export function DocumentDetail({ id, onClose, onChanged }) {
       size="lg"
       footer={
         <>
-          {data.status === 'issued' && data.file_key && data.doc_type !== 'uploaded' && (
+          {can('manager') && data.status === 'issued' && data.file_key && ['quote', 'invoice', 'tds'].includes(data.doc_type) && (
             <button className="btn" onClick={() => setEmailing(true)} title="Send it to the customer, from you, with the file attached">Email to customer</button>
           )}
           {data.file_key && (

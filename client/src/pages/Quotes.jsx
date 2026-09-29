@@ -202,7 +202,7 @@ export default function Quotes() {
                     {x.state === 'draft' && <button className="btn small" onClick={() => setQuoting(x.id)}>Open</button>}
                     {x.state !== 'draft' && <button className="btn small ghost" onClick={() => setOpenId(x.id)} title="The quote, its conversation and tasks">Open</button>}
                     {x.file_key && <a className="btn small ghost" href={`/api/documents/${x.id}/file?download=1`} download>PDF</a>}
-                    {x.file_key && x.state !== 'draft' && x.state !== 'void' && (
+                    {can('manager') && x.file_key && x.state !== 'draft' && x.state !== 'void' && (
                       <button className="btn small ghost" onClick={() => setEmailing(x)} title="Send it to the customer, from you, with the PDF attached">Email</button>
                     )}
                     {(x.state === 'waiting' || x.state === 'expired') && (

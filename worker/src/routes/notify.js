@@ -20,14 +20,30 @@ const pick = async (id) => {
 router.get('/events', (c) => c.json(notify.EVENTS));
 
 // The figure, and whether mail actually goes out (and from where). Never the key.
-const settingsView = async () => ({ spend_review_amount: await notify.spendReviewAmount(), ...(await notify.mailStatus()), ...(await notify.chatStatus()) });
+const settingsView = async () => ({
+  spend_review_amount: await notify.spendReviewAmount(),
+  // Finance's blind copy of every document emailed to a customer (WP-2); empty = none.
+  document_email_bcc: String((await notify.setting('document_email_bcc')) || ''),
+  ...(await notify.mailStatus()),
+  ...(await notify.chatStatus()),
+});
+const BCC_RE = /^[^\s@<>,;"'()[\]\\]+@[^\s@<>,;"'()[\]\\]+\.[^\s@<>,;"'()[\]\\]+$/;
 
 router.get('/settings', async (c) => c.json(await settingsView()));
 
 router.put('/settings', requireRole('manager'), async (c) => {
   const b = await readBody(c);
-  if (!isNonNeg(b.spend_review_amount)) throw badReq('The spend review figure must be a number ≥ 0');
-  await notify.setSetting('spend_review_amount', b.spend_review_amount, c.get('user').id);
+  if (!b || (!('spend_review_amount' in b) && !('document_email_bcc' in b))) throw badReq('Nothing to change');
+  if ('spend_review_amount' in b) {
+    if (!isNonNeg(b.spend_review_amount)) throw badReq('The spend review figure must be a number ≥ 0');
+    await notify.setSetting('spend_review_amount', b.spend_review_amount, c.get('user').id);
+  }
+  if ('document_email_bcc' in b) {
+    const address = String(b.document_email_bcc ?? '').trim().toLowerCase();
+    if (address && !BCC_RE.test(address)) throw badReq('The finance copy needs one email address, or leave it empty');
+    if (address) await notify.setSetting('document_email_bcc', address, c.get('user').id);
+    else await notify.clearSetting('document_email_bcc', c.get('user').id);
+  }
   return c.json(await settingsView());
 });
 

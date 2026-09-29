@@ -5,7 +5,10 @@ import { badReq, readBody } from '../validate.js';
 import * as hub from '../hub.js';
 
 const router = new Hono();
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// One plain address: no quotes, angle brackets, commas, spaces or brackets,
+// so a profile can never smuggle a display name or a second address into a
+// header (WP-2; "x"<billing@attacker.example> used to pass).
+const EMAIL_RE = /^[^\s@<>,;"'()[\]\\]+@[^\s@<>,;"'()[\]\\]+\.[^\s@<>,;"'()[\]\\]+$/;
 
 const view = (p) => p && {
   id: p.id, username: p.username, full_name: p.full_name, role: p.role, email: p.email, phone: p.phone, title: p.title,

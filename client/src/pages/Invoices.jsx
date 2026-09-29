@@ -153,7 +153,7 @@ function InvoiceDetail({ invoiceId, onClose, onChanged }) {
         </table>
       </div>
 
-      <Attachments parentType="invoice" parentId={inv.id} locked={inv.status === 'paid'} />
+      <Attachments parentType="invoice" parentId={inv.id} locked={inv.status === 'paid'} canAttach={can('manager')} />
 
       <div className="section-label">Payments</div>
       {inv.payments.length === 0 ? (

@@ -211,6 +211,7 @@ export const GUIDES = [
     ],
     rules: [
       'A manager can delete an invoice until it has a payment; after that it is voided instead.',
+      'Files on an invoice — **Attach photo / PDF** — are a manager’s to add; staff attach receipts to their own expenses.',
     ],
   },
   {
@@ -236,9 +237,9 @@ export const GUIDES = [
     summary: 'Every document the company produces or files: invoices, quotations, data sheets — and outside files such as COAs, certificates and signed contracts.',
     steps: [
       'Search, or filter by type, status, customer or date. Click a row to see its approvals, every saved version and a preview.',
-      '**Add a file** — file a COA, a certificate, a signed contract or a presentation, as a PDF or a photo. Anyone can.',
+      '**Add a file** — file a COA, a certificate, a signed contract or a presentation, as a PDF or a photo. Anyone can; filing one against an invoice is a manager’s.',
       'Quotes are built and answered on **Quotes**; every one is listed here as well.',
-      'An issued quote, invoice or data sheet: **Email to customer** sends it with the file attached, from your name, and keeps a record of every send on the document. Without mail connected (Settings → Notifications), it offers the file and your own email app instead.',
+      'Managers: an issued quote, invoice or data sheet — **Email to customer** sends it with the file attached, from your name, and keeps a record of every send on the document. Replies go to your company email, or to the company’s own address if your profile email is elsewhere; uploaded files are not sent from here. Without mail connected (Settings → Notifications), it offers the file and your own email app instead.',
       'Managers: **New data sheet** — a technical data sheet. It needs a technical review before it is issued.',
     ],
     rules: [
@@ -333,6 +334,7 @@ export const GUIDES = [
     steps: [
       'Managers: **Add a person** — their name and email, then tick what they want to hear about: new leads, sample requests, quotes sent or accepted, spend over the review figure, ad spend past budget, invoices past due, domains about to lapse.',
       'Set the **spend review figure** — spend logged at or over it emails whoever ticked it. It is a heads-up, not a gate.',
+      '**Finance copy of customer emails** — an address that is blind-copied on every document a manager emails to a customer. Leave it empty for none.',
       'Managers, once: connect mail. At resend.com → API Keys (the account the website’s form already uses), create a key with Sending access, paste it into **Mail service** and **Save key**. It is kept on the server and never shown again; **Remove key** takes it out.',
       '**Send a test** to check mail arrives. **Check for overdue things now** runs the morning check straight away.',
       '**Team chat**: paste a Slack, Google Chat, Microsoft Teams or Discord channel’s incoming-webhook address and **Connect**; tick what the channel hears (a new lead, a sample request, a quote won or lost, team board posts) and **Save**. **Send a test** checks it.',

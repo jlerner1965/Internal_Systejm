@@ -41,6 +41,12 @@ export async function setSetting(key, value, userId) {
   forget(`setting:${key}`);
 }
 
+/** Empties a setting without removing its row (the binder would turn '' into NULL). */
+export async function clearSetting(key, userId) {
+  await run(`UPDATE settings SET value = '', updated_by = ?, updated_at = datetime('now') WHERE key = ?`, userId ?? null, key);
+  forget(`setting:${key}`);
+}
+
 export const spendReviewAmount = async () => Number(await setting('spend_review_amount')) || 0;
 
 export const parseEvents = (text) => {
@@ -71,7 +77,7 @@ export const link = (path) => (appUrl() ? `${appUrl()}${path}` : path);
 // configured address, with replies to the sender and the file attached.
 const senderAddress = (from) => (String(from).match(/<([^>]+)>/) || [null, String(from).trim()])[1];
 
-export async function sendMail({ to, subject, text, cc, replyTo, fromName, attachments }) {
+export async function sendMail({ to, subject, text, cc, bcc, replyTo, fromName, attachments }) {
   const key = await keys.keyValue('resend_api_key');
   if (!key) return { status: 'logged' };
   const configured = env().NOTIFY_FROM || (await setting('notify_from'));
@@ -79,6 +85,7 @@ export async function sendMail({ to, subject, text, cc, replyTo, fromName, attac
   const from = fromName ? `${String(fromName).replace(/[<>"(),;:@\\[\]]/g, '').trim()} <${senderAddress(configured)}>` : configured;
   const message = { from, to, subject, text };
   if (cc?.length) message.cc = cc;
+  if (bcc?.length) message.bcc = bcc;
   if (replyTo) message.reply_to = replyTo;
   if (attachments?.length) message.attachments = attachments;
   try {

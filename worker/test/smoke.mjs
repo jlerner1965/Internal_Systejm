@@ -1911,10 +1911,13 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
 // ---- Documents to customers: from the person, the file attached, logged -------
 {
   const QUERY_CAP = 45;
-  const ctx = (await call('GET', `/api/documents/${qDoc.data.id}/email`, { cookie: andrew })).data;
+  // WP-2: sending from the company's address is a manager's, like issuing.
+  assert.equal((await call('GET', `/api/documents/${qDoc.data.id}/email`, { cookie: andrew })).status, 403, 'staff do not see the send dialog');
+  assert.equal((await call('POST', `/api/documents/${qDoc.data.id}/email`, { cookie: andrew, body: { to: 'buyer@geo.example', subject: 'Quote', message: 'Hi' } })).status, 403, 'staff cannot send');
+  const ctx = (await call('GET', `/api/documents/${qDoc.data.id}/email`, { cookie: shane })).data;
   assert.equal(ctx.mail_ready, false);
   assert.match(ctx.file.filename, /^QTE-\d{4}-\d{4}\.pdf$/);
-  const notYet = await call('POST', `/api/documents/${qDoc.data.id}/email`, { cookie: andrew, body: { to: 'buyer@geo.example', subject: 'Quote', message: 'Hi' } });
+  const notYet = await call('POST', `/api/documents/${qDoc.data.id}/email`, { cookie: shane, body: { to: 'buyer@geo.example', subject: 'Quote', message: 'Hi' } });
   assert.equal(notYet.status, 409, 'nothing pretends to go without mail connected');
   const realFetch = globalThis.fetch;
   const mailed = [];
@@ -1927,8 +1930,8 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   };
   env.RESEND_API_KEY = 're_smoke';
   try {
-    await call('PUT', '/api/people/me', { cookie: andrew, body: { email: 'andrew@aragocorminerals.com' } });
-    const sent = await call('POST', `/api/documents/${qDoc.data.id}/email`, { cookie: andrew, body: {
+    await call('PUT', '/api/people/me', { cookie: shane, body: { email: 'shane@aragocorminerals.com' } });
+    const sent = await call('POST', `/api/documents/${qDoc.data.id}/email`, { cookie: shane, body: {
       to: 'Buyer@GEO.example', cc_me: true, subject: `Quotation ${qIssued.data.doc_number}`, message: 'Hello,\n\nOur quotation is attached.',
     } });
     assert.equal(sent.status, 200, JSON.stringify(sent.data));
@@ -1936,14 +1939,75 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
     assert.deepEqual(sent.data.to_emails, ['buyer@geo.example']);
     const m = mailed.at(-1);
     const sender = String(raw.prepare(`SELECT value FROM settings WHERE key = 'notify_from'`).get()?.value || 'system@aragocorminerals.com').match(/[^<\s]+@[^>\s]+/)[0];
-    assert.equal(m.from, `Andrew at AragoCor Minerals <${sender}>`, 'the person’s name at the configured address');
-    assert.equal(m.reply_to, 'andrew@aragocorminerals.com');
-    assert.deepEqual(m.cc, ['andrew@aragocorminerals.com']);
+    assert.equal(m.from, `Shane at AragoCor Minerals <${sender}>`, 'the person’s name at the configured address');
+    assert.equal(m.reply_to, 'shane@aragocorminerals.com', 'replies reach a company address on the profile');
+    assert.deepEqual(m.cc, ['shane@aragocorminerals.com']);
+    assert.equal(m.bcc, undefined, 'no finance copy until one is set');
     assert.equal(m.attachments[0].filename, `${qIssued.data.doc_number}.pdf`);
     assert.deepEqual(Buffer.from(m.attachments[0].content, 'base64'), Buffer.from(FAKE_PDF, 'base64'), 'the file as issued, out of R2');
     const geoView = (await call('GET', `/api/customers/${geo.id}`, { cookie: andrew })).data;
     assert.ok(geoView.activities.some((a) => a.kind === 'email' && a.summary.startsWith(`Emailed quote ${qIssued.data.doc_number} to buyer@geo.example`)));
     assert.equal((await call('GET', `/api/documents/${qDoc.data.id}/email`, { cookie: shane })).data.history.length, 1);
+
+    // WP-2: a profile address off the company's domain never becomes Reply-To —
+    // the company address (the brand's) does — and a display name with an
+    // address inside it is not an address at all.
+    assert.equal((await call('PUT', '/api/people/me', { cookie: nick, body: { email: '"x"<billing@attacker.example>' } })).status, 400);
+    assert.equal((await call('PUT', '/api/people/me', { cookie: nick, body: { email: 'nick@aragocorminerals.com, billing@attacker.example' } })).status, 400);
+    await call('PUT', '/api/people/me', { cookie: nick, body: { email: 'billing@attacker.example' } });
+    const nickCtx = (await call('GET', `/api/documents/${qDoc.data.id}/email`, { cookie: nick })).data;
+    assert.equal(nickCtx.sender.replyTo, 'info@aragocorminerals.com');
+    assert.equal(nickCtx.sender.replyToIsOwn, false);
+    const fromNick = await call('POST', `/api/documents/${qDoc.data.id}/email`, { cookie: nick, body: { to: 'buyer@geo.example', subject: 'Quote', message: 'Attached.' } });
+    assert.equal(fromNick.status, 200, JSON.stringify(fromNick.data));
+    assert.equal(mailed.at(-1).reply_to, 'info@aragocorminerals.com', 'replies go to the company, not to an outside address');
+
+    // The finance copy: a setting on Settings → Notify, blind-copied on every send.
+    assert.equal((await call('PUT', '/api/notify/settings', { cookie: shane, body: { document_email_bcc: 'not an address' } })).status, 400);
+    assert.equal((await call('PUT', '/api/notify/settings', { cookie: andrew, body: { document_email_bcc: 'finance@aragocorminerals.com' } })).status, 403);
+    const figureBefore = (await call('GET', '/api/notify/settings', { cookie: shane })).data.spend_review_amount;
+    const bccSet = await call('PUT', '/api/notify/settings', { cookie: shane, body: { document_email_bcc: 'Finance@AragoCorMinerals.com' } });
+    assert.equal(bccSet.status, 200, JSON.stringify(bccSet.data));
+    assert.equal(bccSet.data.document_email_bcc, 'finance@aragocorminerals.com');
+    assert.equal(bccSet.data.spend_review_amount, figureBefore, 'the other setting is untouched');
+    await call('POST', `/api/documents/${qDoc.data.id}/email`, { cookie: shane, body: { to: 'buyer@geo.example', subject: 'Quote again', message: 'Attached.' } });
+    assert.deepEqual(mailed.at(-1).bcc, ['finance@aragocorminerals.com'], 'finance is blind-copied');
+    await call('PUT', '/api/notify/settings', { cookie: shane, body: { document_email_bcc: '' } });
+
+    // Only what the system generated goes out from here: an uploaded file does not.
+    const filed = await call('POST', '/api/documents/upload', { cookie: shane, body: { title: 'A scanned letter', file_base64: FAKE_PDF, file_format: 'pdf', filename: 'letter.pdf' } });
+    assert.equal(filed.status, 200, JSON.stringify(filed.data));
+    const uploadedSend = await call('POST', `/api/documents/${filed.data.id}/email`, { cookie: shane, body: { to: 'buyer@geo.example', subject: 'Letter', message: 'Attached.' } });
+    assert.equal(uploadedSend.status, 409, JSON.stringify(uploadedSend.data));
+    assert.match(uploadedSend.data.error, /Only documents the system generated/);
+
+    // A file filed against an invoice is a manager's; a link has to point at something.
+    assert.equal((await call('POST', '/api/documents/upload', { cookie: andrew, body: { title: 'Looks like an invoice', linked_type: 'invoice', linked_id: invId, file_base64: FAKE_PDF, file_format: 'pdf', filename: 'inv.pdf' } })).status, 403);
+    assert.equal((await call('POST', '/api/documents/upload', { cookie: shane, body: { title: 'Nowhere', linked_type: 'customer', linked_id: 999999, file_base64: FAKE_PDF, file_format: 'pdf', filename: 'x.pdf' } })).status, 400);
+    assert.equal((await call('POST', '/api/documents/upload', { cookie: shane, body: { title: 'Nowhere', linked_type: 'planet', linked_id: 1, file_base64: FAKE_PDF, file_format: 'pdf', filename: 'x.pdf' } })).status, 400);
+    const besideInvoice = await call('POST', '/api/documents/upload', { cookie: shane, body: { title: 'Customer PO scan', linked_type: 'invoice', linked_id: invId, file_base64: FAKE_PDF, file_format: 'pdf', filename: 'po.pdf' } });
+    assert.equal(besideInvoice.status, 200, JSON.stringify(besideInvoice.data));
+    // The invoice's own document is the generated one, whatever else is filed beside it.
+    const forGenerate = (await call('GET', `/api/documents?linked_type=invoice&linked_id=${invId}&type=invoice`, { cookie: shane })).data;
+    assert.ok(forGenerate.length >= 1 && forGenerate.every((d) => d.doc_type === 'invoice'), 'the Generate dialog never sees an uploaded file as the invoice');
+    assert.ok(forGenerate.some((d) => d.id === dDoc.data.id));
+
+    // A void invoice's document does not go to the customer.
+    const voided = await call('POST', `/api/invoices/${invId}/void`, { cookie: shane });
+    assert.equal(voided.status, 200, JSON.stringify(voided.data));
+    const voidSend = await call('POST', `/api/documents/${dDoc.data.id}/email`, { cookie: shane, body: { to: 'buyer@geo.example', subject: 'Invoice', message: 'Attached.' } });
+    assert.equal(voidSend.status, 409, JSON.stringify(voidSend.data));
+    assert.match(voidSend.data.error, /void/);
+
+    // Attachments: staff on their own expenses only; invoices are a manager's.
+    const mine = await call('POST', '/api/expenses', { cookie: andrew, body: { date: '2031-08-07', vendor: 'Crossing', category: 'Other Operating', amount: 9, purpose: 'toll', site_code: 'CA-STK-01' } });
+    const theirs = await call('POST', '/api/expenses', { cookie: shane, body: { date: '2031-08-07', vendor: 'Crossing', category: 'Other Operating', amount: 9, purpose: 'toll', site_code: 'CA-STK-01' } });
+    assert.equal(mine.status, 201); assert.equal(theirs.status, 201);
+    const receipt = { filename: 'receipt.pdf', mime: 'application/pdf', data_base64: FAKE_PDF };
+    assert.equal((await call('POST', `/api/attachments/expense/${mine.data.id}`, { cookie: andrew, body: receipt })).status, 201, 'own expense');
+    assert.equal((await call('POST', `/api/attachments/expense/${theirs.data.id}`, { cookie: andrew, body: receipt })).status, 403, 'someone else’s expense');
+    assert.equal((await call('POST', `/api/attachments/invoice/${invId}`, { cookie: andrew, body: receipt })).status, 403, 'an invoice');
+    assert.equal((await call('POST', `/api/attachments/expense/${theirs.data.id}`, { cookie: shane, body: receipt })).status, 201, 'a manager anywhere');
   } finally {
     globalThis.fetch = realFetch;
     delete env.RESEND_API_KEY;

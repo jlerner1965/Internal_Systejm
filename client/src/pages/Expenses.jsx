@@ -320,7 +320,7 @@ function ExpenseDetail({ expense, onClose, onChanged, onEdit }) {
         )}
         <dt>For</dt><dd style={{ fontWeight: 400 }}>{expense.purpose}</dd>
       </dl>
-      <Attachments parentType="expense" parentId={expense.id} locked={false} />
+      <Attachments parentType="expense" parentId={expense.id} locked={false} canAttach={can('manager') || mine} />
       {error && <div className="form-error">{error}</div>}
       {(canEdit || canDelete) && (
         <div className="modal-foot" style={{ padding: '4px 0 14px', borderTop: 'none' }}>

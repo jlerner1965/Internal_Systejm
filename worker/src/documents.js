@@ -11,7 +11,7 @@ import { loadActiveBrand, paymentGaps } from './brand.js';
 import * as store from './vault-store.js';
 import { approvalRequirement, ApiError, nextDocNumber, withDocNumberRetry, bumpPipelineStage } from './services.js';
 import * as ads from './ads.js';
-import { sendMail } from './notify.js';
+import { sendMail, setting } from './notify.js';
 import { keyValue } from './keys.js';
 import { addActivity } from './leads.js';
 
@@ -381,9 +381,18 @@ export async function issueDocument(id, file, userId) {
  * document, not two. It lands issued and unnumbered: nothing was drafted or
  * approved, and the sequences belong to documents this system produced.
  */
+// What an uploaded file may be filed against, and where to check it exists.
+const LINK_TABLES = { invoice: 'invoices', customer: 'customers', sample: 'samples', expense: 'expenses', site: 'mine_sites', sale: 'orders' };
+
 export async function uploadDocument(input, file, userId) {
   if (!input.title || !String(input.title).trim()) {
     throw new ApiError(400, 'A title is required so the file can be found again');
+  }
+  if (input.linked_type != null && input.linked_type !== '') {
+    const table = LINK_TABLES[input.linked_type];
+    if (!table) throw new ApiError(400, `A file cannot be filed against "${input.linked_type}"`);
+    const linked = input.linked_id ? await get(`SELECT id FROM ${table} WHERE id = ?`, Number(input.linked_id)) : null;
+    if (!linked) throw new ApiError(400, `That ${input.linked_type} does not exist`);
   }
   const brand = await loadActiveBrand();
   const r = await run(
@@ -588,11 +597,32 @@ const EMAILS_SQL = `SELECT e.*, u.full_name AS sent_by_name FROM document_emails
 const cleanAddresses = (list) => [...new Set((Array.isArray(list) ? list : String(list || '').split(/[,;\s]+/))
   .map((a) => String(a).trim().toLowerCase()).filter(Boolean))];
 
+// Replies to a customer email reach the sender only when the address on
+// their profile is on the company's domain (the brand's company email says
+// which). Anything else — a personal address, or one typed in by someone who
+// should not catch a customer's replies — is passed over for the company
+// address (WP-2).
 async function senderOf(user) {
-  const profile = await get('SELECT email FROM user_profiles WHERE user_id = ?', user.id);
+  const [profile, brand] = await Promise.all([
+    get('SELECT email FROM user_profiles WHERE user_id = ?', user.id),
+    loadActiveBrand(),
+  ]);
   const name = String(user.full_name || user.username).replace(/\s*\([^)]*\)/g, '').trim() || user.username;
-  return { name: `${name} at AragoCor Minerals`, email: profile?.email || null };
+  const companyEmail = String(brand.company?.email || '').trim().toLowerCase();
+  const domain = companyEmail.split('@')[1] || '';
+  const own = String(profile?.email || '').trim().toLowerCase();
+  const onDomain = !!own && !!domain && own.endsWith(`@${domain}`);
+  return {
+    name: `${name} at AragoCor Minerals`,
+    email: own || null,
+    replyTo: onDomain ? own : (companyEmail || null),
+    replyToIsOwn: onDomain,
+  };
 }
+
+// What may go to a customer from the company's address: what the system
+// generated. A file someone uploaded is not the company's paperwork (WP-2).
+const EMAILABLE = ['quote', 'invoice', 'tds'];
 
 function attachmentName(doc, file) {
   const ext = (String(file.filename).match(/\.([a-z0-9]{2,5})$/i) || [])[1] || (file.content_type === 'application/pdf' ? 'pdf' : 'bin');
@@ -638,6 +668,11 @@ export async function emailDocument(id, body, user) {
   if (doc.status !== 'issued') {
     throw new ApiError(409, doc.status === 'void' ? 'A voided document does not go to customers' : 'Only an issued document goes to a customer — issue it first');
   }
+  if (!EMAILABLE.includes(doc.doc_type)) throw new ApiError(409, 'Only documents the system generated can be emailed from here');
+  if (doc.doc_type === 'invoice' && doc.linked_type === 'invoice' && doc.linked_id) {
+    const inv = await get('SELECT status FROM invoices WHERE id = ?', doc.linked_id);
+    if (!inv || inv.status === 'void') throw new ApiError(409, 'This invoice is void — nothing goes to the customer');
+  }
   const to = cleanAddresses(body.to);
   if (!to.length) throw new ApiError(400, 'Who is it going to? Add at least one email address');
   if (to.length > 10) throw new ApiError(400, 'Ten addresses at most');
@@ -659,8 +694,11 @@ export async function emailDocument(id, body, user) {
 
   const sender = await senderOf(user);
   const cc = body.cc_me && sender.email && !to.includes(sender.email.toLowerCase()) ? [sender.email] : [];
+  // Finance's blind copy of every customer send, when Settings → Notify names one.
+  const finance = String((await setting('document_email_bcc')) || '').trim().toLowerCase();
+  const bcc = finance && !to.includes(finance) && !cc.includes(finance) ? [finance] : [];
   const result = await sendMail({
-    to, cc, subject, text: message, fromName: sender.name, replyTo: sender.email || undefined,
+    to, cc, bcc, subject, text: message, fromName: sender.name, replyTo: sender.replyTo || undefined,
     attachments: [{ filename: attachmentName(doc, latest), content: toBase64(bytes) }],
   });
   const sent = result.status === 'sent';
