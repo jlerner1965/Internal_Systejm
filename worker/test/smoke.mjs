@@ -859,6 +859,113 @@ const payments = raw.prepare('SELECT id FROM payments WHERE invoice_id = ? ORDER
 assert.equal((await call('DELETE', `/api/invoices/${payInv.data.id}/payments/${payments[1].id}`, { cookie: shane })).status, 200);
 assert.equal(raw.prepare('SELECT status FROM invoices WHERE id = ?').get(payInv.data.id).status, 'partial', 'deleting a payment re-rates the invoice');
 
+// WP-4a: money to the cent, the payments race, every line in one batch.
+{
+  const cust = customersList[0].id;
+  const mk = (items) => call('POST', '/api/invoices', { cookie: shane, body: { customer_id: cust, issue_date: '2031-08-01', items } });
+  const payOn = (id, amount) => call('POST', `/api/invoices/${id}/payments`, { cookie: shane, body: { date: '2031-08-02', amount } });
+  // 21.35 t × $42.15 is $899.9025 unrounded. The PDF prints $899.90, and
+  // paying that settles the invoice (it used to stay partial for ever).
+  const cents = await mk([{ description: 'Bulk', quantity: 21.35, unit_price: 42.15 }]);
+  assert.equal(cents.status, 201, JSON.stringify(cents.data));
+  assert.equal(cents.data.total, 899.9, 'the total is the sum of the lines rounded to the cent');
+  assert.equal((await call('GET', `/api/documents/invoice-data/${cents.data.id}`, { cookie: shane })).data.total, 899.9, 'the PDF prints the same figure');
+  const settled = await payOn(cents.data.id, 899.9);
+  assert.equal(settled.status, 201, JSON.stringify(settled.data));
+  assert.equal(settled.data.status, 'paid', 'paying the printed total pays the invoice');
+  const over = await payOn(cents.data.id, 0.01);
+  assert.equal(over.status, 409, JSON.stringify(over.data));
+  assert.match(over.data.error, /\(\$0\.00\)/, 'the message shows the rounded outstanding amount');
+  // 22.675 t × $45 is $1,020.375: printed $1,020.38, accepted and paid.
+  const half = await mk([{ description: 'Bulk', quantity: 22.675, unit_price: 45 }]);
+  assert.equal(half.data.total, 1020.38);
+  const halfPaid = await payOn(half.data.id, 1020.38);
+  assert.equal(halfPaid.status, 201, JSON.stringify(halfPaid.data));
+  assert.equal(halfPaid.data.status, 'paid');
+  assert.equal((await call('GET', `/api/invoices/${half.data.id}`, { cookie: shane })).data.paid, 1020.38);
+  // 30.25 t × $202.42 is 6123.205 in the maths, 6123.204999… as a double:
+  // SQL rounds it to 6123.20 and so must every figure the customer sees
+  // (Math.round(x * 100) / 100 said 6123.21, a cent the ledger never asked for).
+  const edge = await mk([{ description: 'Bulk', quantity: 30.25, unit_price: 202.42 }]);
+  assert.equal(edge.data.total, 6123.2);
+  const edgeData = (await call('GET', `/api/documents/invoice-data/${edge.data.id}`, { cookie: shane })).data;
+  assert.equal(edgeData.total, 6123.2, 'the PDF prints the ledger’s figure');
+  assert.equal(edgeData.lines[0].amount, 6123.2);
+  assert.equal((await call('GET', `/api/invoices/${edge.data.id}`, { cookie: shane })).data.items[0].amount, 6123.2, 'and so does the screen');
+  const edgePaid = await payOn(edge.data.id, 6123.2);
+  assert.equal(edgePaid.status, 201, JSON.stringify(edgePaid.data));
+  assert.equal(edgePaid.data.status, 'paid');
+  // A payment is kept to the cent.
+  const fine = await mk([{ description: 'Bulk', quantity: 1, unit_price: 100 }]);
+  const odd = await payOn(fine.data.id, 40.004);
+  assert.equal(odd.status, 201, JSON.stringify(odd.data));
+  assert.equal(raw.prepare('SELECT amount FROM payments WHERE invoice_id = ?').get(fine.data.id).amount, 40);
+  // An invoice for nothing is refused: it could never be paid. On every way
+  // of raising one, the quote path included.
+  const nothing = await mk([{ description: 'Goodwill', quantity: 1, unit_price: 0 }]);
+  assert.equal(nothing.status, 400, JSON.stringify(nothing.data));
+  assert.match(nothing.data.error, /more than \$0\.00/);
+  const freeQuote = await call('POST', '/api/documents', { cookie: shane, body: {
+    doc_type: 'quote', title: 'Goodwill quote', linked_type: 'customer', linked_id: cust,
+    payload: { customerId: cust, customer: { name: 'GEO', address: [] }, issueDate: '2031-08-01', validUntil: '2031-09-01', terms: 'Net 30',
+      lines: [{ description: 'Goodwill', quantity: 1, unit: 't', unitPrice: 0, amount: 0 }], subtotal: 0, total: 0, currency: 'USD' },
+  } });
+  assert.equal(freeQuote.status, 200, JSON.stringify(freeQuote.data));
+  assert.equal((await call('POST', `/api/documents/${freeQuote.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } })).status, 200);
+  const freeInv = await call('POST', `/api/documents/${freeQuote.data.id}/convert`, { cookie: shane, body: { issue_date: '2031-08-01' } });
+  assert.equal(freeInv.status, 400, JSON.stringify(freeInv.data));
+  assert.match(freeInv.data.error, /more than \$0\.00/);
+  // Two people record the same $5,000 wire at the same moment: one gets in.
+  const five = await mk([{ description: 'Bulk', quantity: 1, unit_price: 5000 }]);
+  const [r1, r2] = await Promise.all([payOn(five.data.id, 5000), payOn(five.data.id, 5000)]);
+  assert.deepEqual([r1.status, r2.status].sort(), [201, 409], `${r1.status} / ${r2.status}: ${JSON.stringify(r1.data)} ${JSON.stringify(r2.data)}`);
+  assert.equal(raw.prepare('SELECT COUNT(*) c FROM payments WHERE invoice_id = ?').get(five.data.id).c, 1, 'one payment, not two');
+  assert.equal(raw.prepare('SELECT status FROM invoices WHERE id = ?').get(five.data.id).status, 'paid');
+  // On this shim the two requests serialise, so the 409 above comes from the
+  // route's pre-check. The guard that matters on D1 is the insert's own WHERE:
+  // call the service past the pre-check, on the invoice just settled.
+  {
+    const { runWithEnv } = await import(path.join(workerDir, 'src/db.js'));
+    const svc = await import(path.join(workerDir, 'src/services.js'));
+    await assert.rejects(
+      runWithEnv(env, () => svc.addPayment(five.data.id, { date: '2031-08-02', amount: 5000 })),
+      (e) => e.status === 409 && /outstanding balance \(\$0\.00\)/.test(e.message),
+      'the conditional insert refuses what the pre-check did not see'
+    );
+    assert.equal(raw.prepare('SELECT COUNT(*) c FROM payments WHERE invoice_id = ?').get(five.data.id).c, 1, 'still one payment');
+    // A void invoice takes nothing either, whatever a caller read before.
+    const dead = await mk([{ description: 'Bulk', quantity: 1, unit_price: 10 }]);
+    raw.prepare(`UPDATE invoices SET status = 'void' WHERE id = ?`).run(dead.data.id);
+    await assert.rejects(runWithEnv(env, () => svc.addPayment(dead.data.id, { date: '2031-08-02', amount: 10 })), (e) => e.status === 409);
+    assert.equal(raw.prepare('SELECT COUNT(*) c FROM payments WHERE invoice_id = ?').get(dead.data.id).c, 0);
+  }
+  // A 60-line invoice costs the same few queries as a one-line one, and lands whole, in order.
+  const sixty = await mk(Array.from({ length: 60 }, (_, i) => ({ description: `Line ${i + 1}`, quantity: i + 1, unit_price: 1.5 })));
+  assert.equal(sixty.status, 201, JSON.stringify(sixty.data));
+  assert.ok(sixty.queries <= 45, `a 60-line invoice took ${sixty.queries} queries; the Free plan allows 50`);
+  const sixtyRows = raw.prepare('SELECT description, quantity, unit_price FROM invoice_items WHERE invoice_id = ? ORDER BY id').all(sixty.data.id);
+  assert.equal(sixtyRows.length, 60);
+  assert.equal(sixtyRows[59].description, 'Line 60', 'in the order given');
+  assert.equal(sixtyRows[59].quantity, 60);
+  assert.equal(sixty.data.total, 2745, '60 × 61 / 2 × $1.50');
+  assert.equal((await mk(Array.from({ length: 201 }, () => ({ description: 'x', quantity: 1, unit_price: 1 })))).status, 400, 'a cap on lines');
+  // Migration 0004 re-rates an invoice the old rule left partial, leaves a void
+  // one alone, and changes nothing when run again.
+  const stuckId = Number(raw.prepare(`INSERT INTO invoices (invoice_number, customer_id, site_code, issue_date, status) VALUES ('INV-2019-9999', ?, 'CA-STK-01', '2019-01-01', 'partial')`).run(cust).lastInsertRowid);
+  raw.prepare('INSERT INTO invoice_items (invoice_id, description, quantity, unit_price) VALUES (?, ?, ?, ?)').run(stuckId, 'Bulk', 21.35, 42.15);
+  raw.prepare(`INSERT INTO payments (invoice_id, date, amount) VALUES (?, '2019-01-02', 899.9)`).run(stuckId);
+  const voidId = Number(raw.prepare(`INSERT INTO invoices (invoice_number, customer_id, site_code, issue_date, status) VALUES ('INV-2019-9998', ?, 'CA-STK-01', '2019-01-01', 'void')`).run(cust).lastInsertRowid);
+  const { readFileSync } = await import('node:fs');
+  const migration = readFileSync(path.join(workerDir, 'migrations/0004_invoice_status_to_the_cent.sql'), 'utf8');
+  raw.exec(migration);
+  assert.equal(raw.prepare('SELECT status FROM invoices WHERE id = ?').get(stuckId).status, 'paid', 'the migration re-rates what the old rule left partial');
+  assert.equal(raw.prepare('SELECT status FROM invoices WHERE id = ?').get(voidId).status, 'void', 'a void invoice keeps its status');
+  const statuses = () => raw.prepare('SELECT id, status FROM invoices ORDER BY id').all().map((r) => `${r.id}:${r.status}`).join(',');
+  const once = statuses();
+  raw.exec(migration);
+  assert.equal(statuses(), once, 'running it again changes nothing');
+}
+
 // A vault upload that fails leaves no issued document without a file.
 const docsBefore = raw.prepare('SELECT COUNT(*) c FROM documents').get().c;
 vaultDown = true;

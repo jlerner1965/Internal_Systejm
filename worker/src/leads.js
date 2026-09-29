@@ -3,6 +3,7 @@
 import { get, all, run, N } from './db.js';
 import { today, businessDate } from './validate.js';
 import * as notify from './notify.js';
+import { INVOICE_TOTAL } from './money.js';
 
 export const LEAD_SOURCES = [
   { value: 'website', label: 'Website form' },
@@ -251,7 +252,7 @@ export async function companyView(id) {
     ),
     all(
       `SELECT i.id, i.invoice_number, i.status, i.issue_date, i.due_date,
-              (SELECT IFNULL(SUM(quantity * unit_price), 0) FROM invoice_items WHERE invoice_id = i.id) AS total,
+              ${INVOICE_TOTAL('i.id')} AS total,
               (SELECT IFNULL(SUM(amount), 0) FROM payments WHERE invoice_id = i.id) AS paid
          FROM invoices i WHERE i.customer_id = ? ORDER BY i.id DESC`,
       id

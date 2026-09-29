@@ -211,6 +211,7 @@ export const GUIDES = [
     ],
     rules: [
       'A manager can delete an invoice until it has a payment; after that it is voided instead.',
+      'Money is kept to the cent: each line is rounded to the cent, the total is their sum, and an invoice is paid once its payments cover that (half a cent either way is settled). An invoice must come to more than $0.',
       'Files on an invoice — **Attach photo / PDF** — are a manager’s to add; staff attach receipts to their own expenses.',
     ],
   },
