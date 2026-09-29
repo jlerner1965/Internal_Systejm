@@ -31,7 +31,7 @@ const HOW = {
   ],
   website: [
     'Settings → Notify → The website form → Copy the key.',
-    'In Vercel, the project that serves www.aragocorminerals.com → Settings → Environment Variables → add INTERNAL_LEADS_KEY with that key, for Production and Preview.',
+    'In Vercel (team ARProject), the project aragocor-buddy-finder — the one that serves www.aragocorminerals.com → Settings → Environment Variables → add INTERNAL_LEADS_KEY with that key, as Sensitive, for Production and Preview.',
     'Deployments → the latest → ⋯ → Redeploy. Then send the website’s contact form a test — it ticks this off.',
   ],
   analytics: [
@@ -45,9 +45,9 @@ const HOW = {
     'In the list of scripts, set its Frequency to Daily.',
   ],
   ads_actions: [
-    'Google Ads → Goals → Conversions → + New conversion action → Import → Track conversions from clicks: one for each name listed on Marketing → Google Ads (Connect Google Ads, or Script & settings).',
-    'Google Ads → Admin → Account settings → Auto-tagging: on.',
-    'This ticks itself after the script’s next run.',
+    'Nothing to do by hand: on its first real run (a Preview changes nothing) the script makes the four conversion actions and turns auto-tagging on.',
+    'It makes them secondary, so nothing changes in the bidding. When you are ready, make Qualified lead primary: Google Ads → Goals → Conversions → Summary → the action → Edit settings → Goal and action optimization.',
+    'If a name here differs from a conversion action you already have, change it on Marketing → Google Ads (Script & settings) to match. This ticks itself after the script’s next run.',
   ],
   backups: [
     'Nothing to do: a copy is made every night by itself.',

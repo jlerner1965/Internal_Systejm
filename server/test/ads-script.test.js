@@ -70,6 +70,21 @@ test('the Google Ads script: uploads won business once, finds the click’s camp
   const queries = [];
   const iter = (rows) => { let i = 0; return { hasNext: () => i < rows.length, next: () => rows[i++] }; };
   let preview = false;
+  // The account as the script finds it, and what it asks Google to change.
+  const state = {
+    autoTagging: true,
+    actions: [
+      { name: 'AragoCor - Qualified lead', type: 'UPLOAD_CLICKS', status: 'ENABLED' },
+      { name: 'AragoCor - Sample shipped', type: 'UPLOAD_CLICKS', status: 'ENABLED' },
+      { name: 'AragoCor - Quote accepted', type: 'UPLOAD_CLICKS', status: 'ENABLED' },
+      // Named right, but a website tag — not an import the uploads can go to.
+      { name: 'AragoCor - Customer paid', type: 'WEBPAGE', status: 'ENABLED' },
+      { name: 'Contact form (GA4)', type: 'GOOGLE_ANALYTICS_4_CUSTOM', status: 'ENABLED' },
+    ],
+    refuse: [], // categories Google turns down, or a name it refuses outright
+  };
+  const mutations = [];
+  const result = (ok, message, name = null) => ({ isSuccessful: () => ok, getErrorMessages: () => (ok ? [] : [message]), getResourceName: () => name });
   const google = {
     AdsApp: {
       currentAccount: () => ({ getCustomerId: () => '123-456-7890', getName: () => 'AragoCor Minerals', getCurrencyCode: () => 'USD', getTimeZone: () => ZONE }),
@@ -102,17 +117,8 @@ test('the Google Ads script: uploads won business once, finds the click’s camp
             { searchTermView: { searchTerm: 'free sand' }, campaign: { name: 'Aquaculture — search' }, metrics: { impressions: '300', clicks: '20', costMicros: '70000000', conversions: 0 } },
           ]);
         }
-        if (/FROM customer$/.test(q.trim())) return iter([{ customer: { autoTaggingEnabled: true } }]);
-        if (/FROM conversion_action/.test(q)) {
-          return iter([
-            { conversionAction: { name: 'AragoCor - Qualified lead', type: 'UPLOAD_CLICKS', status: 'ENABLED' } },
-            { conversionAction: { name: 'AragoCor - Sample shipped', type: 'UPLOAD_CLICKS', status: 'ENABLED' } },
-            { conversionAction: { name: 'AragoCor - Quote accepted', type: 'UPLOAD_CLICKS', status: 'ENABLED' } },
-            // Named right, but a website tag — not an import the uploads can go to.
-            { conversionAction: { name: 'AragoCor - Customer paid', type: 'WEBPAGE', status: 'ENABLED' } },
-            { conversionAction: { name: 'Contact form (GA4)', type: 'GOOGLE_ANALYTICS_4_CUSTOM', status: 'ENABLED' } },
-          ]);
-        }
+        if (/FROM customer$/.test(q.trim())) return iter([{ customer: { autoTaggingEnabled: state.autoTagging } }]);
+        if (/FROM conversion_action/.test(q)) return iter(state.actions.map((a) => ({ conversionAction: { ...a } })));
         if (/FROM click_view/.test(q)) {
           const day = q.match(/segments\.date = '(\d{4}-\d{2}-\d{2})'/)[1];
           return iter(day !== clickDay ? [] : [
@@ -121,6 +127,21 @@ test('the Google Ads script: uploads won business once, finds the click’s camp
           ]);
         }
         throw new Error(`unexpected query: ${q}`);
+      },
+      mutate: (op) => {
+        mutations.push(JSON.parse(JSON.stringify(op)));
+        if (op.conversionActionOperation) {
+          const a = op.conversionActionOperation.create;
+          if (state.refuse.includes(a.category) || state.refuse.includes(a.name)) return result(false, `Google refused ${a.category}`);
+          if (state.actions.some((x) => x.name === a.name)) return result(false, 'DUPLICATE_NAME');
+          state.actions.push({ name: a.name, type: a.type, status: a.status });
+          return result(true, null, `customers/1234567890/conversionActions/${state.actions.length}`);
+        }
+        if (op.customerOperation) {
+          state.autoTagging = op.customerOperation.update.autoTaggingEnabled;
+          return result(true, null, op.customerOperation.update.resourceName);
+        }
+        throw new Error(`unexpected mutate: ${JSON.stringify(op)}`);
       },
     },
     UrlFetchApp: {
@@ -184,6 +205,64 @@ test('the Google Ads script: uploads won business once, finds the click’s camp
   assert.equal(uploads.length, 0);
   assert.equal(call('GET', '/ads/status').conversions.pending, 1, 'still waiting for a real run');
   assert.match(google.logs.join('\n'), /A preview does not upload them/);
+
+  // Nothing was missing, so nothing was changed in the account.
+  assert.equal(mutations.length, 0, 'what is already there is left as it is');
+
+  // A new account: no conversion actions for the uploads, auto-tagging off.
+  // A preview only says what the first real run will do.
+  state.actions = [{ name: 'Contact form (GA4)', type: 'GOOGLE_ANALYTICS_4_CUSTOM', status: 'ENABLED' }];
+  state.autoTagging = false;
+  google.logs.length = 0;
+  vm.runInContext('main()', google);
+  assert.equal(mutations.length, 0, 'a preview changes nothing');
+  assert.match(google.logs.join('\n'), /The first real run makes the conversion action "AragoCor - Qualified lead"/);
+  assert.match(google.logs.join('\n'), /The first real run turns auto-tagging on/);
+
+  // The real run makes the four — imports of clicks, secondary, so nothing
+  // changes what Google bids for — and turns auto-tagging on. Google takes
+  // hours before a new action takes uploads, so the conversion waits a day.
+  preview = false;
+  uploads.length = 0;
+  vm.runInContext('main()', google);
+  const made = mutations.filter((m) => m.conversionActionOperation).map((m) => m.conversionActionOperation.create);
+  assert.deepEqual(made.map((a) => a.name), ['AragoCor - Qualified lead', 'AragoCor - Sample shipped', 'AragoCor - Quote accepted', 'AragoCor - Customer paid']);
+  for (const a of made) {
+    assert.deepEqual([a.type, a.status, a.primaryForGoal, a.countingType, a.clickThroughLookbackWindowDays], ['UPLOAD_CLICKS', 'ENABLED', false, 'ONE_PER_CLICK', 90]);
+    assert.equal(a.valueSettings.defaultCurrencyCode, 'USD');
+  }
+  assert.deepEqual(made.map((a) => [a.category, a.valueSettings.alwaysUseDefaultValue]),
+    [['QUALIFIED_LEAD', true], ['QUALIFIED_LEAD', true], ['CONVERTED_LEAD', false], ['CONVERTED_LEAD', false]],
+    'a quote or an invoice brings its amount; a lead or a sample has none');
+  assert.deepEqual(mutations.find((m) => m.customerOperation).customerOperation,
+    { update: { resourceName: 'customers/1234567890', autoTaggingEnabled: true }, updateMask: 'autoTaggingEnabled' });
+  assert.equal(uploads.length, 0, 'held for tomorrow');
+  assert.equal(call('GET', '/ads/status').conversions.pending, 1);
+  assert.match(google.logs.at(-1), /set up in Google Ads: made the conversion action "AragoCor - Qualified lead"; .*"AragoCor - Customer paid"; turned auto-tagging on/);
+  assert.equal(call('GET', '/setup').items.find((i) => i.key === 'ads_actions').state, 'done');
+
+  // The day after, there is nothing to make, and the conversion goes.
+  mutations.length = 0;
+  vm.runInContext('main()', google);
+  assert.equal(mutations.length, 0);
+  assert.equal(uploads.find((u) => u.forConversions)?.rows.length, 1);
+  assert.equal(call('GET', '/ads/status').conversions.pending, 0);
+
+  // An account where Google will not take the category: made as Other. One
+  // it refuses outright is reported, and the others are still made.
+  state.actions = [];
+  state.refuse = ['QUALIFIED_LEAD', 'AragoCor - Quote accepted'];
+  mutations.length = 0;
+  vm.runInContext('main()', google);
+  const tried = mutations.map((m) => m.conversionActionOperation.create).map((a) => `${a.name}: ${a.category}`);
+  assert.deepEqual(tried, [
+    'AragoCor - Qualified lead: QUALIFIED_LEAD', 'AragoCor - Qualified lead: DEFAULT',
+    'AragoCor - Sample shipped: QUALIFIED_LEAD', 'AragoCor - Sample shipped: DEFAULT',
+    'AragoCor - Quote accepted: CONVERTED_LEAD', 'AragoCor - Quote accepted: DEFAULT',
+    'AragoCor - Customer paid: CONVERTED_LEAD',
+  ]);
+  assert.deepEqual(state.actions.map((a) => a.name), ['AragoCor - Qualified lead', 'AragoCor - Sample shipped', 'AragoCor - Customer paid']);
+  assert.match(google.logs.at(-1), /1 problem: Making the conversion action "AragoCor - Quote accepted": Google refused CONVERTED_LEAD/);
 
   // A wrong key stops it with the system's answer in Google's log.
   const wrong = vm.createContext({ ...google });

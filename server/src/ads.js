@@ -20,10 +20,10 @@ const keys = require('./keys');
 const { setting, setSetting } = require('./notify');
 
 const MILESTONES = [
-  { key: 'qualified', label: 'Qualified lead', hint: 'A sample requested for them, or marked qualified by hand', default: 'AragoCor - Qualified lead' },
-  { key: 'sample_shipped', label: 'Sample shipped', hint: 'A sample went out to them', default: 'AragoCor - Sample shipped' },
-  { key: 'quote_accepted', label: 'Quote accepted', hint: 'They said yes to a quote — its amount is the value', default: 'AragoCor - Quote accepted' },
-  { key: 'customer_paid', label: 'Customer paid', hint: 'Their first invoice paid in full — its total is the value', default: 'AragoCor - Customer paid' },
+  { key: 'qualified', label: 'Qualified lead', hint: 'A sample requested for them, or marked qualified by hand', default: 'AragoCor - Qualified lead', category: 'QUALIFIED_LEAD', valued: false },
+  { key: 'sample_shipped', label: 'Sample shipped', hint: 'A sample went out to them', default: 'AragoCor - Sample shipped', category: 'QUALIFIED_LEAD', valued: false },
+  { key: 'quote_accepted', label: 'Quote accepted', hint: 'They said yes to a quote — its amount is the value', default: 'AragoCor - Quote accepted', category: 'CONVERTED_LEAD', valued: true },
+  { key: 'customer_paid', label: 'Customer paid', hint: 'Their first invoice paid in full — its total is the value', default: 'AragoCor - Customer paid', category: 'CONVERTED_LEAD', valued: true },
 ];
 const MILESTONE_KEYS = MILESTONES.map((m) => m.key);
 // Google accepts a conversion up to 90 days after the click.
@@ -108,7 +108,9 @@ function pending() {
       ORDER BY la.click_at DESC LIMIT 200`
   );
   // The script looks each click up on its day in the account's time zone.
-  return { conversions, clicks };
+  // It makes any of these conversion actions the account does not have yet.
+  const actions = MILESTONES.map((m) => ({ name: names[m.key], category: m.category, valued: m.valued }));
+  return { conversions, clicks, actions };
 }
 
 const text = (v, n) => (v == null ? null : String(v).slice(0, n));
@@ -207,7 +209,9 @@ function cleanPush(body) {
         .map((c) => ({ name: text(c.name, 200), type: text(c.type, 40), status: text(c.status, 20) }))
       : null,
   } : null;
-  return { days, terms, clicks, sent, account, errors: Array.isArray(b.errors) ? b.errors.slice(0, 20).map((e) => text(e, 300)) : [] };
+  // What the script set up in the account on this run (conversion actions made, auto-tagging turned on).
+  const changes = (Array.isArray(b.changes) ? b.changes : []).filter((c) => typeof c === 'string' && c.trim()).slice(0, 10).map((c) => text(c.trim(), 200));
+  return { days, terms, clicks, sent, account, changes, errors: Array.isArray(b.errors) ? b.errors.slice(0, 20).map((e) => text(e, 300)) : [] };
 }
 
 /** POST /api/ads/sync — store what the script found. */
@@ -226,6 +230,7 @@ function store(body) {
   if (p.sent.length) run(SENT_SQL, JSON.stringify(p.sent));
   if (p.account) setSetting('ads_account', JSON.stringify(p.account), null);
   const message = `${p.days.length} campaign-days, ${p.terms.length} search terms, ${p.clicks.length} clicks matched, ${p.sent.length} conversions uploaded`
+    + (p.changes.length ? ` · set up in Google Ads: ${p.changes.join('; ')}` : '')
     + (p.errors.length ? ` · ${p.errors.length} problem${p.errors.length === 1 ? '' : 's'}: ${p.errors[0]}` : '');
   run(`INSERT INTO sync_runs (source, ok, message) VALUES ('google_ads', ?, ?)`, p.errors.length ? 0 : 1, message);
   return { ok: true, message };

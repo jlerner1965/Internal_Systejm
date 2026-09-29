@@ -27,7 +27,7 @@ Two things run outside the Worker:
 - **The Google Ads script**, once a day inside the Google Ads account. It sends
   spend, search terms and click details, and uploads won business as offline
   conversions. See Marketing → Google Ads → the connection card.
-- **The website** (aragocor-site on Vercel). It forwards every form lead as it
+- **The website** (aragocor-site, deployed by the Vercel project aragocor-buddy-finder). It forwards every form lead as it
   arrives, with where it came from.
 
 On a self-hosted Express server (`server/`), all of these run every six hours
@@ -44,9 +44,9 @@ the steps left in **Needs you** on the dashboard.
 | What | Where | Who |
 |---|---|---|
 | Mail: the Resend key and the sender address | Settings → Notify | a manager |
-| The website's forwarding key: copy it into the aragocor-site project on Vercel as `INTERNAL_LEADS_KEY` | Settings → Notify → the website key | an admin, plus Vercel access |
+| The website's forwarding key: copy it into Vercel as `INTERNAL_LEADS_KEY` — team ARProject, project **aragocor-buddy-finder** (it builds aragocor-site and serves www.aragocorminerals.com) — then redeploy | Settings → Notify → the website key | an admin, plus Vercel access |
 | Google Analytics: upload the service-account key file (the GA4 property, 555034543, is preset) | Marketing → Website analytics | a manager |
-| Google Ads: the four conversion actions, auto-tagging, and the script set to run daily | Marketing → Google Ads → Connect Google Ads | a manager, plus Google Ads access |
+| Google Ads: the script pasted in and set to run daily. On its first run it makes the four conversion actions (secondary: reported, not bid for, until you make one primary) and turns auto-tagging on | Marketing → Google Ads → Connect Google Ads | a manager, plus Google Ads access |
 | Team chat (optional): a Slack, Google Chat, Teams or Discord webhook | Settings → Notify | a manager |
 | Each person: their email (for mentions, the digest, and replies to quotes they send) and the app on their phone | Their profile (their name, bottom of the menu) | everyone |
 | Every demo password changed | Settings → Users & Access | an admin |

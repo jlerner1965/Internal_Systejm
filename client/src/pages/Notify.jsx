@@ -365,8 +365,8 @@ export default function Notify() {
             <p className="guide-summary">
               Every submission to the website’s contact form becomes a lead on <strong>Leads &amp; customers</strong>, with what they
               wrote on its timeline, and whoever ticked <strong>A new lead arrives</strong> gets an email. aragocorminerals.com sends
-              here once this key is its <code>INTERNAL_LEADS_KEY</code> (Vercel → the site’s project → Settings → Environment
-              Variables, then redeploy). Any other form tool that can send a web request works too, as JSON or a plain form post.
+              here once this key is its <code>INTERNAL_LEADS_KEY</code> (Vercel → team ARProject → the project aragocor-buddy-finder → Settings →
+              Environment Variables, as Sensitive, then redeploy). Any other form tool that can send a web request works too, as JSON or a plain form post.
             </p>
             <dl className="kv">
               <dt>Post to</dt><dd><code>{inbound.data.url}</code></dd>
