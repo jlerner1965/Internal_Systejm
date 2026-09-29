@@ -37,6 +37,19 @@ export async function setManual(key, done, user) {
   return true;
 }
 
+// How the website comes in: 'vercel', 'vercel+key' (its token, with the key
+// beside it), 'key' (before it said, always the key), or null if it never
+// has. Once it has come in signed, the key speaks for it no more: a lead with
+// the key alone is another form tool's, or anyone's who read the key on
+// Vercel, and must not say the website has stopped signing. And the key it
+// sent beside its token no longer works once a new one is made after it.
+export function wayIn(f) {
+  const via = f.inboundVia || (f.inboundLast || f.inboundCheckedAt ? 'key' : null);
+  const viaAt = f.inboundCheckedAt || f.inboundLast;
+  if (via === 'vercel+key') return f.inboundKeyAt && f.inboundKeyAt > viaAt ? 'vercel' : via;
+  return f.inboundSignedSince ? 'vercel' : via;
+}
+
 /**
  * The checks, from what each one reads. Kept apart from the reading so the
  * Worker's port shares the words exactly: `facts` is plain data.
@@ -67,18 +80,20 @@ export function composeSetup(f) {
   });
 
   // The website reaches here: a lead, or its daily check. It proves itself with
-  // a token Vercel signs; the key only matters if that is how it last came in
-  // (its check says, once there is one: only the website makes it). Signed, the
-  // key it had before must go — deleted on Vercel and replaced here — or any
-  // preview deployment can still get in with it. And the check comes every
-  // morning: a morning can be missed, two in a row cannot.
+  // a token Vercel signs; the key only matters if it has never come in signed
+  // (wayIn). Signed, the key it had before must go — deleted on Vercel and
+  // replaced here — or any preview deployment can still get in with it: while
+  // it still sends it beside the token, or the key is older than its first
+  // signed request. And the check comes every morning: a morning can be
+  // missed, two in a row cannot.
   const heard = [f.inboundLast, f.inboundCheckedAt].filter(Boolean).sort().pop() || null;
   const viaAt = f.inboundCheckedAt || f.inboundLast;
-  const signed = f.inboundVia === 'vercel' || f.inboundVia === 'vercel+key';
+  const via = wayIn(f);
+  const signed = via === 'vercel' || via === 'vercel+key';
   const rotatedSince = heard && !signed && f.inboundKeyAt && f.inboundKeyAt > viaAt;
   const quietSite = f.inboundCheckedAt && hoursSince(f.inboundCheckedAt) > 50;
-  const keyOnVercel = f.inboundVia === 'vercel+key';
-  const oldKey = signed && f.inboundSignedSince && f.inboundKeyAt && f.inboundKeyAt < f.inboundSignedSince;
+  const keyOnVercel = via === 'vercel+key';
+  const oldKey = f.inboundSignedSince && f.inboundKeyAt && f.inboundKeyAt < f.inboundSignedSince;
   add({
     key: 'website', group: 'essentials', title: 'Website leads arrive', link: '/notify', link_label: 'Settings → Notify',
     state: !heard ? 'todo' : rotatedSince || quietSite || keyOnVercel || oldKey ? 'warn' : 'done',
@@ -193,10 +208,12 @@ export function composeSetup(f) {
 const envSender = () => { try { return currentEnv().NOTIFY_FROM || null; } catch { return null; } };
 
 // When the website last came in with a lead and with its daily check, how it
-// proved itself, and when it first came in signed by Vercel. The way is the
-// check's whenever there is one: only the website makes it, while a lead may
-// be another form tool's, with the key. One query.
-const INBOUND_SQL = `SELECT key, value FROM settings WHERE key IN ('inbound_last_at', 'inbound_last_via', 'inbound_checked_at', 'inbound_checked_via', 'inbound_signed_since')`;
+// proved itself, when it first came in signed by Vercel, and when the key was
+// made (never the key itself). The way is the check's whenever there is one:
+// only the website's signed check is noted, while a lead may be another form
+// tool's, with the key. One query.
+const INBOUND_SQL = `SELECT key, value FROM settings WHERE key IN ('inbound_last_at', 'inbound_last_via', 'inbound_checked_at', 'inbound_checked_via', 'inbound_signed_since')
+  UNION ALL SELECT 'inbound_key_at', updated_at FROM settings WHERE key = 'inbound_key'`;
 export function inboundFacts(rows) {
   const s = Object.fromEntries(rows.map((r) => [r.key, r.value]));
   const last = s.inbound_last_at || null;
@@ -206,22 +223,17 @@ export function inboundFacts(rows) {
     inboundCheckedAt: checked,
     inboundVia: (checked ? s.inbound_checked_via : s.inbound_last_via) || null,
     inboundSignedSince: s.inbound_signed_since || null,
+    inboundKeyAt: s.inbound_key_at || null,
   };
 }
 
-// How the website last came in — 'vercel', 'vercel+key' or 'key' (before it
-// said, always the key) — or null if it never has. Settings → Notify says from
-// this whether the website uses the key.
-function viaOf(f) {
-  return f.inboundVia || (f.inboundLast || f.inboundCheckedAt ? 'key' : null);
-}
-export const websiteVia = async () => viaOf(inboundFacts(await all(INBOUND_SQL)));
+// Settings → Notify says from this whether the website uses the key.
+export const websiteVia = async () => wayIn(inboundFacts(await all(INBOUND_SQL)));
 
 export async function setupStatus(user) {
-  const [lastMail, lastSent, inboundKey, mailKey, sender, recipients, inbound, ga, adsStatus, stored, team, marks, chat, me] = await Promise.all([
+  const [lastMail, lastSent, mailKey, sender, recipients, inbound, ga, adsStatus, stored, team, marks, chat, me] = await Promise.all([
     get(`SELECT status, error, created_at FROM notifications WHERE status IN ('sent', 'failed') ORDER BY id DESC LIMIT 1`),
     get(`SELECT created_at FROM notifications WHERE status = 'sent' ORDER BY id DESC LIMIT 1`),
-    get(`SELECT updated_at FROM settings WHERE key = 'inbound_key'`),
     keys.keyValue('resend_api_key'),
     notify.setting('notify_from'),
     notify.recipients(),
@@ -241,7 +253,6 @@ export async function setupStatus(user) {
     lastSent: lastSent?.created_at || null,
     recipients: recipients.filter((r) => r.active),
     ...inboundFacts(inbound),
-    inboundKeyAt: inboundKey?.updated_at || null,
     ga,
     ads: adsStatus,
     latestBackup: stored[0]?.day || null,

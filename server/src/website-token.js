@@ -30,6 +30,7 @@ const MAX_TOKEN = 8192;
 const SKEW_S = 60; // clocks may disagree by a minute
 const KEYS_KEPT_MS = 60 * 60e3; // Vercel's keys are kept an hour,
 const REFETCH_MS = 60e3; // and fetched again for a kid they lack at most once a minute
+const RETRY_MS = 5e3; // after a fetch that failed; twice as long after each one in a row, up to the minute
 const FETCH_TIMEOUT_MS = 2e3; // well inside the website's own 5 s, so the key can still answer
 const MIN_RSA_BITS = 2048;
 const SEGMENTS = /^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/;
@@ -94,6 +95,7 @@ function readKeys(jwks) {
 function createVerifier({ fetch: fetchFn = (...a) => fetch(...a), now = Date.now, config = () => websiteConfig() } = {}) {
   let jwks = null; // { issuer, at, keys: Map(kid → KeyObject | null) }
   let fetchedAt = -Infinity; // when a fetch last went out
+  let failures = 0; // and how many in a row have not come back with keys
   let inflight = null; // the fetch under way, which every request waiting on the keys shares
 
   // From the configured issuer's own address, never one the token names.
@@ -109,19 +111,22 @@ function createVerifier({ fetch: fetchFn = (...a) => fetch(...a), now = Date.now
   }
 
   const fresh = (issuer) => (jwks && jwks.issuer === issuer && now() - jwks.at < KEYS_KEPT_MS ? jwks : null);
+  const wait = (kept) => (kept ? REFETCH_MS : failures ? Math.min(RETRY_MS * 2 ** (failures - 1), REFETCH_MS) : 0);
 
   async function keyFor(issuer, kid) {
     const kept = fresh(issuer);
     if (kept?.keys.has(kid)) return kept.keys.get(kid);
     if (!inflight) {
-      // None yet, an hour old, or the last fetch failed: fetch them. Kept, but
-      // not this kid (Vercel rotates its keys): fetch again — once a minute at
-      // most, so made-up kids cannot become a stream of requests to Vercel.
+      // None yet, or an hour old: fetch them. Kept, but not this kid (Vercel
+      // rotates its keys): fetch again — once a minute at most, so made-up kids
+      // cannot become a stream of requests to Vercel. Nor can they while
+      // Vercel fails: after a fetch that did, the next waits 5 s, then longer.
       const t = now();
-      if (kept && t - fetchedAt < REFETCH_MS) return null;
+      if (t - fetchedAt < wait(kept)) return null;
       fetchedAt = t;
+      failures += 1; // until it comes back with keys
       inflight = fetchKeys(issuer)
-        .then((keys) => { if (keys) jwks = { issuer, at: t, keys }; })
+        .then((keys) => { if (keys) { jwks = { issuer, at: t, keys }; failures = 0; } })
         .finally(() => { inflight = null; });
     }
     // A request that comes in while they are fetched waits for them too.

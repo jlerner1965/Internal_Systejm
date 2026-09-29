@@ -326,10 +326,15 @@ export async function noteInboundArrival(via = 'key') {
   if (signedVia(via)) await run(NOTE_SIGNED_SQL);
 }
 
-/** The website's daily check came in (POST /api/inbound/check): it reaches here, and nothing is made. */
+/**
+ * The website's daily check came in (POST /api/inbound/check): it reaches
+ * here, and nothing is made. Noted only when signed: the key alone could be
+ * anyone's who read it on Vercel, and must not say how the website comes in.
+ */
 export async function noteInboundCheck(via) {
+  if (!signedVia(via)) return;
   await run(NOTE_INBOUND_SQL, 'inbound_checked_at', 'inbound_checked_via', via);
-  if (signedVia(via)) await run(NOTE_SIGNED_SQL);
+  await run(NOTE_SIGNED_SQL);
 }
 
 export async function rotateInboundKey(userId) {

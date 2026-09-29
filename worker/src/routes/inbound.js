@@ -1,6 +1,6 @@
 // The way in for the website — the Worker port of server/src/routes/inbound.js.
 // The website proves itself with the token Vercel signs (website-token.js);
-// other form tools with the key.
+// other form tools with the key. Only a signed check is noted (leads.js).
 import { Hono } from 'hono';
 import * as leads from '../leads.js';
 import { verifyWebsiteToken } from '../website-token.js';

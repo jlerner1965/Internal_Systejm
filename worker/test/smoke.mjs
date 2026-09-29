@@ -1091,10 +1091,40 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
     assert.equal(keys.calls.length, 2);
     // A fetch that failed does not keep the website out for a minute.
     let down = true;
-    const flaky = createVerifier({ fetch: async (...a) => { if (down) throw new Error('offline'); return keys(...a); }, now: () => NOW });
+    const later = { t: NOW };
+    const flaky = createVerifier({ fetch: async (...a) => { if (down) throw new Error('offline'); return keys(...a); }, now: () => later.t });
     assert.equal(await flaky.verify(token), null);
     down = false;
-    assert.ok(await flaky.verify(token), 'the next request tries again at once');
+    later.t += 5e3;
+    assert.ok(await flaky.verify(token), 'it tries again five seconds on');
+    // Nor, while Vercel fails, can tokens anyone can write become a stream of
+    // fetches: 5 s after a failure, twice as long each time, to a minute.
+    const failing = async (url) => { failing.calls.push(String(url)); return new Response('down', { status: 503 }); };
+    failing.calls = [];
+    const when = { t: NOW };
+    const refusing = createVerifier({ fetch: failing, now: () => when.t });
+    const forged = (i) => `${b64({ typ: 'JWT', alg: 'RS256', kid: `forged-${i}` })}.${b64(claims({}, when.t))}.${'A'.repeat(342)}`;
+    for (let i = 0; i < 100; i++) assert.equal(await refusing.verify(forged(i)), null);
+    assert.equal(failing.calls.length, 1, 'one fetch for a hundred forged tokens');
+    for (const [gap, calls] of [[4e3, 1], [1e3, 2], [9e3, 2], [1e3, 3], [20e3, 4], [40e3, 5], [59e3, 5], [1e3, 6], [60e3, 7]]) {
+      when.t += gap;
+      for (let i = 0; i < 20; i++) assert.equal(await refusing.verify(forged(i)), null);
+      assert.equal(failing.calls.length, calls, `${calls} fetches by ${(when.t - NOW) / 1e3} s`);
+    }
+    // The website's own tokens too, once the keys it had are an hour old.
+    down = false;
+    let fetches = 0;
+    const aged = { t: NOW };
+    const lapsing = createVerifier({ fetch: async (...a) => { fetches += 1; return down ? new Response('down', { status: 503 }) : keys(...a); }, now: () => aged.t });
+    assert.ok(await lapsing.verify(token));
+    down = true;
+    aged.t += 61 * 60e3;
+    const own = sign(claims({}, aged.t));
+    for (let i = 0; i < 100; i++) assert.equal(await lapsing.verify(own), null);
+    assert.equal(fetches, 2, 'one fetch for a hundred of the website’s own');
+    down = false;
+    aged.t += 5e3;
+    assert.ok(await lapsing.verify(own), 'and in again seconds after Vercel is back');
     // One that hangs gives up in two seconds, well inside the website's own five.
     const hung = createVerifier({ fetch: (url, { signal }) => new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason))), now: () => NOW });
     const started = Date.now();
@@ -1138,7 +1168,10 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.match(setting('inbound_checked_at'), /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
   assert.equal(setting('inbound_checked_via'), 'vercel');
   const { key } = (await call('GET', '/api/notify/inbound', { cookie: shane })).data;
+  raw.prepare(`UPDATE settings SET value = datetime('now', '-1 hours') WHERE key = 'inbound_checked_at'`).run();
+  const checkedAt = setting('inbound_checked_at');
   assert.deepEqual(await (await post('check', {}, { 'X-Inbound-Key': key })).json(), { ok: true, via: 'key' });
+  assert.deepEqual([setting('inbound_checked_at'), setting('inbound_checked_via')], [checkedAt, 'vercel'], 'the key alone is answered, and noted nowhere');
   useVerifier(createVerifier({ fetch: async () => { throw new Error('offline'); } }));
   assert.equal((await post('check', undefined, bearer())).status, 401, 'Vercel out of reach: refused, not an error');
   useVerifier(createVerifier({ fetch: jwksFetch() }));
@@ -1152,6 +1185,18 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   let site = await siteItem();
   assert.deepEqual([site.state, site.how], ['warn', 'website_old_key']);
   assert.equal(site.detail, 'INTERNAL_LEADS_KEY is still set on Vercel — delete it there, then make a new key');
+  // Whoever read that key on Vercel cannot check in with it to clear the warning.
+  const keyOnly = () => post('check', {}, { 'X-Inbound-Key': current });
+  assert.deepEqual(await (await keyOnly()).json(), { ok: true, via: 'key' });
+  assert.deepEqual(await siteItem(), site, 'the key alone clears nothing');
+  assert.equal((await call('GET', '/api/notify/inbound', { cookie: shane })).data.website_via, 'vercel+key');
+  // Deleted on Vercel and a new key made, hours after the check: done at once,
+  // with no second new key asked for.
+  raw.prepare(`UPDATE settings SET value = datetime('now', '-3 hours') WHERE key = 'inbound_checked_at'`).run();
+  await call('POST', '/api/notify/inbound/rotate', { cookie: shane, body: {} });
+  site = await siteItem();
+  assert.equal(site.state, 'done', 'without waiting for the next morning’s check');
+  assert.equal((await call('GET', '/api/notify/inbound', { cookie: shane })).data.website_via, 'vercel');
   // Deleted there, but the key from before the token still works.
   raw.prepare(`UPDATE settings SET value = datetime('now', '-1 days') WHERE key = 'inbound_signed_since'`).run();
   raw.prepare(`UPDATE settings SET updated_at = datetime('now', '-2 days') WHERE key = 'inbound_key'`).run();
@@ -1159,6 +1204,10 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   site = await siteItem();
   assert.deepEqual([site.state, site.how], ['warn', 'website_old_key']);
   assert.match(site.detail, /The website no longer needs the key, but the one it had still works/);
+  const { key: old } = (await call('GET', '/api/notify/inbound', { cookie: shane })).data;
+  assert.equal((await post('check', {}, { 'X-Inbound-Key': old })).status, 200);
+  assert.deepEqual(await siteItem(), site, 'nor this one');
+  assert.equal((await call('GET', '/api/notify/inbound', { cookie: shane })).data.website_via, 'vercel');
 
   // Setup ticks on the check once the key is new, and a new key asks nothing of a Vercel-signed website.
   raw.prepare(`UPDATE settings SET value = datetime('now', '-2 hours') WHERE key = 'inbound_last_at'`).run();
@@ -1168,9 +1217,10 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.equal(website.state, 'done');
   assert.equal(website.at_label, 'last heard from');
   assert.match(website.detail, /Vercel signs each request, so there is no key to keep in step/);
+  // Signed once, it is never asked to put a key back on Vercel, whatever way was last noted.
   raw.prepare(`UPDATE settings SET value = 'key' WHERE key = 'inbound_checked_via'`).run();
-  assert.equal((await siteItem()).state, 'warn', 'with the key, the same change needs a look');
-  assert.equal((await call('GET', '/api/notify/inbound', { cookie: shane })).data.website_via, 'key', 'and Notify says the website uses it');
+  assert.equal((await siteItem()).state, 'done');
+  assert.equal((await call('GET', '/api/notify/inbound', { cookie: shane })).data.website_via, 'vercel');
   raw.prepare(`UPDATE settings SET value = 'vercel' WHERE key = 'inbound_checked_via'`).run();
   // The morning check stops coming: two days without it needs a look.
   raw.prepare(`UPDATE settings SET value = datetime('now', '-3 days') WHERE key = 'inbound_checked_at'`).run();

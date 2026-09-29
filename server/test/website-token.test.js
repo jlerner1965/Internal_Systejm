@@ -18,7 +18,7 @@ delete process.env.RESEND_API_KEY;
 for (const k of ['WEBSITE_OIDC_ISSUER', 'WEBSITE_OIDC_AUDIENCE', 'WEBSITE_OIDC_SUBJECTS', 'WEBSITE_OIDC_OWNER_ID', 'WEBSITE_OIDC_PROJECT_IDS']) delete process.env[k];
 
 const { app } = require('../src/app');
-const { get } = require('../src/db');
+const { get, run } = require('../src/db');
 const { DEFAULTS, websiteConfig, createVerifier, useVerifier } = require('../src/website-token');
 const { KID, pair, publicKey, b64, jwkOf, claims, sign, jwksFetch } = require('./vercel-oidc');
 
@@ -199,14 +199,48 @@ test('requests that come in while the keys are fetched wait for them: one fetch 
   assert.equal(vercel.calls.length, 3, 'one fetch for both');
 });
 
-test('a fetch that failed does not keep the website out for a minute: the next request tries again', async () => {
+test('a fetch that failed does not keep the website out for a minute: it tries again in seconds', async () => {
   let down = true;
   const vercel = jwksFetch();
   const flaky = async (...a) => { if (down) throw new Error('offline'); return vercel(...a); };
-  const { v } = verifier(flaky);
+  const { v, clock } = verifier(flaky);
   assert.equal(await v.verify(sign(good())), null);
   down = false;
-  assert.ok(await v.verify(sign(good())), 'at once, with no minute to wait');
+  clock.t += 5e3;
+  assert.ok(await v.verify(sign(good())), 'five seconds on, with no minute to wait');
+});
+
+test('while Vercel fails, made-up tokens cannot become a stream of fetches: 5 s after a failure, twice as long each time, to a minute', async () => {
+  const down = async (url) => { down.calls.push(String(url)); return new Response('down', { status: 503 }); };
+  down.calls = [];
+  const { v, clock } = verifier(down);
+  // Claims anyone can write, with any kid; only the signature is out of reach.
+  const forged = (i) => `${b64({ typ: 'JWT', alg: 'RS256', kid: `forged-${i}` })}.${b64(claims({}, clock.t))}.${'A'.repeat(342)}`;
+  for (let i = 0; i < 100; i++) assert.equal(await v.verify(forged(i)), null);
+  assert.equal(down.calls.length, 1, 'one fetch for a hundred');
+  for (const [gap, calls] of [[4e3, 1], [1e3, 2], [9e3, 2], [1e3, 3], [20e3, 4], [40e3, 5], [59e3, 5], [1e3, 6], [60e3, 7]]) {
+    clock.t += gap;
+    for (let i = 0; i < 20; i++) assert.equal(await v.verify(forged(i)), null);
+    assert.equal(down.calls.length, calls, `${calls} fetches by ${(clock.t - NOW) / 1e3} s`);
+  }
+});
+
+test('nor once the keys it had are an hour old: the website’s own tokens cost one fetch while Vercel is down', async () => {
+  let down = false;
+  const vercel = jwksFetch();
+  const calls = [];
+  const flaky = async (...a) => { calls.push(a[0]); return down ? new Response('down', { status: 503 }) : vercel(...a); };
+  const { v, clock } = verifier(flaky);
+  assert.ok(await v.verify(sign(good())));
+  down = true;
+  clock.t += 61 * 60e3;
+  const token = sign(claims({}, clock.t));
+  for (let i = 0; i < 100; i++) assert.equal(await v.verify(token), null);
+  assert.equal(calls.length, 2, 'one fetch for a hundred');
+  down = false;
+  clock.t += 5e3;
+  assert.ok(await v.verify(token), 'and in again seconds after Vercel is back');
+  assert.equal(calls.length, 3);
 });
 
 test('a fetch that hangs gives up in two seconds, well inside the website’s own five', async () => {
@@ -315,9 +349,13 @@ test('the website’s daily check makes nothing, and notes that it got through',
   assert.equal(setting('inbound_checked_via'), 'vercel');
   assert.equal(customers(), before, 'no customer, no lead');
 
+  // The key alone gets an answer, and is noted nowhere: anyone who read it on
+  // Vercel could send it, and must not speak for the website.
+  run(`UPDATE settings SET value = datetime('now', '-1 hours') WHERE key = 'inbound_checked_at'`);
+  const at = setting('inbound_checked_at');
   const { key } = await shane('GET', '/notify/inbound');
   assert.deepEqual(await (await post('check', {}, { 'X-Inbound-Key': key })).json(), { ok: true, via: 'key' });
-  assert.equal(setting('inbound_checked_via'), 'key');
+  assert.deepEqual([setting('inbound_checked_at'), setting('inbound_checked_via')], [at, 'vercel']);
   assert.equal(customers(), before);
 });
 
@@ -346,11 +384,13 @@ test('with Vercel’s keys hanging, the key still answers before the website giv
   useVerifier(createVerifier({ fetch: (url, { signal }) => new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason))) }));
   try {
     const { key } = await shane('GET', '/notify/inbound');
+    const was = setting('inbound_checked_via');
     const started = Date.now();
     const r = await post('check', undefined, { ...bearer(), 'X-Inbound-Key': key });
     const took = Date.now() - started;
     assert.deepEqual(await r.json(), { ok: true, via: 'key' });
     assert.ok(took < 3500, `answered after ${took} ms; the website waits 5 s`);
+    assert.equal(setting('inbound_checked_via'), was, 'in on the key alone, it says nothing of how the website comes in');
   } finally {
     useVerifier(createVerifier({ fetch: vercel }));
   }

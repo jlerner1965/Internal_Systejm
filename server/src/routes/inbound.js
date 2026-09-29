@@ -9,7 +9,7 @@
 // key. Other form tools send the key from Settings → Notify (header
 // X-Inbound-Key, or ?key=). POST /api/inbound/check takes either and makes
 // nothing: the website's daily health check, so Setup sees it gets through
-// without a test lead.
+// without a test lead. Only a signed check is noted (leads.js).
 const express = require('express');
 const leads = require('../leads');
 const { verifyWebsiteToken } = require('../website-token');
