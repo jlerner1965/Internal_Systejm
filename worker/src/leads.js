@@ -308,12 +308,33 @@ export async function inboundKey() {
   return rotateInboundKey(null);
 }
 
-/** When the website last got a lead through — Setup checks the form still reaches here. */
-export async function noteInboundArrival() {
-  await run(
-    `INSERT INTO settings (key, value, updated_at) VALUES ('inbound_last_at', datetime('now'), datetime('now'))
-     ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
-  );
+// When the website last got a lead through, and how it proved itself ('vercel',
+// 'vercel+key' or 'key') — Setup checks the form still reaches here. One query
+// for both.
+const NOTE_INBOUND_SQL = `
+  INSERT INTO settings (key, value, updated_at) VALUES (?, datetime('now'), datetime('now')), (?, ?, datetime('now'))
+  ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`;
+// And the first time it came in signed by Vercel: a key made before then may
+// still be on Vercel, where any preview deployment could read it (Setup).
+const NOTE_SIGNED_SQL = `
+  INSERT INTO settings (key, value, updated_at) VALUES ('inbound_signed_since', datetime('now'), datetime('now'))
+  ON CONFLICT (key) DO NOTHING`;
+const signedVia = (via) => via === 'vercel' || via === 'vercel+key';
+
+export async function noteInboundArrival(via = 'key') {
+  await run(NOTE_INBOUND_SQL, 'inbound_last_at', 'inbound_last_via', via);
+  if (signedVia(via)) await run(NOTE_SIGNED_SQL);
+}
+
+/**
+ * The website's daily check came in (POST /api/inbound/check): it reaches
+ * here, and nothing is made. Noted only when signed: the key alone could be
+ * anyone's who read it on Vercel, and must not say how the website comes in.
+ */
+export async function noteInboundCheck(via) {
+  if (!signedVia(via)) return;
+  await run(NOTE_INBOUND_SQL, 'inbound_checked_at', 'inbound_checked_via', via);
+  await run(NOTE_SIGNED_SQL);
 }
 
 export async function rotateInboundKey(userId) {

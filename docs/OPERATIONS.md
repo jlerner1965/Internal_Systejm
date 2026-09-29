@@ -28,7 +28,8 @@ Two things run outside the Worker:
   spend, search terms and click details, and uploads won business as offline
   conversions. See Marketing → Google Ads → the connection card.
 - **The website** (aragocor-site, deployed by the Vercel project aragocor-buddy-finder). It forwards every form lead as it
-  arrives, with where it came from.
+  arrives, with where it came from, and its health check calls in each morning. It proves itself with a token Vercel
+  signs for each request — from production only — so there is no key to copy.
 
 On a self-hosted Express server (`server/`), all of these run every six hours
 from boot. Each is once a day, or once per thing, by itself. The nightly backup
@@ -44,7 +45,7 @@ the steps left in **Needs you** on the dashboard.
 | What | Where | Who |
 |---|---|---|
 | Mail: the Resend key and the sender address | Settings → Notify | a manager |
-| The website's forwarding key: copy it into Vercel as `INTERNAL_LEADS_KEY` — team ARProject, project **aragocor-buddy-finder** (it builds aragocor-site and serves www.aragocorminerals.com) — then redeploy | Settings → Notify → the website key | an admin, plus Vercel access |
+| The website: nothing to copy. It proves itself with a token Vercel signs for each request — production deployments of **aragocor-buddy-finder** (team ARProject; it builds aragocor-site and serves www.aragocorminerals.com) only — and Setup ticks when its morning check comes in. Once it does, one step is left from the days of the key: delete `INTERNAL_LEADS_KEY` in Vercel → aragocor-buddy-finder → Settings → Environment Variables, from every environment, redeploy, then press **New key** on Settings → Notify. Until then any preview deployment — built from any branch — can read the old key and get in with it, and Setup says so. The key on Settings → Notify is then only for other form tools (Wix, Zapier and the like) | Settings → Setup; then Vercel and Settings → Notify, once | an admin, plus Vercel access |
 | Google Analytics: upload the service-account key file (the GA4 property, 555034543, is preset) | Marketing → Website analytics | a manager |
 | Google Ads: the script pasted in and set to run daily. On its first run it makes the four conversion actions (secondary: reported, not bid for, until you make one primary) and turns auto-tagging on | Marketing → Google Ads → Connect Google Ads | a manager, plus Google Ads access |
 | Team chat (optional): a Slack, Google Chat, Teams or Discord webhook | Settings → Notify | a manager |
@@ -63,8 +64,25 @@ the steps left in **Needs you** on the dashboard.
 - **Mail is not arriving.** Settings → Notify → the log shows each send and why
   one failed. The usual causes are a sender domain not verified in Resend, or a
   revoked key.
-- **Website leads stopped appearing.** The key in Settings → Notify must match
-  `INTERNAL_LEADS_KEY` on Vercel. After **Rotate** on that page, update Vercel too.
+- **Website leads stopped appearing.** Open
+  https://www.aragocorminerals.com/api/health and read `checks.internal`: it says
+  whether the site gets through to the system. The site proves itself with a
+  token Vercel signs, so there is no key to match. `out of date` means the
+  system running has not been deployed since it learned to take that token:
+  run **Deploy to Cloudflare** from `main` with `seed: skip` (until then the
+  site needs `INTERNAL_LEADS_KEY` on Vercel). If it reads `refused`, the system
+  refuses the site: look at `WEBSITE_OIDC_ISSUER`, `WEBSITE_OIDC_AUDIENCE` and
+  `WEBSITE_OIDC_SUBJECTS` (Worker variables; the environment on a self-hosted
+  server). Unset, they trust the production deployments of aragocor-buddy-finder
+  in team arp-roject — a renamed team or project needs them set. The team and
+  project ids are checked too (`WEBSITE_OIDC_OWNER_ID`,
+  `WEBSITE_OIDC_PROJECT_IDS`); a rename keeps them, and only a move to another
+  team or project needs them set. Setup turns *Website leads arrive* amber when
+  the morning check has not come in for two days. A preview deployment's form
+  never arrives, on purpose — unless `INTERNAL_LEADS_KEY` is still set on Vercel
+  for Preview, where any branch's code can read it: delete it and press **New
+  key** (Setup warns until both are done). Leads from other form tools use the
+  key on Settings → Notify; after **New key** there, give them the new one.
 - **Google Analytics shows a failed pull.** The service account's email (shown
   on the card) must be a Viewer on the GA4 property.
 - **The latest nightly backup is more than two days old** (Users & Access warns).

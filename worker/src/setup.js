@@ -7,7 +7,7 @@ import * as ga4 from './ga4.js';
 import * as ads from './ads.js';
 import * as hub from './hub.js';
 import * as backups from './backups.js';
-import { get, currentEnv } from './db.js';
+import { get, all, currentEnv } from './db.js';
 import { today } from './validate.js';
 
 const CHAT_NAMES = { slack: 'Slack', google: 'Google Chat', teams: 'Microsoft Teams', discord: 'Discord' };
@@ -35,6 +35,19 @@ export async function setManual(key, done, user) {
   else delete marks[key];
   await notify.setSetting('setup_manual', JSON.stringify(marks), user.id);
   return true;
+}
+
+// How the website comes in: 'vercel', 'vercel+key' (its token, with the key
+// beside it), 'key' (before it said, always the key), or null if it never
+// has. Once it has come in signed, the key speaks for it no more: a lead with
+// the key alone is another form tool's, or anyone's who read the key on
+// Vercel, and must not say the website has stopped signing. And the key it
+// sent beside its token no longer works once a new one is made after it.
+export function wayIn(f) {
+  const via = f.inboundVia || (f.inboundLast || f.inboundCheckedAt ? 'key' : null);
+  const viaAt = f.inboundCheckedAt || f.inboundLast;
+  if (via === 'vercel+key') return f.inboundKeyAt && f.inboundKeyAt > viaAt ? 'vercel' : via;
+  return f.inboundSignedSince ? 'vercel' : via;
 }
 
 /**
@@ -66,15 +79,33 @@ export function composeSetup(f) {
         : 'Nobody gets alerts yet — add the people who should',
   });
 
-  // The website's form reaches here: a lead has arrived since the key last changed.
-  const rotatedSince = f.inboundLast && f.inboundKeyAt && f.inboundKeyAt > f.inboundLast;
+  // The website reaches here: a lead, or its daily check. It proves itself with
+  // a token Vercel signs; the key only matters if it has never come in signed
+  // (wayIn). Signed, the key it had before must go — deleted on Vercel and
+  // replaced here — or any preview deployment can still get in with it: while
+  // it still sends it beside the token, or the key is older than its first
+  // signed request. And the check comes every morning: a morning can be
+  // missed, two in a row cannot.
+  const heard = [f.inboundLast, f.inboundCheckedAt].filter(Boolean).sort().pop() || null;
+  const viaAt = f.inboundCheckedAt || f.inboundLast;
+  const via = wayIn(f);
+  const signed = via === 'vercel' || via === 'vercel+key';
+  const rotatedSince = heard && !signed && f.inboundKeyAt && f.inboundKeyAt > viaAt;
+  const quietSite = f.inboundCheckedAt && hoursSince(f.inboundCheckedAt) > 50;
+  const keyOnVercel = via === 'vercel+key';
+  const oldKey = f.inboundSignedSince && f.inboundKeyAt && f.inboundKeyAt < f.inboundSignedSince;
   add({
     key: 'website', group: 'essentials', title: 'Website leads arrive', link: '/notify', link_label: 'Settings → Notify',
-    state: !f.inboundLast ? 'todo' : rotatedSince ? 'warn' : 'done',
-    detail: !f.inboundLast ? 'No lead has come from the website yet — set INTERNAL_LEADS_KEY on Vercel, then send the site’s form a test'
-      : rotatedSince ? 'The key was changed after the last website lead — put the new one in INTERNAL_LEADS_KEY on Vercel'
-        : 'The website’s form reaches the system',
-    at: f.inboundLast, at_label: 'last lead',
+    state: !heard ? 'todo' : rotatedSince || quietSite || keyOnVercel || oldKey ? 'warn' : 'done',
+    detail: !heard ? 'The website has not reached the system yet — it checks in by itself each morning, and this ticks when it does'
+      : rotatedSince ? 'The key was changed after the website last came in with it — put the new one in INTERNAL_LEADS_KEY on Vercel'
+        : quietSite ? 'The website’s morning check has not come in for two days — www.aragocorminerals.com/api/health says why, under checks.internal'
+          : keyOnVercel ? 'INTERNAL_LEADS_KEY is still set on Vercel — delete it there, then make a new key'
+            : oldKey ? 'The website no longer needs the key, but the one it had still works — delete INTERNAL_LEADS_KEY on Vercel, then make a new key'
+              : signed ? 'The website’s form reaches the system — Vercel signs each request, so there is no key to keep in step'
+                : 'The website’s form reaches the system',
+    how: rotatedSince ? 'website_key' : quietSite ? 'website_quiet' : keyOnVercel || oldKey ? 'website_old_key' : 'website',
+    at: heard, at_label: 'last heard from',
   });
 
   // Google Analytics.
@@ -176,15 +207,37 @@ export function composeSetup(f) {
 // The sender a wrangler secret sets wins over the one on the page, as when mail goes out.
 const envSender = () => { try { return currentEnv().NOTIFY_FROM || null; } catch { return null; } };
 
+// When the website last came in with a lead and with its daily check, how it
+// proved itself, when it first came in signed by Vercel, and when the key was
+// made (never the key itself). The way is the check's whenever there is one:
+// only the website's signed check is noted, while a lead may be another form
+// tool's, with the key. One query.
+const INBOUND_SQL = `SELECT key, value FROM settings WHERE key IN ('inbound_last_at', 'inbound_last_via', 'inbound_checked_at', 'inbound_checked_via', 'inbound_signed_since')
+  UNION ALL SELECT 'inbound_key_at', updated_at FROM settings WHERE key = 'inbound_key'`;
+export function inboundFacts(rows) {
+  const s = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  const last = s.inbound_last_at || null;
+  const checked = s.inbound_checked_at || null;
+  return {
+    inboundLast: last,
+    inboundCheckedAt: checked,
+    inboundVia: (checked ? s.inbound_checked_via : s.inbound_last_via) || null,
+    inboundSignedSince: s.inbound_signed_since || null,
+    inboundKeyAt: s.inbound_key_at || null,
+  };
+}
+
+// Settings → Notify says from this whether the website uses the key.
+export const websiteVia = async () => wayIn(inboundFacts(await all(INBOUND_SQL)));
+
 export async function setupStatus(user) {
-  const [lastMail, lastSent, inboundKey, mailKey, sender, recipients, inboundLast, ga, adsStatus, stored, team, marks, chat, me] = await Promise.all([
+  const [lastMail, lastSent, mailKey, sender, recipients, inbound, ga, adsStatus, stored, team, marks, chat, me] = await Promise.all([
     get(`SELECT status, error, created_at FROM notifications WHERE status IN ('sent', 'failed') ORDER BY id DESC LIMIT 1`),
     get(`SELECT created_at FROM notifications WHERE status = 'sent' ORDER BY id DESC LIMIT 1`),
-    get(`SELECT updated_at FROM settings WHERE key = 'inbound_key'`),
     keys.keyValue('resend_api_key'),
     notify.setting('notify_from'),
     notify.recipients(),
-    notify.setting('inbound_last_at'),
+    all(INBOUND_SQL),
     ga4.status(),
     ads.status(),
     backups.listStored(),
@@ -199,8 +252,7 @@ export async function setupStatus(user) {
     lastMail: lastMail || null,
     lastSent: lastSent?.created_at || null,
     recipients: recipients.filter((r) => r.active),
-    inboundLast: inboundLast || null,
-    inboundKeyAt: inboundKey?.updated_at || null,
+    ...inboundFacts(inbound),
     ga,
     ads: adsStatus,
     latestBackup: stored[0]?.day || null,

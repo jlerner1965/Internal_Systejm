@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
+import { generateKeyPairSync, createHmac, sign as rsaSign } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const workerDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -989,6 +990,244 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   const rotated = (await call('POST', '/api/notify/inbound/rotate', { cookie: shane, body: {} })).data;
   assert.equal((await inbound({ company: 'X' }, { 'X-Inbound-Key': key })).status, 401, 'the old key is retired');
   assert.equal((await inbound({ company: 'Rotated Co' }, { 'X-Inbound-Key': rotated.key })).status, 201);
+}
+
+// ---- The website's Vercel token: no key to copy ------------------------------
+// The website proves itself with the token Vercel signs for each of its
+// requests (src/website-token.js). Keys are made here and tokens signed by
+// hand; a stand-in fetch serves the keys and the clock is set — no network.
+{
+  const { createVerifier, useVerifier, DEFAULTS } = await import(path.join(workerDir, 'src/website-token.js'));
+  const b64 = (v) => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
+  const pair = (modulusLength = 2048) => generateKeyPairSync('rsa', { modulusLength });
+  const { publicKey, privateKey } = pair();
+  const jwk = (key = publicKey, extra = {}) => ({ ...key.export({ format: 'jwk' }), kid: 'smoke-kid', alg: 'RS256', use: 'sig', ...extra });
+  const claims = (over = {}, ms = Date.now()) => {
+    const t = Math.floor(ms / 1000);
+    return {
+      iss: DEFAULTS.issuer, aud: DEFAULTS.audience, sub: DEFAULTS.subjects[0], owner_id: DEFAULTS.ownerId, project_id: DEFAULTS.projectIds[0],
+      environment: 'production', iat: t - 60, nbf: t - 60, exp: t + 3600, ...over,
+    };
+  };
+  const sign = (payload, { header = {}, key = privateKey } = {}) => {
+    const h = b64({ typ: 'JWT', alg: 'RS256', kid: 'smoke-kid', ...header });
+    const p = b64(payload);
+    return `${h}.${p}.${rsaSign('RSA-SHA256', Buffer.from(`${h}.${p}`), key).toString('base64url')}`;
+  };
+  const jwksFetch = (keys = () => [jwk()]) => {
+    const f = async (url) => { f.calls.push(String(url)); return Response.json({ keys: keys() }); };
+    f.calls = [];
+    return f;
+  };
+  const PREVIEW = 'owner:arp-roject:project:aragocor-buddy-finder:environment:preview';
+
+  // The verifier: production only, RS256 only, Vercel's keys only.
+  const NOW = Date.parse('2031-06-05T12:00:00Z');
+  const clock = { t: NOW };
+  const good = (over) => claims(over, NOW);
+  const vercel = jwksFetch();
+  const v = createVerifier({ fetch: vercel, now: () => clock.t });
+  assert.equal((await v.verify(sign(good())))?.sub, 'owner:arp-roject:project:aragocor-buddy-finder:environment:production');
+  assert.deepEqual(vercel.calls, ['https://oidc.vercel.com/arp-roject/.well-known/jwks'], 'from the issuer’s own address');
+  const token = sign(good());
+  const [h, p, sig] = token.split('.');
+  const hsHeader = b64({ typ: 'JWT', alg: 'HS256', kid: 'smoke-kid' });
+  const refused = {
+    'a preview deployment': sign(good({ sub: PREVIEW, environment: 'preview' })),
+    'another project': sign(good({ sub: 'owner:arp-roject:project:someone-else:environment:production' })),
+    'another team': sign(good({ iss: 'https://oidc.vercel.com/other-team', aud: 'https://vercel.com/other-team', sub: 'owner:other-team:project:aragocor-buddy-finder:environment:production' })),
+    'another team that took our name': sign(good({ owner_id: 'team_SomeoneElse0000000000000' })),
+    'no team id': sign(good({ owner_id: undefined })),
+    'another project that took our name': sign(good({ project_id: 'prj_SomeoneElse00000000000000000' })),
+    'no project id': sign(good({ project_id: undefined })),
+    'the wrong issuer': sign(good({ iss: 'https://oidc.vercel.com/arp-roject/' })),
+    'the wrong audience': sign(good({ aud: 'https://vercel.com/other-team' })),
+    'expired': sign(good({ exp: NOW / 1000 - 61 })),
+    'no expiry': sign(good({ exp: undefined })),
+    'not valid yet': sign(good({ nbf: NOW / 1000 + 120 })),
+    'issued in the future': sign(good({ iat: NOW / 1000 + 120 })),
+    'alg none, unsigned': `${b64({ alg: 'none', kid: 'smoke-kid' })}.${p}.`,
+    'alg none, with a signature': `${b64({ alg: 'none', kid: 'smoke-kid' })}.${p}.${sig}`,
+    'HS256 with the public key as the secret': `${hsHeader}.${p}.${createHmac('sha256', publicKey.export({ type: 'spki', format: 'pem' })).update(`${hsHeader}.${p}`).digest('base64url')}`,
+    'RS512': sign(good(), { header: { alg: 'RS512' } }),
+    'no kid': sign(good(), { header: { kid: undefined } }),
+    'a changed payload': `${h}.${b64(good({ project: 'tampered' }))}.${sig}`,
+    'another key’s signature': sign(good(), { key: pair().privateKey }),
+    'a short signature': `${h}.${p}.${sig.slice(0, 40)}`,
+    'two segments': `${h}.${p}`,
+    'not base64url': `${h}.${p}.${sig}=`,
+    'a header that is not JSON': `${b64('nope')}.${p}.${sig}`,
+    'over 8 KB': sign(good({ pad: 'x'.repeat(8200) })),
+  };
+  for (const [what, t] of Object.entries(refused)) assert.equal(await v.verify(t), null, what);
+  for (const t of [undefined, null, 42, '']) assert.equal(await v.verify(t), null, String(t));
+  assert.ok(await v.verify(token), 'and the real one still passes');
+  for (const [what, extra] of [['a key for another algorithm', { alg: 'RS384' }], ['a key for encryption', { use: 'enc' }], ['not RSA', { kty: 'EC' }]]) {
+    assert.equal(await createVerifier({ fetch: jwksFetch(() => [jwk(undefined, extra)]), now: () => NOW }).verify(token), null, what);
+  }
+  const small = pair(1024);
+  assert.equal(await createVerifier({ fetch: jwksFetch(() => [jwk(small.publicKey)]), now: () => NOW }).verify(sign(good(), { key: small.privateKey })), null, 'a 1024-bit key');
+  for (const fetch of [async () => { throw new Error('offline'); }, async () => new Response('down', { status: 503 }), async () => new Response('<html>')]) {
+    assert.equal(await createVerifier({ fetch, now: () => NOW }).verify(token), null, 'no keys to be had: not verified, and nothing thrown');
+  }
+  // A kid it has not seen fetches the keys again — at most once a minute.
+  assert.equal(await v.verify(sign(good(), { header: { kid: 'made-up' } })), null);
+  assert.equal(vercel.calls.length, 1, 'the keys were fetched a moment ago');
+  clock.t += 61e3;
+  for (let i = 0; i < 20; i++) assert.equal(await v.verify(sign(good(), { header: { kid: `made-up-${i}` } })), null);
+  assert.equal(vercel.calls.length, 2, 'one fetch for twenty unknown kids');
+
+  // Requests that come in while another is fetching the keys wait for what it
+  // leaves behind — on a cold start and when the hour is up — and one fetch serves them all.
+  {
+    const keys = jwksFetch();
+    const slow = async (...a) => { await new Promise((r) => setTimeout(r, 30)); return keys(...a); };
+    const at = { t: NOW };
+    const cold = createVerifier({ fetch: slow, now: () => at.t });
+    assert.ok((await Promise.all([1, 2, 3].map(() => cold.verify(token)))).every(Boolean), 'none refused on a cold start');
+    assert.equal(keys.calls.length, 1);
+    at.t += 61 * 60e3;
+    assert.ok((await Promise.all([1, 2, 3].map(() => cold.verify(sign(claims({}, at.t)))))).every(Boolean), 'nor when the keys are an hour old');
+    assert.equal(keys.calls.length, 2);
+    // A fetch that failed does not keep the website out for a minute.
+    let down = true;
+    const later = { t: NOW };
+    const flaky = createVerifier({ fetch: async (...a) => { if (down) throw new Error('offline'); return keys(...a); }, now: () => later.t });
+    assert.equal(await flaky.verify(token), null);
+    down = false;
+    later.t += 5e3;
+    assert.ok(await flaky.verify(token), 'it tries again five seconds on');
+    // Nor, while Vercel fails, can tokens anyone can write become a stream of
+    // fetches: 5 s after a failure, twice as long each time, to a minute.
+    const failing = async (url) => { failing.calls.push(String(url)); return new Response('down', { status: 503 }); };
+    failing.calls = [];
+    const when = { t: NOW };
+    const refusing = createVerifier({ fetch: failing, now: () => when.t });
+    const forged = (i) => `${b64({ typ: 'JWT', alg: 'RS256', kid: `forged-${i}` })}.${b64(claims({}, when.t))}.${'A'.repeat(342)}`;
+    for (let i = 0; i < 100; i++) assert.equal(await refusing.verify(forged(i)), null);
+    assert.equal(failing.calls.length, 1, 'one fetch for a hundred forged tokens');
+    for (const [gap, calls] of [[4e3, 1], [1e3, 2], [9e3, 2], [1e3, 3], [20e3, 4], [40e3, 5], [59e3, 5], [1e3, 6], [60e3, 7]]) {
+      when.t += gap;
+      for (let i = 0; i < 20; i++) assert.equal(await refusing.verify(forged(i)), null);
+      assert.equal(failing.calls.length, calls, `${calls} fetches by ${(when.t - NOW) / 1e3} s`);
+    }
+    // The website's own tokens too, once the keys it had are an hour old.
+    down = false;
+    let fetches = 0;
+    const aged = { t: NOW };
+    const lapsing = createVerifier({ fetch: async (...a) => { fetches += 1; return down ? new Response('down', { status: 503 }) : keys(...a); }, now: () => aged.t });
+    assert.ok(await lapsing.verify(token));
+    down = true;
+    aged.t += 61 * 60e3;
+    const own = sign(claims({}, aged.t));
+    for (let i = 0; i < 100; i++) assert.equal(await lapsing.verify(own), null);
+    assert.equal(fetches, 2, 'one fetch for a hundred of the website’s own');
+    down = false;
+    aged.t += 5e3;
+    assert.ok(await lapsing.verify(own), 'and in again seconds after Vercel is back');
+    // One that hangs gives up in two seconds, well inside the website's own five.
+    const hung = createVerifier({ fetch: (url, { signal }) => new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason))), now: () => NOW });
+    const started = Date.now();
+    const both = await Promise.all([hung.verify(token), hung.verify(token)]);
+    const took = Date.now() - started;
+    assert.deepEqual(both, [null, null]);
+    assert.ok(took >= 1500 && took < 3000, `gave up after ${took} ms`);
+  }
+
+  // The way in: the token instead of the key; the key still works for other form tools.
+  useVerifier(createVerifier({ fetch: jwksFetch() }));
+  const post = (urlPath, body, headers = {}) => worker.fetch(new Request(`https://aragocor.test/api/inbound/${urlPath}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'cross-site', ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }), env, {});
+  const bearer = (c = claims()) => ({ Authorization: `Bearer ${sign(c)}` });
+  const setting = (key) => raw.prepare('SELECT value FROM settings WHERE key = ?').get(key)?.value ?? null;
+  const companies = () => raw.prepare('SELECT COUNT(*) AS c FROM customers').get().c;
+  const signedLead = await post('lead', { company: 'Signed Site Co', email: 'ana@signedsite.example', message: 'Price per ton?' }, bearer());
+  const signedText = await signedLead.text();
+  assert.equal(signedLead.status, 201, signedText);
+  assert.equal(setting('inbound_last_via'), 'vercel');
+  const before = companies();
+  const noKey = await (await post('lead', { company: 'Preview Co' })).json();
+  for (const headers of [bearer(claims({ sub: PREVIEW })), { Authorization: `Bearer ${sign(claims(), { key: pair().privateKey })}` }, { Authorization: 'Bearer junk' }]) {
+    const r = await post('lead', { company: 'Preview Co' }, headers);
+    assert.equal(r.status, 401);
+    assert.deepEqual(await r.json(), noKey, 'refused like a wrong key');
+  }
+  assert.equal(companies(), before, 'a refused token makes nothing');
+
+  // The daily check: makes nothing, notes that the website got through, costs little.
+  assert.equal((await post('check')).status, 401);
+  assert.equal(setting('inbound_checked_at'), null);
+  queries = 0;
+  const checked = await post('check', undefined, bearer());
+  assert.equal(checked.status, 200);
+  assert.deepEqual(await checked.json(), { ok: true, via: 'vercel' });
+  assert.ok(queries <= 2, `a check took ${queries} queries`);
+  assert.equal(companies(), before, 'no customer, no lead');
+  assert.match(setting('inbound_checked_at'), /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
+  assert.equal(setting('inbound_checked_via'), 'vercel');
+  const { key } = (await call('GET', '/api/notify/inbound', { cookie: shane })).data;
+  raw.prepare(`UPDATE settings SET value = datetime('now', '-1 hours') WHERE key = 'inbound_checked_at'`).run();
+  const checkedAt = setting('inbound_checked_at');
+  assert.deepEqual(await (await post('check', {}, { 'X-Inbound-Key': key })).json(), { ok: true, via: 'key' });
+  assert.deepEqual([setting('inbound_checked_at'), setting('inbound_checked_via')], [checkedAt, 'vercel'], 'the key alone is answered, and noted nowhere');
+  useVerifier(createVerifier({ fetch: async () => { throw new Error('offline'); } }));
+  assert.equal((await post('check', undefined, bearer())).status, 401, 'Vercel out of reach: refused, not an error');
+  useVerifier(createVerifier({ fetch: jwksFetch() }));
+  assert.equal((await post('check', undefined, bearer())).status, 200);
+
+  // The key beside the token: still on Vercel, where any preview can read it.
+  const siteItem = async () => (await call('GET', '/api/setup', { cookie: andrew })).data.items.find((i) => i.key === 'website');
+  const { key: current } = (await call('GET', '/api/notify/inbound', { cookie: shane })).data;
+  assert.deepEqual(await (await post('check', {}, { ...bearer(), 'X-Inbound-Key': current })).json(), { ok: true, via: 'vercel+key' });
+  assert.equal((await call('GET', '/api/notify/inbound', { cookie: shane })).data.website_via, 'vercel+key');
+  let site = await siteItem();
+  assert.deepEqual([site.state, site.how], ['warn', 'website_old_key']);
+  assert.equal(site.detail, 'INTERNAL_LEADS_KEY is still set on Vercel — delete it there, then make a new key');
+  // Whoever read that key on Vercel cannot check in with it to clear the warning.
+  const keyOnly = () => post('check', {}, { 'X-Inbound-Key': current });
+  assert.deepEqual(await (await keyOnly()).json(), { ok: true, via: 'key' });
+  assert.deepEqual(await siteItem(), site, 'the key alone clears nothing');
+  assert.equal((await call('GET', '/api/notify/inbound', { cookie: shane })).data.website_via, 'vercel+key');
+  // Deleted on Vercel and a new key made, hours after the check: done at once,
+  // with no second new key asked for.
+  raw.prepare(`UPDATE settings SET value = datetime('now', '-3 hours') WHERE key = 'inbound_checked_at'`).run();
+  await call('POST', '/api/notify/inbound/rotate', { cookie: shane, body: {} });
+  site = await siteItem();
+  assert.equal(site.state, 'done', 'without waiting for the next morning’s check');
+  assert.equal((await call('GET', '/api/notify/inbound', { cookie: shane })).data.website_via, 'vercel');
+  // Deleted there, but the key from before the token still works.
+  raw.prepare(`UPDATE settings SET value = datetime('now', '-1 days') WHERE key = 'inbound_signed_since'`).run();
+  raw.prepare(`UPDATE settings SET updated_at = datetime('now', '-2 days') WHERE key = 'inbound_key'`).run();
+  assert.equal((await post('check', undefined, bearer())).status, 200);
+  site = await siteItem();
+  assert.deepEqual([site.state, site.how], ['warn', 'website_old_key']);
+  assert.match(site.detail, /The website no longer needs the key, but the one it had still works/);
+  const { key: old } = (await call('GET', '/api/notify/inbound', { cookie: shane })).data;
+  assert.equal((await post('check', {}, { 'X-Inbound-Key': old })).status, 200);
+  assert.deepEqual(await siteItem(), site, 'nor this one');
+  assert.equal((await call('GET', '/api/notify/inbound', { cookie: shane })).data.website_via, 'vercel');
+
+  // Setup ticks on the check once the key is new, and a new key asks nothing of a Vercel-signed website.
+  raw.prepare(`UPDATE settings SET value = datetime('now', '-2 hours') WHERE key = 'inbound_last_at'`).run();
+  raw.prepare(`UPDATE settings SET value = datetime('now', '-1 hours') WHERE key = 'inbound_checked_at'`).run();
+  await call('POST', '/api/notify/inbound/rotate', { cookie: shane, body: {} });
+  const website = await siteItem();
+  assert.equal(website.state, 'done');
+  assert.equal(website.at_label, 'last heard from');
+  assert.match(website.detail, /Vercel signs each request, so there is no key to keep in step/);
+  // Signed once, it is never asked to put a key back on Vercel, whatever way was last noted.
+  raw.prepare(`UPDATE settings SET value = 'key' WHERE key = 'inbound_checked_via'`).run();
+  assert.equal((await siteItem()).state, 'done');
+  assert.equal((await call('GET', '/api/notify/inbound', { cookie: shane })).data.website_via, 'vercel');
+  raw.prepare(`UPDATE settings SET value = 'vercel' WHERE key = 'inbound_checked_via'`).run();
+  // The morning check stops coming: two days without it needs a look.
+  raw.prepare(`UPDATE settings SET value = datetime('now', '-3 days') WHERE key = 'inbound_checked_at'`).run();
+  site = await siteItem();
+  assert.deepEqual([site.state, site.how], ['warn', 'website_quiet']);
+  raw.prepare(`UPDATE settings SET value = datetime('now', '-1 hours') WHERE key = 'inbound_checked_at'`).run();
+  useVerifier(null);
 }
 
 // ---- Quotes: the customer's answer ------------------------------------------------

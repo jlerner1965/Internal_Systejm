@@ -236,13 +236,38 @@ and a prefilled message for the person's own email app. The sweep also
 raises **The Google Ads connection stops syncing** once each time the script
 misses two days.
 
-**The website form** — `POST /api/inbound/lead` with the key shown on
-Settings → Notify (header `X-Inbound-Key` or `?key=`), as JSON or a plain
-form post: `company`, `name`, `email`, `phone`, `message`, `segment`,
-`website`. It creates the lead (or matches an existing company by name or
-email), files what they wrote on its timeline, sets "reply to their enquiry"
-as the next step, and emails whoever ticked *a new lead arrives*. Any form
-tool that can send a web request works. The key can be rotated on the page.
+**The website form** — `POST /api/inbound/lead`, as JSON or a plain form
+post: `company`, `name`, `email`, `phone`, `message`, `segment`, `website`.
+It creates the lead (or matches an existing company by name or email), files
+what they wrote on its timeline, sets "reply to their enquiry" as the next
+step, and emails whoever ticked *a new lead arrives*. The company website
+proves who it is with the short-lived token Vercel signs for each run of its
+functions (OIDC), sent as `Authorization: Bearer …`; it is checked against the
+keys Vercel publishes for the team (`website-token.js` in both backends: RS256
+only, keys kept an hour, fetched again at most once a minute — and while
+Vercel fails, 5 s after a failure, then longer — anything unexpected
+refused). Only production deployments of the Vercel project
+aragocor-buddy-finder are trusted — a preview is built from any branch — so
+there is no key to copy into Vercel.
+An `INTERNAL_LEADS_KEY` left there from before still lets in anything that can
+read it, previews included: a request with the website's token and that key
+too is noted as `vercel+key`, and Setup asks for the key to be deleted on
+Vercel and replaced with **New key** — as it also does while the key is older
+than the website's first signed request. Once the website has come in signed,
+nothing sent with the key alone speaks for it.
+`WEBSITE_OIDC_ISSUER`, `WEBSITE_OIDC_AUDIENCE` and `WEBSITE_OIDC_SUBJECTS`
+(comma-separated) change who is trusted by name; `WEBSITE_OIDC_OWNER_ID` and
+`WEBSITE_OIDC_PROJECT_IDS` by the team and project ids, which a rename keeps
+and nobody else can take. Setup also warns when the website's morning check
+has not come in for two days. Any other form tool that can send a
+web request uses the key shown on Settings → Notify (header `X-Inbound-Key` or
+`?key=`), which can be rotated on the page. `POST /api/inbound/check`, with
+either, creates nothing: the website's daily health check calls it, so Setup
+ticks *Website leads arrive* without a test lead. Only a signed check is
+noted — the key alone could be anyone's who read it on Vercel. Deploy this
+system before the website stops sending the key: an older one refuses a lead
+that carries only the token, and answers the check with its sign-in wall,
+which the website's health check reads as `out of date`.
 The company website (aragocor-site) also sends where the lead came from:
 the first visit's `utm_*` tags, `landing_page` and `referrer`, and the latest
 Google Ads click (`gclid`, or `gbraid` / `wbraid`) with `click_at` — its

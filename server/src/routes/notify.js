@@ -146,9 +146,10 @@ router.post('/test', requireRole('manager'), async (req, res) => {
   res.json(n || { status: 'failed', error: 'Could not raise the test' });
 });
 
-// The website's way in: the address and key the form posts to (leads.js).
+// The website's way in: the address and key the form posts to (leads.js), and
+// how the website last came in, so the page can say whether it uses the key.
 router.get('/inbound', requireRole('manager'), (req, res) => {
-  res.json({ url: notify.link('/api/inbound/lead'), key: require('../leads').inboundKey() });
+  res.json({ url: notify.link('/api/inbound/lead'), key: require('../leads').inboundKey(), website_via: require('../setup').websiteVia() });
 });
 router.post('/inbound/rotate', requireRole('manager'), (req, res) => {
   res.json({ url: notify.link('/api/inbound/lead'), key: require('../leads').rotateInboundKey(req.user.id) });
