@@ -394,7 +394,7 @@ textarea.input { resize: vertical; min-height: 60px; }
 .line-items-table + .btn { margin-bottom: 16px; }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 8px 20px; font-size: var(--text-md); line-height: var(--lh-md); margin-bottom: 16px; font-variant-numeric: tabular-nums; }
 .kv dt { color: var(--ink-2); }
-.kv dd { margin: 0; font-weight: 500; }
+.kv dd { margin: 0; font-weight: 500; min-width: 0; overflow-wrap: anywhere; } /* a grid item can shrink, and a long key or address wraps rather than pushing a phone page sideways */
 /* Section titles inside a page or modal: Geist 15/600 in sentence case (they
    were letter-spaced mono capitals). */
 .section-label { font-family: var(--font-sans); font-size: var(--text-title); line-height: var(--lh-title); font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ink); margin: 24px 0 8px; }
