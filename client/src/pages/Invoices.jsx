@@ -132,6 +132,7 @@ function InvoiceDetail({ invoiceId, onClose, onChanged }) {
         <dd><StatusBadge status={inv.status} /> {inv.overdue && <Badge kind="danger">overdue</Badge>}</dd>
         <dt>Customer</dt><dd>{inv.customer}</dd>
         {inv.order_number && (<><dt>Order</dt><dd><span className="id">{inv.order_number}</span></dd></>)}
+        {inv.customer_po && (<><dt>Customer PO</dt><dd>{inv.customer_po}</dd></>)}
         <dt>Issued</dt><dd>{fmtDate(inv.issue_date)}</dd>
         <dt>Due</dt><dd>{fmtDate(inv.due_date)}</dd>
         <dt>Balance</dt><dd>{fmtMoney(balance)} of {fmtMoney(inv.total)}</dd>

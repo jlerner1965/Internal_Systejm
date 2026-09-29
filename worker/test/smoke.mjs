@@ -517,7 +517,40 @@ assert.equal(qRow.status, 'issued', 'the quote is left as it was sent');
   const noDue = await call('POST', `/api/documents/${vague.data.id}/convert`, { cookie: shane, body: { issue_date: '2026-09-10' } });
   assert.equal(noDue.status, 400, JSON.stringify(noDue.data));
   assert.match(noDue.data.error, /Set a due date/);
+  // Dates are checked before anything is written: a bad one is a 400, not a
+  // 500 from the date maths, and never a due date stored as "garbage".
+  const bad = (body) => call('POST', `/api/documents/${vague.data.id}/convert`, { cookie: shane, body });
+  assert.match((await bad({ issue_date: 'garbage' })).data.error, /Issue date must be YYYY-MM-DD/);
+  assert.match((await bad({ issue_date: '2026-09-10', due_date: 'garbage' })).data.error, /Due date must be YYYY-MM-DD/);
+  assert.match((await bad({ issue_date: '2026-09-10', due_date: 123 })).data.error, /Due date must be YYYY-MM-DD/);
+  assert.match((await bad({ issue_date: '2026-09-10', due_date: '2026-09-09' })).data.error, /cannot be before the invoice date/);
   assert.equal((await call('POST', `/api/documents/${vague.data.id}/convert`, { cookie: shane, body: { issue_date: '2026-09-10', due_date: '2026-09-20' } })).status, 200, 'with one given it goes through');
+  // "Net 99999999" is a typo, not terms: treated as saying nothing.
+  const typo = await call('POST', '/api/documents', { cookie: shane, body: {
+    doc_type: 'quote', title: 'Typo terms', linked_type: 'customer', linked_id: co.data.id,
+    payload: { customerId: co.data.id, customer: { name: 'Bayou Reef Supply', address: [] }, issueDate: '2026-09-02', validUntil: '2026-10-02', terms: 'Net 99999999',
+      lines: [{ description: 'Fines', quantity: 1, unit: 't', unitPrice: 100, amount: 100 }], subtotal: 100, total: 100, currency: 'USD' },
+  } });
+  await call('POST', `/api/documents/${typo.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } });
+  const typoRes = await call('POST', `/api/documents/${typo.data.id}/convert`, { cookie: shane, body: { issue_date: '2026-09-10' } });
+  assert.equal(typoRes.status, 400, JSON.stringify(typoRes.data));
+  assert.match(typoRes.data.error, /Set a due date/);
+  // The app's order: the customer says yes first (Google is told the quote's
+  // figure then), and the invoice raised afterwards bills the same figure.
+  const co2 = await call('POST', '/api/customers', { cookie: shane, body: { name: 'Delta Shell Co', country: 'USA' } });
+  raw.prepare(`INSERT INTO lead_attribution (customer_id, gclid, click_at) VALUES (?, 'Cj0KCQjw_smoke_wp3b', datetime('now', '-3 days'))`).run(co2.data.id);
+  const deltaQuote = await call('POST', '/api/documents', { cookie: shane, body: {
+    doc_type: 'quote', title: 'Quotation for Delta', linked_type: 'customer', linked_id: co2.data.id, site_code: 'CA-STK-01',
+    payload: { customerId: co2.data.id, customer: { name: 'Delta Shell Co', address: [] }, issueDate: '2026-09-02', validUntil: '2026-10-02', terms: 'Net 15', freight: 120,
+      lines: [{ description: 'Oolitic aragonite — fines', quantity: 2, unit: 't', unitPrice: 190, amount: 380 }], subtotal: 380, total: 500, currency: 'USD' },
+  } });
+  assert.equal((await call('POST', `/api/documents/${deltaQuote.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } })).status, 200);
+  assert.equal((await call('POST', `/api/documents/${deltaQuote.data.id}/outcome`, { cookie: shane, body: { outcome: 'accepted' } })).status, 200);
+  const deltaInv = await call('POST', `/api/documents/${deltaQuote.data.id}/convert`, { cookie: shane, body: { issue_date: '2026-09-10' } });
+  assert.equal(deltaInv.status, 200, JSON.stringify(deltaInv.data));
+  assert.equal(deltaInv.data.invoice_total, 500);
+  assert.equal(deltaInv.data.due_date, '2026-09-25', 'Net 15');
+  assert.equal(raw.prepare(`SELECT value FROM ads_conversions WHERE customer_id = ? AND milestone = 'quote_accepted'`).get(co2.data.id).value, 500, 'accepted first, then raised: Google still has the invoice’s figure');
 }
 
 // ---- the vault: bytes in R2, index in D1 -------------------------------------
@@ -1881,6 +1914,7 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.deepEqual(reefTodo.map((c) => c.conversion_name).sort(), ['AragoCor - Customer paid', 'AragoCor - Qualified lead', 'AragoCor - Quote accepted']);
   assert.ok(reefTodo.every((c) => /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\+0000$/.test(c.conversion_time)), 'Google’s time format');
   assert.ok(todo.data.clicks.some((c) => c.gclid === REEF_CLICK), 'the click whose campaign is not known yet');
+  assert.ok(todo.data.conversions.some((c) => c.gclid === 'Cj0KCQjw_smoke_wp3' && c.conversion_name === 'AragoCor - Quote accepted'), 'WP-3’s attributed company is in the upload too');
 
   const day = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
   const pushed = await script('POST', {

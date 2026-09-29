@@ -6,7 +6,7 @@
 // matrix (policy §4) rather than defining a second one.
 import { get, all, run, batch } from './db.js';
 import { allocateDocNumber } from './doc-numbering.js';
-import { today, addDays } from './validate.js';
+import { today, addDays, isDate } from './validate.js';
 import { loadActiveBrand, paymentGaps } from './brand.js';
 import * as store from './vault-store.js';
 import { approvalRequirement, ApiError, nextDocNumber, withDocNumberRetry, bumpPipelineStage } from './services.js';
@@ -480,12 +480,17 @@ export async function convertQuoteToInvoice(id, opts, userId) {
     throw new ApiError(409, 'The quote is not linked to a customer that still exists');
   }
 
+  if (opts.issue_date != null && opts.issue_date !== '' && !isDate(opts.issue_date)) throw new ApiError(400, 'Issue date must be YYYY-MM-DD');
+  if (opts.due_date != null && opts.due_date !== '' && !isDate(opts.due_date)) throw new ApiError(400, 'Due date must be YYYY-MM-DD');
   const issueDate = opts.issue_date || today();
   // The due date: given, or read from the quote's terms ("Net 30 from invoice
-  // date" → issue date + 30 days), else nobody has said when it falls due.
+  // date" → issue date + 30 days), else nobody has said when it falls due. A
+  // period beyond ten years is a typo, not terms.
   const netDays = String(payload.terms || '').match(/net\s*(\d+)/i);
-  const dueDate = opts.due_date || (netDays ? addDays(issueDate, Number(netDays[1])) : null);
+  const termDays = netDays && Number(netDays[1]) <= 3660 ? Number(netDays[1]) : null;
+  const dueDate = opts.due_date || (termDays != null ? addDays(issueDate, termDays) : null);
   if (!dueDate) throw new ApiError(400, 'Set a due date — the quote\'s terms do not say when the invoice falls due');
+  if (dueDate < issueDate) throw new ApiError(400, 'The due date cannot be before the invoice date');
   const siteCode = quote.site_code || 'CA-STK-01';
 
   // Every line the customer said yes to, freight included: the quote's total
