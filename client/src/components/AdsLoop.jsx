@@ -71,11 +71,29 @@ function ConnectAds({ status, onClose, onChanged }) {
     <Modal size="lg" title="Connect Google Ads" onClose={onClose}>
       <ol className="ads-setup">
         <li>
-          <h3>Make the four conversion actions</h3>
+          <h3>Paste the script</h3>
           <p>
-            In Google Ads: <strong>Goals → Conversions → Summary → + New conversion action → Import</strong>, choose the
-            CRM / other data sources option, then <strong>Track conversions from clicks</strong>. Make one for each of
-            these, named exactly as here — or change a name here to match one you already have:
+            In Google Ads: <strong>Tools → Bulk actions → Scripts → + → New script</strong>. Delete what is there, paste
+            this in and press <strong>Authorize</strong>. <strong>Preview</strong> checks the connection and changes
+            nothing; then <strong>Save</strong>, and in the list of scripts set its <strong>Frequency</strong> to
+            <strong> Daily</strong>. Put it in the ad account itself, not in a manager account above it.
+          </p>
+          <div className="ads-script-head">
+            <button className="btn primary small" onClick={() => copy(script, 'Script')} disabled={!script}>Copy the script</button>
+            <span className="dim">It carries its own key to this system — keep it out of email and chat.</span>
+          </div>
+          {setup.error && <div className="form-error">{setup.error}</div>}
+          <textarea className="input ads-script" readOnly rows={12} value={script || 'Loading…'} onFocus={(e) => e.target.select()}
+            aria-label="The Google Ads script" spellCheck={false} />
+        </li>
+        <li>
+          <h3>What it sets up by itself</h3>
+          <p>
+            On its first real run the script makes a conversion action for each of these in the account, if there is
+            not one by that name yet — an import of clicks, counted once, 90 days back — and turns
+            <strong> auto-tagging</strong> on, which puts a click id on every ad click for the website to keep with the
+            lead. It never changes or removes anything already there. To use conversion actions you already have,
+            change a name here to match one of them:
           </p>
           <div className="ads-names">
             {status.milestones.map((m) => (
@@ -90,35 +108,19 @@ function ConnectAds({ status, onClose, onChanged }) {
           </div>
           {namesChanged && <button className="btn" onClick={saveNames} disabled={busy}>Save names</button>}
           <ul className="ads-tips">
-            <li><strong>Value:</strong> for Quote accepted and Customer paid, “Use different values for each conversion” — the amount comes from the quote or the invoice. For the other two, what such a lead is worth to you, or no value.</li>
-            <li><strong>Count:</strong> One. <strong>Click-through window:</strong> 90 days.</li>
-            <li><strong>Which one Google bids for:</strong> start with Qualified lead as the primary action — it happens often enough for Google to learn from — and the rest as secondary. Once customers come in every week, switch the primary to Customer paid.</li>
-            <li>Google takes 4–6 hours before a new action accepts uploads, so make them before the script’s first run.</li>
+            <li>Google takes some hours before a new conversion action takes uploads, so the first won business goes the day after.</li>
+            <li>Quote accepted and Customer paid carry the amount of the quote or the invoice; the other two carry no value.</li>
           </ul>
         </li>
         <li>
-          <h3>Check auto-tagging is on</h3>
+          <h3>When you are ready: what Google bids for</h3>
           <p>
-            <strong>Admin → Account settings → Auto-tagging</strong>: “Tag the URL that people click through from my ad”.
-            It puts a click id on every ad click; the website keeps it with the lead, and that id is how Google knows which
-            click became business.
+            The script makes them <strong>secondary</strong>: Google reports them, but they change nothing in the
+            bidding until you say so. To let Google bid for the leads that turn into business, make Qualified lead
+            primary — <strong>Goals → Conversions → Summary →</strong> the action <strong>→ Edit settings → Goal and
+            action optimization → Primary</strong>. It happens often enough for Google to learn from; once customers
+            come in every week, switch the primary to Customer paid.
           </p>
-        </li>
-        <li>
-          <h3>Paste the script</h3>
-          <p>
-            <strong>Tools → Bulk actions → Scripts → + → New script</strong>. Delete what is there, paste this in and press
-            <strong> Authorize</strong>. <strong>Preview</strong> checks the connection and uploads nothing; then
-            <strong> Save</strong>, and in the list of scripts set its <strong>Frequency</strong> to <strong>Daily</strong>.
-            Put it in the ad account itself, not in a manager account above it.
-          </p>
-          <div className="ads-script-head">
-            <button className="btn primary small" onClick={() => copy(script, 'Script')} disabled={!script}>Copy the script</button>
-            <span className="dim">It carries its own key to this system — keep it out of email and chat.</span>
-          </div>
-          {setup.error && <div className="form-error">{setup.error}</div>}
-          <textarea className="input ads-script" readOnly rows={12} value={script || 'Loading…'} onFocus={(e) => e.target.select()}
-            aria-label="The Google Ads script" spellCheck={false} />
         </li>
       </ol>
       {note && <div className={note.ok ? 'form-ok' : 'form-error'}>{note.text}</div>}

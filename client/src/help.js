@@ -270,7 +270,7 @@ export const GUIDES = [
     summary: 'Our Google Ads campaigns: what each is for and may spend, what it costs, and — once Google Ads is connected — what it brings in: leads, samples, quotes won, customers and what they paid. It is the Google Ads tab of Marketing.',
     steps: [
       'Approve the money first: **Expenses & Budgets → Submit expense**, category Marketing, vendor “Google Ads”, dated in the month the ads run. Google charges the card by itself, so this is the only approval the spend gets.',
-      'A manager **connects Google Ads** once, in about fifteen minutes: the four conversion actions, auto-tagging, and the script the page hands over, pasted into Google Ads → Tools → Bulk actions → Scripts and set to run daily. The steps are on the page. From then on each campaign’s figures fill themselves in every day.',
+      'A manager **connects Google Ads** once, in about five minutes: the script the page hands over, pasted into Google Ads → Tools → Bulk actions → Scripts and set to run daily. On its first run it makes the four conversion actions (secondary, so the bidding is unchanged until you make one primary) and turns auto-tagging on. The steps are on the page. From then on each campaign’s figures fill themselves in every day.',
       '**New campaign** — named as it is in Google Ads, with its goal, the page the ads send people to, and the approved monthly budget. Once connected, a campaign Google Ads reports that is not here yet is added by itself.',
       'Not connected yet? Early each month, **Add a month’s results** for each campaign that ran: Impr., Clicks, Cost and Conversions from Google Ads → Campaigns, last month.',
       'Act on what it shows: **What the ads bring in** says which campaigns bring customers and which spend without a lead; **What people searched** lists the terms to block (negative keywords) and the ones worth adding as keywords.',
@@ -353,7 +353,7 @@ export const GUIDES = [
     ],
     rules: [
       'A step can turn amber after it was done — the last email failed, the Google Ads script stopped, a conversion action was renamed. The page says what changed; managers see it in **Needs you** too.',
-      'The Google Ads script also checks the account for Setup: the four conversion actions, by their exact names, and that auto-tagging is on.',
+      'The Google Ads script also sets the account up and checks it for Setup: it makes any of the four conversion actions that are missing, by their exact names, and turns auto-tagging on — never changing what is already there.',
     ],
   },
   {

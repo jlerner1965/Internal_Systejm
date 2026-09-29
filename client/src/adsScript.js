@@ -7,6 +7,8 @@
 // report and which ad clicks it needs the campaign of, uploads the
 // conversions, and sends back (POST) each campaign's last 30 days, the search
 // terms and the clicks it found. See server/src/ads.js for the other side.
+// On its first real run it also sets the account up for the uploads: the
+// conversion actions they go to, and auto-tagging.
 export function adsScript({ url, key }) {
   return `/**
  * AragoCor system <-> Google Ads. Runs once a day.
@@ -19,6 +21,11 @@ export function adsScript({ url, key }) {
  *    terms, and the campaign / ad group / keyword behind each lead's click —
  *    and whether auto-tagging is on and the conversion actions exist, which
  *    the system's Setup page checks.
+ * * 3. Sets the account up for the uploads, if it is not already: makes the
+ *    conversion actions they go to - as secondary actions, reported but not
+ *    bid for until you make one primary - and turns auto-tagging on. It
+ *    never changes or removes anything that is already there, and a Preview
+ *    only says what it would do.
  *
  * The key below is this script's password to the system. Keep it out of
  * email and chat; a new key (Marketing -> Google Ads -> Connection) retires it.
@@ -28,8 +35,16 @@ var KEY = ${JSON.stringify(key)};
 
 function main() {
   var errors = [];
+  var changes = [];
   var todo = talk('get');
-  var sent = uploadConversions(todo.conversions || [], errors);
+  var made = setUpAccount(todo.actions || [], changes, errors);
+  var sent = [];
+  if (made) {
+    // Google takes some hours before a new conversion action takes uploads.
+    if ((todo.conversions || []).length) Logger.log(todo.conversions.length + ' conversions wait for tomorrow: a conversion action made today does not take uploads for some hours.');
+  } else {
+    sent = uploadConversions(todo.conversions || [], errors);
+  }
   var terms = searchTerms(errors);
   var result = talk('post', {
     account: account(errors),
@@ -37,6 +52,7 @@ function main() {
     search_terms: terms, // left out if the report failed, so the last ones stay
     clicks: findClicks(todo.clicks || [], errors),
     sent: sent,
+    changes: changes,
     errors: errors
   });
   Logger.log(result.message);
@@ -53,6 +69,84 @@ function talk(method, body) {
     throw new Error('The AragoCor system answered ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 300));
   }
   return JSON.parse(res.getContentText());
+}
+
+// What the uploads need, made if it is missing: a conversion action for each
+// name the system sends (an import of clicks, counted once per click, 90
+// days back; secondary, so Google reports it but bids for it only once
+// someone makes it primary), and auto-tagging, which puts the click id on
+// each ad click. What is already there is left exactly as it is. Returns how
+// many conversion actions it made.
+function setUpAccount(actions, changes, errors) {
+  var preview = AdsApp.getExecutionInfo().isPreview();
+  var have = {};
+  try {
+    var rows = AdsApp.search("SELECT conversion_action.name FROM conversion_action WHERE conversion_action.status != 'REMOVED'");
+    while (rows.hasNext()) have[rows.next().conversionAction.name] = true;
+  } catch (e) {
+    errors.push('Setting up the conversion actions: ' + e.message);
+    return 0;
+  }
+  var currency = AdsApp.currentAccount().getCurrencyCode();
+  var made = 0;
+  actions.forEach(function (a) {
+    if (!a.name || have[a.name]) return;
+    if (preview) {
+      Logger.log('The first real run makes the conversion action "' + a.name + '". A preview changes nothing.');
+      return;
+    }
+    // Google may not take the category for an import in every account: then Other.
+    var problem = makeAction(a, a.category || 'DEFAULT', currency);
+    if (problem && a.category && a.category !== 'DEFAULT') problem = makeAction(a, 'DEFAULT', currency) && problem;
+    if (problem) {
+      errors.push('Making the conversion action "' + a.name + '": ' + problem);
+    } else {
+      made += 1;
+      changes.push('made the conversion action "' + a.name + '"');
+    }
+  });
+  try {
+    var customer = AdsApp.search('SELECT customer.auto_tagging_enabled FROM customer');
+    if (customer.hasNext() && customer.next().customer.autoTaggingEnabled !== true) {
+      if (preview) {
+        Logger.log('The first real run turns auto-tagging on. A preview changes nothing.');
+      } else {
+        var id = AdsApp.currentAccount().getCustomerId().replace(/-/g, '');
+        var r = AdsApp.mutate({
+          customerOperation: { update: { resourceName: 'customers/' + id, autoTaggingEnabled: true }, updateMask: 'autoTaggingEnabled' }
+        });
+        if (r.isSuccessful()) changes.push('turned auto-tagging on');
+        else errors.push('Turning auto-tagging on: ' + r.getErrorMessages().join(' '));
+      }
+    }
+  } catch (e) {
+    errors.push('Turning auto-tagging on: ' + e.message);
+  }
+  return made;
+}
+
+// Makes one conversion action; returns what went wrong, or null.
+function makeAction(a, category, currency) {
+  try {
+    var r = AdsApp.mutate({
+      conversionActionOperation: {
+        create: {
+          name: a.name,
+          type: 'UPLOAD_CLICKS',
+          category: category,
+          status: 'ENABLED',
+          primaryForGoal: false,
+          countingType: 'ONE_PER_CLICK',
+          clickThroughLookbackWindowDays: 90,
+          // A quote or an invoice brings its own amount; a lead or a sample has none.
+          valueSettings: { defaultValue: 1, defaultCurrencyCode: currency, alwaysUseDefaultValue: !a.valued }
+        }
+      }
+    });
+    return r.isSuccessful() ? null : (r.getErrorMessages().join(' ') || 'Google refused it');
+  } catch (e) {
+    return e.message;
+  }
 }
 
 // The account, and what Setup checks in it: auto-tagging, and the conversion

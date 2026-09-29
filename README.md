@@ -17,7 +17,8 @@ and how to get everything back: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 mirrored in the Worker; `GET /api/setup`) — email, alert recipients, website
 leads arriving since the key last changed, Google Analytics, the Google Ads
 script and what it finds in the account (the four conversion actions by their
-exact names, near misses named, auto-tagging), nightly backups, the team's
+exact names, near misses named, auto-tagging — the script makes whichever are
+missing, secondary, and turns auto-tagging on), nightly backups, the team's
 emails — each done, needing a look, or still to do, with how and where; the
 one step it cannot see, starter passwords, an admin confirms.
 

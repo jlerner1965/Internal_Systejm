@@ -105,10 +105,10 @@ export function composeSetup(f) {
   let actionsDetail;
   if (!ad.connected) {
     actionsState = 'todo';
-    actionsDetail = 'The script checks the conversion actions and auto-tagging on its first run';
+    actionsDetail = 'The script makes the conversion actions and turns auto-tagging on by itself, on its first real run';
   } else if (!ad.checks) {
     actionsState = 'warn';
-    actionsDetail = 'Paste the script in again (Script & settings → Copy the script): the new one checks the conversion actions and auto-tagging';
+    actionsDetail = 'Paste the script in again (Script & settings → Copy the script): the new one sets up the conversion actions and auto-tagging by itself';
   } else {
     const missing = ad.checks.actions.filter((a) => !a.found)
       .map((a) => (a.near ? `“${a.name}” (Google Ads has “${a.near}” — make the two names match)` : `“${a.name}”`));
