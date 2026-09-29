@@ -9,12 +9,12 @@ import { allocateDocNumber } from './doc-numbering.js';
 import { today, addDays, isDate } from './validate.js';
 import { loadActiveBrand, paymentGaps } from './brand.js';
 import * as store from './vault-store.js';
-import { approvalRequirement, ApiError, nextDocNumber, withDocNumberRetry, bumpPipelineStage } from './services.js';
+import { approvalRequirement, ApiError, nextDocNumber, withDocNumberRetry, bumpPipelineStage, assertBillable } from './services.js';
 import * as ads from './ads.js';
 import { sendMail, setting } from './notify.js';
 import { keyValue } from './keys.js';
 import { addActivity } from './leads.js';
-import { INVOICE_TOTAL } from './money.js';
+import { INVOICE_TOTAL, round2 } from './money.js';
 
 export const DOC_TYPES = [
   'invoice', 'quote', 'purchase_order', 'sample_dispatch',
@@ -136,7 +136,6 @@ export async function getDocument(id) {
   };
 }
 
-const round2 = (n) => Math.round(n * 100) / 100;
 
 /**
  * What a gated document commits to decides how many approvals it needs, so it
@@ -501,6 +500,9 @@ export async function convertQuoteToInvoice(id, opts, userId) {
   if (freight > 0) lines.push({ mineralId: null, description: 'Freight', quantity: 1, unitPrice: freight });
   const invoiceTotal = round2(lines.reduce((sum, l) => sum + round2(Number(l.quantity) * Number(l.unitPrice)), 0));
   const customerPo = String(payload.reference || '').trim() || null;
+  // An invoice for nothing could never be paid (WP-4a): refused here as on
+  // every other way of raising one.
+  assertBillable(lines.map((l) => ({ quantity: l.quantity, unit_price: l.unitPrice })));
 
   // The invoice takes its number from the Sales module, like every other one.
   // No "Converted from quote …" note: notes print on the customer's PDF, and

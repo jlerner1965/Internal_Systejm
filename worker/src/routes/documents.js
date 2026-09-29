@@ -7,6 +7,7 @@ import TDS_FORMAT from '../../../server/src/tds-format.json' with { type: 'json'
 import { loadActiveBrand, loadBrandVersion } from '../brand.js';
 import * as notify from '../notify.js';
 import * as leads from '../leads.js';
+import { round2 } from '../money.js';
 
 const router = new Hono();
 
@@ -104,8 +105,11 @@ router.get('/invoice-data/:invoiceId', async (c) => {
   );
   if (!inv) return c.json({ error: 'Invoice not found' }, 404);
 
+  // Each line's amount is rounded in SQL, the same expression the ledger
+  // totals (money.js LINE_TOTAL): what the PDF prints is what the invoice is
+  // paid against.
   const items = await all(
-    `SELECT ii.description, ii.quantity, ii.unit_price, m.code AS grade, m.unit
+    `SELECT ii.description, ii.quantity, ii.unit_price, ROUND(ii.quantity * ii.unit_price, 2) AS amount, m.code AS grade, m.unit
        FROM invoice_items ii LEFT JOIN minerals m ON m.id = ii.mineral_id
       WHERE ii.invoice_id = ? ORDER BY ii.id`, id
   );
@@ -118,9 +122,9 @@ router.get('/invoice-data/:invoiceId', async (c) => {
     quantity: it.quantity,
     unit: it.unit === 't' ? unit.label : (it.unit || 'units'),
     unitPrice: it.unit_price,
-    amount: Math.round(it.quantity * it.unit_price * 100) / 100,
+    amount: it.amount,
   }));
-  const subtotal = Math.round(lines.reduce((s, l) => s + l.amount, 0) * 100) / 100;
+  const subtotal = round2(lines.reduce((s, l) => s + l.amount, 0));
   const pay = brand.payment;
 
   return c.json({

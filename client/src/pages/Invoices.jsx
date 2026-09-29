@@ -146,7 +146,7 @@ function InvoiceDetail({ invoiceId, onClose, onChanged }) {
                 <td>{it.description}</td>
                 <td className="num">{fmtNum(it.quantity)}</td>
                 <td className="num">{fmtMoney(it.unit_price)}</td>
-                <td className="num">{fmtMoney(it.quantity * it.unit_price)}</td>
+                <td className="num">{fmtMoney(it.amount ?? it.quantity * it.unit_price)}</td>
               </tr>
             ))}
           </tbody>

@@ -25,7 +25,7 @@ router.get('/:id', async (c) => {
   const id = Number(c.req.param('id'));
   const invoice = await get(`${LIST_SQL} WHERE i.id = ?`, id);
   if (!invoice) return c.json({ error: 'Invoice not found' }, 404);
-  invoice.items = await all('SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY id', id);
+  invoice.items = await all(`SELECT *, ${svc.LINE_TOTAL} AS amount FROM invoice_items WHERE invoice_id = ? ORDER BY id`, id);
   invoice.payments = await all('SELECT * FROM payments WHERE invoice_id = ? ORDER BY date, id', id);
   return c.json(withOverdue(invoice));
 });
@@ -75,12 +75,13 @@ router.post('/:id/payments', requireRole('manager'), async (c) => {
   // payment within half a cent of it settles the invoice. The insert itself
   // checks again atomically (services.addPayment), so two people recording
   // the same wire at once get one 201 and one 409.
+  const amount = svc.round2(b.amount); // money is kept to the cent
   const { total, paid } = await svc.invoiceTotals(id);
-  if (b.amount > svc.round2(total - paid) + svc.CENT_TOLERANCE) {
+  if (amount > svc.round2(total - paid) + svc.CENT_TOLERANCE) {
     return c.json({ error: `Payment exceeds outstanding balance ($${svc.round2(total - paid).toFixed(2)})` }, 409);
   }
   await svc.addPayment(id, {
-    date: b.date, amount: b.amount,
+    date: b.date, amount,
     method: isStr(b.method) ? b.method : null,
     reference: isStr(b.reference) ? b.reference.trim() : null,
     notes: isStr(b.notes) ? b.notes.trim() : null,

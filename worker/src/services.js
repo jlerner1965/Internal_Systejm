@@ -6,7 +6,7 @@ import { get, all, run, batch, N } from './db.js';
 import { today, businessDate, startOfBusinessDay } from './validate.js';
 import * as leads from './leads.js';
 import * as ads from './ads.js';
-import { round2, INVOICE_TOTAL, INVOICE_PAID, CENT_TOLERANCE } from './money.js';
+import { round2, LINE_TOTAL, INVOICE_TOTAL, INVOICE_PAID, CENT_TOLERANCE } from './money.js';
 
 export class ApiError extends Error {
   constructor(status, message) {
@@ -16,7 +16,7 @@ export class ApiError extends Error {
 }
 
 const round1 = (x) => Math.round(x * 10) / 10;
-export { round2, INVOICE_TOTAL, INVOICE_PAID, CENT_TOLERANCE } from './money.js';
+export { round2, LINE_TOTAL, INVOICE_TOTAL, INVOICE_PAID, CENT_TOLERANCE } from './money.js';
 
 // ---- document numbering: ORD-2026-0001, INV-2026-0001, … --------------------
 export async function nextDocNumber(prefix, table, column, dateStr) {
@@ -209,7 +209,7 @@ export const invoiceLinesStatement = (invoiceNumber, lines) => ({
         SELECT (SELECT id FROM invoices WHERE invoice_number = ?),
                json_extract(value, '$.mineral_id'), json_extract(value, '$.description'),
                json_extract(value, '$.quantity'), json_extract(value, '$.unit_price')
-          FROM json_each(?)`,
+          FROM json_each(?) ORDER BY key`,
   params: [invoiceNumber, JSON.stringify(lines.map((l) => ({
     mineral_id: l.mineral_id ?? null, description: l.description, quantity: l.quantity, unit_price: l.unit_price,
   })))],
@@ -272,8 +272,9 @@ export async function addPayment(invoiceId, { date, amount, method, reference, n
     {
       sql: `INSERT INTO payments (invoice_id, date, amount, method, reference, notes)
             SELECT ?, ?, ?, ?, ?, ?
-             WHERE ${INVOICE_TOTAL('?')} - ${INVOICE_PAID('?')} >= ? - ${CENT_TOLERANCE}`,
-      params: [invoiceId, date, amount, N(method), N(reference), N(notes), invoiceId, invoiceId, amount],
+             WHERE ${INVOICE_TOTAL('?')} - ${INVOICE_PAID('?')} >= ? - ${CENT_TOLERANCE}
+               AND (SELECT status FROM invoices WHERE id = ?) != 'void'`,
+      params: [invoiceId, date, amount, N(method), N(reference), N(notes), invoiceId, invoiceId, amount, invoiceId],
     },
     invoiceStatusStatement(invoiceId),
   ]);
