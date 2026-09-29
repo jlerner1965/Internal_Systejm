@@ -12,7 +12,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { Icon, Badge, RENEWAL_ALERTS, renewalText } from './ui.jsx';
-import { fmtDate, fmtMoneyCompact, fmtMonth, localDate, prevMonth, todayISO } from '../format.js';
+import { fmtDate, fmtMoneyCompact, fmtMonth, localDate, prevMonth, todayISO, titleWithoutRole } from '../format.js';
 
 const WELCOME_KEY = 'aragocor.welcome.dismissed';
 
@@ -83,7 +83,7 @@ export async function loadTasks(user, isManager, isAdmin) {
   });
   const mentions = unread.filter((i) => i.kind === 'mention' || i.kind === 'task');
   add('mentions', mentions, 'mention or task waiting in your inbox', 'mentions and tasks waiting in your inbox', '/inbox', {
-    detail: preview(mentions, (i) => i.title),
+    detail: preview(mentions, (i) => titleWithoutRole(i.title)),
   });
   if (me && !me.email) {
     add('profile', [me], 'Add your email so mentions, tasks and your morning summary reach you', '', '/profile', {
@@ -231,7 +231,7 @@ export async function loadTasks(user, isManager, isAdmin) {
   // Setup not finished (Settings → Setup): the steps left, for whoever can finish them.
   if (setup?.left > 0) {
     const left = setup.items.filter((i) => (i.group === 'essentials' || i.group === 'team') && i.state !== 'done');
-    add('setup', left, 'setup step left', 'setup steps left', '/setup', {
+    add('setup', left, 'step left on the launch checklist', 'steps left on the launch checklist', '/setup', {
       area: 'setup',
       detail: preview(left, (i) => i.title),
     });
@@ -258,7 +258,7 @@ export default function NeedsYou({ tasks, error }) {
             <Icon name="help" />
             <span>
               New to the system? <Link to="/help">Help &amp; guides</Link> has a two-minute start for your role,
-              and every page has <strong>How this page works</strong> at the top.
+              and the <strong>?</strong> at the top of every page explains how it works.
             </span>
             <button className="btn small ghost" onClick={() => { dismissWelcome(); setWelcomed(true); }} aria-label="Dismiss this tip">
               <Icon name="x" size={14} />
@@ -291,7 +291,7 @@ export default function NeedsYou({ tasks, error }) {
 
         <div className="quick-actions">
           <span className="dim">Start something:</span>
-          <Link className="btn small" to="/expenses?new=1">Submit an expense</Link>
+          <Link className="btn small" to="/expenses?new=1">Log spend</Link>
           <Link className="btn small" to="/samples?new=1">Request a sample</Link>
           <Link className="btn small" to="/documents?new=file">File a document</Link>
         </div>

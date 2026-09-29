@@ -140,7 +140,7 @@ export default function Dashboard() {
         )}
         <Tile to="/quotes" icon="invoice" label="Quotes out" value={quotesOut.length} alert={lateIn('quotes')}
           sub={`${fmtMoneyCompact(quotesOut.reduce((sum, q) => sum + (q.amount || 0), 0))} waiting on an answer · ${quotesWon} accepted`} />
-        <Tile to="/invoices" icon="invoice" label="Outstanding receivables" value={fmtMoneyCompact(kpis.unpaidAmount)}
+        <Tile to="/invoices" icon="receipt" label="Outstanding receivables" value={fmtMoneyCompact(kpis.unpaidAmount)}
           sub={plural(kpis.unpaidCount, 'open invoice') + (kpis.overdueInvoiceCount > 0 ? ` · ${kpis.overdueInvoiceCount} overdue` : '')}
           alert={lateIn('invoices')} />
         <Tile to="/marketing/website" icon="globe" label={`Website, ${monthLabel(lastMonth)}`}

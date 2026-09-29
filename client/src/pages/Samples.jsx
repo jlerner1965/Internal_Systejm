@@ -5,7 +5,7 @@ import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, StatusBadge, Badge, EmptyState, num, useUrlSearch, useOpenParam } from '../components/ui.jsx';
 import { Collaboration } from '../components/hub.jsx';
 import { prepareFile, toBase64 } from '../components/Attachments.jsx';
-import { fmtMoney, fmtDate, todayISO } from '../format.js';
+import { fmtMoney, fmtDate, todayISO, personName } from '../format.js';
 
 // Samples program: request → approve → pull → ship → follow up → close.
 // The API enforces every rule; this screen only mirrors them in hints.
@@ -293,8 +293,8 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
         <dt>Contact</dt>
         <dd>{sample.contact_name ? `${sample.contact_name}${sample.contact_email ? ` · ${sample.contact_email}` : ''}` : '—'}</dd>
         <dt>Site</dt><dd>{sample.site_code}</dd>
-        <dt>Requested</dt><dd>{fmtDate(sample.created_at)} by {sample.created_by_name || '—'}</dd>
-        {sample.approved_at && <><dt>Approved</dt><dd>{fmtDate(sample.approved_at)} by {sample.approved_by_name || 'auto-approval'}</dd></>}
+        <dt>Requested</dt><dd>{fmtDate(sample.created_at)} by {personName(sample.created_by_name) || '—'}</dd>
+        {sample.approved_at && <><dt>Approved</dt><dd>{fmtDate(sample.approved_at)} by {personName(sample.approved_by_name) || 'auto-approval'}</dd></>}
         <dt>Evaluating</dt><dd style={{ fontWeight: 400 }}>{sample.purpose || '—'}</dd>
         {sample.notes && <><dt>Notes</dt><dd style={{ fontWeight: 400 }}>{sample.notes}</dd></>}
       </dl>
@@ -304,7 +304,7 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
       )}
 
       {sample.status === 'rejected' && (
-        <div className="banner error">Request declined{sample.approved_by_name ? ` by ${sample.approved_by_name}` : ''}: {sample.decline_reason}</div>
+        <div className="banner error">Request declined{sample.approved_by_name ? ` by ${personName(sample.approved_by_name)}` : ''}: {sample.decline_reason}</div>
       )}
 
       {error && <div className="form-error">{error}</div>}
@@ -330,7 +330,7 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
       {sample.lot_no && (
         <dl className="kv">
           <dt>Lot</dt><dd>{sample.lot_no}</dd>
-          <dt>Pulled</dt><dd>{fmtDate(sample.pulled_at)} by {sample.pulled_by_name}{sample.warehouse_name ? ` · from ${sample.warehouse_name}` : ''}</dd>
+          <dt>Pulled</dt><dd>{fmtDate(sample.pulled_at)} by {personName(sample.pulled_by_name)}{sample.warehouse_name ? ` · from ${sample.warehouse_name}` : ''}</dd>
           <dt>Material value</dt>
           <dd>{fmtMoney((sample.unit_value || 0) * (sample.mineral_unit === 'bag' ? sample.quantity_lb / 50 : sample.quantity_lb / 2204.62))}
             <span className="dim"> at {fmtMoney(sample.unit_value)}/{sample.mineral_unit}</span></dd>
@@ -342,7 +342,7 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
             <li key={d.id}>
               <div className="who">
                 <div className="t"><a href={`/api/samples/${sample.id}/documents/${d.id}`} target="_blank" rel="noreferrer">{d.filename}</a></div>
-                <div className="s">{Math.max(1, Math.round(d.size / 1024))} KB · {d.uploaded_by_name}</div>
+                <div className="s">{Math.max(1, Math.round(d.size / 1024))} KB · {personName(d.uploaded_by_name)}</div>
               </div>
               <span>
                 <Badge kind={d.doc_type === 'coa' ? 'ok' : 'muted'}>{DOC_LABELS[d.doc_type] || d.doc_type}</Badge>{' '}
@@ -411,7 +411,7 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
 
       {(sample.status === 'shipped' || sample.status === 'closed') && (
         <dl className="kv">
-          <dt>Shipped</dt><dd>{fmtDate(sample.shipped_at)} by {sample.shipped_by_name} {sample.carrier ? `· ${sample.carrier}` : ''}</dd>
+          <dt>Shipped</dt><dd>{fmtDate(sample.shipped_at)} by {personName(sample.shipped_by_name)} {sample.carrier ? `· ${sample.carrier}` : ''}</dd>
           {sample.ship_to && <><dt>Ship to</dt><dd style={{ fontWeight: 400 }}>{sample.ship_to}</dd></>}
           <dt>Tracking</dt><dd style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5 }}>{sample.tracking_number}</dd>
           {sample.status === 'shipped' && <><dt>Next follow-up</dt><dd>{sample.next_followup_at ? fmtDate(sample.next_followup_at) : 'none scheduled'}</dd></>}
@@ -462,7 +462,7 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
               {sample.followups.map((f) => (
                 <li key={f.id}>
                   <div className="who">
-                    <div className="t">{fmtDate(f.date)} · {f.created_by_name || '—'}</div>
+                    <div className="t">{fmtDate(f.date)} · {personName(f.created_by_name) || '—'}</div>
                     <div className="s">{f.summary}</div>
                   </div>
                   <Badge kind="muted">{f.method}</Badge>
@@ -488,7 +488,7 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
               {sample.outcome === 'rejected' && sample.rejection_reason && <Badge kind="muted">{REJECTION_LABELS[sample.rejection_reason] || sample.rejection_reason}</Badge>}{' '}
               {sample.order_number && <span className="dim">order {sample.order_number}</span>}
             </dd>
-            <dt>Closed</dt><dd>{fmtDate(sample.closed_at)} by {sample.closed_by_name}</dd>
+            <dt>Closed</dt><dd>{fmtDate(sample.closed_at)} by {personName(sample.closed_by_name)}</dd>
             {sample.outcome_notes && <><dt>Notes</dt><dd style={{ fontWeight: 400 }}>{sample.outcome_notes}</dd></>}
           </dl>
         </>
@@ -574,7 +574,7 @@ export default function Samples() {
   const { data: orders } = useLoad(() => api('/orders'));
 
   const overdueCount = (samples || []).filter((s) => s.overdue).length;
-  const owners = [...new Map((samples || []).filter((s) => s.created_by).map((s) => [s.created_by, s.created_by_name])).entries()];
+  const owners = [...new Map((samples || []).filter((s) => s.created_by).map((s) => [s.created_by, personName(s.created_by_name)])).entries()];
 
   return (
     <>
@@ -616,13 +616,13 @@ export default function Samples() {
           <tbody>
             {(samples || []).map((s) => (
               <tr key={s.id} className={`clickable ${s.overdue || s.stale ? 'row-overdue' : ''}`} onClick={() => setOpenId(s.id)}>
-                <td className="strong nowrap">{s.sample_no}</td>
+                <td className="strong nowrap"><span className="id">{s.sample_no}</span></td>
                 <td className="dim nowrap">{fmtDate(s.created_at)}</td>
                 <td>{s.customer_name}</td>
                 <td className="dim">{s.mineral_name}</td>
                 <td className="dim">{SEGMENT_LABELS[s.segment] || s.segment}</td>
                 <td className="num strong">{s.quantity_lb}</td>
-                <td className="dim">{s.created_by_name || '—'}</td>
+                <td className="dim">{personName(s.created_by_name) || '—'}</td>
                 <td className="dim nowrap">{s.status === 'shipped' && s.next_followup_at ? fmtDate(s.next_followup_at) : '—'}</td>
                 <td>
                   <StatusBadge status={s.status} /> <OverdueBadges sample={s} />

@@ -17,7 +17,7 @@ import {
 } from '../components/ui.jsx';
 import { Collaboration } from '../components/hub.jsx';
 import EmailDocument from '../components/EmailDocument.jsx';
-import { fmtDate, todayISO } from '../format.js';
+import { fmtDate, todayISO, personName } from '../format.js';
 import { prepareFile, toBase64 } from '../components/Attachments.jsx';
 
 // The builder pulls in @react-pdf/renderer; keep it out of the main bundle.
@@ -82,13 +82,13 @@ function UploadFile({ customers, onClose, onSaved }) {
 
   return (
     <Modal
-      title="Add a file to the vault"
+      title="Add a file to Documents"
       onClose={onClose}
       footer={
         <>
           <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
           <button className="btn primary" onClick={submit} disabled={busy || !file}>
-            {busy ? 'Uploading…' : 'Add to register'}
+            {busy ? 'Uploading…' : 'Add to Documents'}
           </button>
         </>
       }
@@ -96,7 +96,7 @@ function UploadFile({ customers, onClose, onSaved }) {
       {error && <div className="banner error">{error}</div>}
       <p className="muted small">
         For documents this system did not generate — a lab COA, the OMRI listing, a signed
-        contract. It is filed in the register like any other document, but carries no document
+        contract. It is filed in Documents like any other document, but carries no document
         number, because the numbering belongs to documents AragoCor produced.
       </p>
       <Field label="Title" hint="How someone will look for it later">
@@ -149,7 +149,7 @@ function VoidDialog({ doc, onClose, onDone }) {
     >
       {error && <div className="banner error">{error}</div>}
       <p className="muted small">
-        The document stays in the register and keeps its number — voiding marks it withdrawn, it
+        The document stays in Documents and keeps its number — voiding marks it withdrawn, it
         does not remove it. The reason is part of the audit trail.
       </p>
       <Field label="Reason" hint="Required">
@@ -204,7 +204,7 @@ function ConvertDialog({ doc, onClose, onDone }) {
           </p>
           <p className="muted small">
             Its document is drafted and goes through the ordinary approval path — it takes the
-            invoice number when issued. The quotation stays in the register, linked to it.
+            invoice number when issued. The quotation stays in Documents, linked to it.
           </p>
         </>
       ) : (
@@ -212,7 +212,7 @@ function ConvertDialog({ doc, onClose, onDone }) {
           <p className="muted small">
             This raises a real invoice with its own number from the Sales module and carries the
             quoted line items across. The quotation is left as it is — it was sent to a customer,
-            and the register is the audit trail.
+            and Documents is the audit trail.
           </p>
           <div className="form-grid">
             <Field label="Invoice date">
@@ -288,7 +288,7 @@ export function DocumentDetail({ id, onClose, onChanged }) {
         <div><span className="muted">Type</span><strong>{TYPE_LABELS[data.doc_type] || data.doc_type}</strong></div>
         <div><span className="muted">Status</span><StatusBadge status={data.status} /></div>
         <div><span className="muted">Brand version</span><strong>v{data.brand_version}</strong></div>
-        <div><span className="muted">Created by</span><strong>{data.created_by_name}</strong></div>
+        <div><span className="muted">Created by</span><strong>{personName(data.created_by_name)}</strong></div>
         <div><span className="muted">Size</span><strong>{fmtKB(data.file_size)}</strong></div>
       </div>
 
@@ -303,7 +303,7 @@ export function DocumentDetail({ id, onClose, onChanged }) {
 
       {data.status === 'void' && (
         <div className="banner error" style={{ marginTop: 10 }}>
-          Voided{data.voided_by_name ? ` by ${data.voided_by_name}` : ''} — {data.void_reason}
+          Voided{data.voided_by_name ? ` by ${personName(data.voided_by_name)}` : ''} — {data.void_reason}
         </div>
       )}
 
@@ -311,20 +311,20 @@ export function DocumentDetail({ id, onClose, onChanged }) {
         <>
           <div className="section-label">Approvals</div>
           {actionError && <div className="banner error">{actionError}</div>}
-          <p className="muted small">
-            {data.requirement?.count === 0
-              ? 'No approval needed at this amount (policy §4).'
-              : `Needs ${data.requirement?.count} approval${data.requirement?.count === 1 ? '' : 's'}`
+          {data.requirement?.count > 0 && (
+            <p className="muted small">
+              {`Needs ${data.requirement?.count} approval${data.requirement?.count === 1 ? '' : 's'}`
                 + `${data.requirement?.minAdmin ? `, at least ${data.requirement.minAdmin} from an executive` : ''}`
-                + ` (policy §4). ${data.approvedCount} recorded.`}
-          </p>
+                + `. ${data.approvedCount} recorded.`}
+            </p>
+          )}
           {data.approvals.length > 0 && (
           <table className="table">
             <thead><tr><th>Approver</th><th>Decision</th><th>Comment</th><th>When</th></tr></thead>
             <tbody>
               {data.approvals.map((a, i) => (
                 <tr key={i}>
-                  <td>{a.approver} <span className="muted small">({a.approver_role})</span></td>
+                  <td>{personName(a.approver)} <span className="muted small">({a.approver_role})</span></td>
                   <td><StatusBadge status={a.decision} /></td>
                   <td>{a.comment || <span className="muted">—</span>}</td>
                   <td className="dim nowrap">{fmtDate(a.created_at)}</td>
@@ -372,7 +372,7 @@ export function DocumentDetail({ id, onClose, onChanged }) {
                   <td className="dim">{f.filename}</td>
                   <td className="num dim">{fmtKB(f.size)}</td>
                   <td>{f.note || <span className="muted">—</span>}</td>
-                  <td>{f.uploaded_by_name || <span className="muted">—</span>}</td>
+                  <td>{personName(f.uploaded_by_name) || <span className="muted">—</span>}</td>
                   <td className="dim nowrap">{fmtDate(f.uploaded_at)}</td>
                   <td className="row-actions">
                     <a className="btn small" href={`/api/documents/${data.id}/file?version=${f.version}&download=1`} download
@@ -485,7 +485,7 @@ export default function Documents() {
             {(data || []).map((d) => (
               <tr key={d.id} className={`clickable${d.status === 'void' ? ' voided' : ''}`} onClick={() => setOpenId(d.id)}>
                 <td className="strong nowrap">
-                  {d.doc_number || <span className="muted">—</span>}
+                  {d.doc_number ? <span className="id">{d.doc_number}</span> : <span className="muted">—</span>}
                   {d.revision_count > 0 && <> <Badge kind="muted">rev {d.revision_count + 1}</Badge></>}
                   {d.converted_to_number && <> <Badge kind="ok">invoiced</Badge></>}
                 </td>

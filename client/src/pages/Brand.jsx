@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, Modal, Field, Badge, EmptyState } from '../components/ui.jsx';
-import { fmtDate } from '../format.js';
+import { fmtDate, personName } from '../format.js';
 
 // The rules from spec §2.1 that the primitives enforce. Worth stating on the
 // page, because the swatches on their own invite misuse.
@@ -233,7 +233,7 @@ export default function Brand() {
         <p className="muted small" style={{ marginTop: 10 }}>Internal</p>
         <p className="footer-sample">{b.legalFooterInternal}</p>
         <p className="muted small" style={{ marginTop: 10 }}>
-          Both are drafts awaiting approval (spec §9 item 3). No customer-facing legal or
+          Both are drafts awaiting approval. No customer-facing legal or
           payment-terms copy has been written.
         </p>
       </div>
@@ -249,7 +249,7 @@ export default function Brand() {
               <tr key={v.version}>
                 <td className="strong">v{v.version} {v.is_active ? <Badge kind="ok">active</Badge> : null}</td>
                 <td className="dim nowrap">{fmtDate(v.effective_from)}</td>
-                <td>{v.updated_by_name || <span className="muted">seed</span>}</td>
+                <td>{personName(v.updated_by_name) || <span className="muted">seed</span>}</td>
                 <td className="dim">{v.updated_at ? fmtDate(v.updated_at) : '—'}</td>
                 {/* A version with documents behind it can never be tidied away. */}
                 <td className="num">{v.documents}</td>

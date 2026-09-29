@@ -8,6 +8,7 @@ import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, EmptyState } from '../components/ui.jsx';
 import { usePeople, MentionInput, MentionText, Discussion, Avatar, timeAgo } from '../components/hub.jsx';
+import { personName } from '../format.js';
 
 function Post({ post, open, onToggle, onRemoved, highlight }) {
   const { user, can } = useAuth();
@@ -25,7 +26,7 @@ function Post({ post, open, onToggle, onRemoved, highlight }) {
       <Avatar name={post.author_name} size={34} />
       <div className="post-body">
         <div className="thread-head">
-          <strong>{post.author_name}</strong>
+          <strong>{personName(post.author_name)}</strong>
           <span className="dim">{timeAgo(post.created_at)}{post.edited_at ? ' · edited' : ''}</span>
           {(post.author_id === user.id || can('manager')) && <span className="thread-actions"><button className="link-btn" onClick={remove}>remove</button></span>}
         </div>
@@ -107,7 +108,7 @@ export default function Team() {
                   <li key={p.id}>
                     <Avatar name={p.full_name} size={30} />
                     <div>
-                      <div className="strong">{p.full_name} <span className="dim">@{p.username}</span></div>
+                      <div className="strong">{personName(p.full_name)} <span className="dim">@{p.username}</span></div>
                       <div className="cell-sub">
                         {[p.title, p.email && <a key="e" href={`mailto:${p.email}`}>{p.email}</a>, p.phone && <a key="p" href={`tel:${p.phone.replace(/[^\d+]/g, '')}`}>{p.phone}</a>]
                           .filter(Boolean).reduce((acc, x, i) => (i ? [...acc, ' · ', x] : [x]), [])}

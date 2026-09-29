@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../api.js';
 import { useLoad, PageHeader, EmptyState, Icon } from '../components/ui.jsx';
 import { timeAgo, MentionText } from '../components/hub.jsx';
+import { titleWithoutRole } from '../format.js';
 
 const KIND = {
   mention: { icon: 'at', label: 'Mention' },
@@ -73,7 +74,7 @@ export default function Inbox() {
                 onKeyDown={(e) => { if (e.key === 'Enter') open(i); }}>
                 <span className={`inbox-icon ${i.kind}`}><Icon name={(KIND[i.kind] || KIND.event).icon} size={15} /></span>
                 <div className="inbox-main">
-                  <div className="inbox-title">{i.title}</div>
+                  <div className="inbox-title">{titleWithoutRole(i.title)}</div>
                   {i.body && <div className="inbox-body"><MentionText text={i.body} /></div>}
                   <div className="inbox-meta">{(KIND[i.kind] || KIND.event).label} · {timeAgo(i.created_at)}</div>
                 </div>

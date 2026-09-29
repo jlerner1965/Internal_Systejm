@@ -16,7 +16,7 @@ export const ROLE_STARTS = [
     steps: [
       'Change your password: the key icon at the bottom of the sidebar. Click your name there to add your **email** — it is where your mentions, tasks and morning summary go.',
       'Start each day on the **Dashboard**. **Needs you** shows what is waiting on you, and the buttons under it start the everyday jobs.',
-      'On any page, **How this page works** (top right) explains it in a minute.',
+      'On any page, the **?** at the top right (How this page works) explains it in a minute.',
       'Talk to the team where the work is: every company, sample, quote, invoice, spend entry and campaign has a **Discussion** and **Tasks**. Type **@** and a name to bring someone in — they get it in their **Inbox** and by email.',
       'Your **Inbox** (top of the menu) is everything that is yours to see; **Tasks** is what is yours to do; the **Team board** is news for everyone.',
       'Looking for anything — a company, a quote number, a sample, a file, a link, a domain, a vendor? The **search box at the top of every page** finds it; press **/** from anywhere to jump to it, and Enter opens the first hit.',
@@ -52,7 +52,7 @@ export const ROLE_STARTS = [
     title: 'Executives & admins',
     intro: 'Everything managers do, plus users and the brand.',
     steps: [
-      'Add people and reset passwords in **Settings → Users & Access**, and download a backup there every week. Who gets emailed about what is **Settings → Notify**.',
+      'Add people and reset passwords in **Settings → Users & Access**, and download a backup there every week. Who gets emailed about what is **Settings → Notifications**.',
       'Edit the brand under **Settings → Brand**.',
     ],
   },
@@ -70,7 +70,7 @@ export const GUIDES = [
     steps: [
       '**Needs you** lists what is waiting on you — your leads’ next steps, samples to move, follow-ups and outcomes for your own samples, documents to sign off, drafts to finish, the month’s marketing figures, and for managers new leads with no owner, invoices past due and domains to renew. Click a line to go straight to those items.',
       'A line marked **late** is past its deadline. Late lines come first.',
-      'The buttons under it start the everyday jobs: submit an expense, request a sample, file a document.',
+      'The buttons under it start the everyday jobs: log spend, request a sample, file a document.',
       'Below it, **The company at a glance**: the accounts at each pipeline stage, samples out, quotes waiting on an answer, money customers owe, last month’s website and ad figures, and this month’s spend. Click a tile to open its page.',
       'Further down, the website’s visitors by month, **What’s happening** — the newest lines on every company’s timeline: a lead arriving, a sample requested, a quote sent or answered, a call logged — and how many samples turned into a trial order.',
     ],
@@ -114,7 +114,7 @@ export const GUIDES = [
     title: 'Team board',
     summary: 'Updates for everyone — news, wins, questions, this week’s plan — and the team: who does what and how to reach them.',
     steps: [
-      'Write in the box and **Post to the team**. Everyone sees it in their Inbox (and the team chat channel, if one is connected on Settings → Notify).',
+      'Write in the box and **Post to the team**. Everyone sees it in their Inbox (and the team chat channel, if one is connected on Settings → Notifications).',
       '**Reply** under a post; the person who posted hears. **@name** brings someone in.',
       'On the right, the team: title, email and phone from each person’s profile.',
     ],
@@ -238,7 +238,7 @@ export const GUIDES = [
       'Search, or filter by type, status, customer or date. Click a row to see its approvals, every saved version and a preview.',
       '**Add a file** — file a COA, a certificate, a signed contract or a presentation, as a PDF or a photo. Anyone can.',
       'Quotes are built and answered on **Quotes**; every one is listed here as well.',
-      'An issued quote, invoice or data sheet: **Email to customer** sends it with the file attached, from your name, and keeps a record of every send on the document. Without mail connected (Settings → Notify), it offers the file and your own email app instead.',
+      'An issued quote, invoice or data sheet: **Email to customer** sends it with the file attached, from your name, and keeps a record of every send on the document. Without mail connected (Settings → Notifications), it offers the file and your own email app instead.',
       'Managers: **New data sheet** — a technical data sheet. It needs a technical review before it is issued.',
     ],
     rules: [
@@ -270,7 +270,7 @@ export const GUIDES = [
     title: 'Google Ads',
     summary: 'Our Google Ads campaigns: what each is for and may spend, what it costs, and — once Google Ads is connected — what it brings in: leads, samples, quotes won, customers and what they paid. It is the Google Ads tab of Marketing.',
     steps: [
-      'Approve the money first: **Expenses & Budgets → Submit expense**, category Marketing, vendor “Google Ads”, dated in the month the ads run. Google charges the card by itself, so this is the only approval the spend gets.',
+      'Log the spend first: **Expenses & Budgets → Log spend**, category Marketing, vendor “Google Ads”, dated in the month the ads run. Google charges the card by itself, so this is the only record the spend gets.',
       'A manager **connects Google Ads** once, in about five minutes: the script the page hands over, pasted into Google Ads → Tools → Bulk actions → Scripts and set to run daily. On its first run it makes the four conversion actions (secondary, so the bidding is unchanged until you make one primary) and turns auto-tagging on. The steps are on the page. From then on each campaign’s figures fill themselves in every day.',
       '**New campaign** — named as it is in Google Ads, with its goal, the page the ads send people to, and the approved monthly budget. Once connected, a campaign Google Ads reports that is not here yet is added by itself.',
       'Not connected yet? Early each month, **Add a month’s results** for each campaign that ran: Impr., Clicks, Cost and Conversions from Google Ads → Campaigns, last month.',
@@ -281,7 +281,7 @@ export const GUIDES = [
       'Only a lead that came from an ad click counts. A click more than 90 days old, or an iPhone click the script cannot upload, is kept as **not sent**, with the reason; a click under a day old waits for the next day’s run, because Google may not have it yet.',
       'The script carries its own key to this system. If it was shared by mistake, **Make a new key** under Script & settings — the old script stops until the new one is pasted.',
       'The page works out the click-through rate, cost per click and cost per conversion, and sets each month against the one before.',
-      'If a month’s spend is more than Expenses approved for it, a warning says so, with a button that fills in the expense for the difference.',
+      'If a month’s spend is more than Expenses has logged for it, a warning says so, with a button that fills in the expense for the difference.',
       'A campaign with results cannot be deleted. Set it to **Ended** instead, so its history stays.',
       'Clicks can never be more than impressions — if the form says so, the two were swapped.',
     ],
@@ -297,7 +297,7 @@ export const GUIDES = [
       'Managers: mark spend paid when the money goes out, set the monthly budgets with **Set budgets**, and export the month for the bookkeeper under **Export**.',
     ],
     rules: [
-      'Spend at or over the review figure (Settings → Notify) emails whoever asked to hear about it. It is a heads-up, not a gate.',
+      'Spend at or over the review figure (Settings → Notifications) emails whoever asked to hear about it. It is a heads-up, not a gate.',
       'The budget meters show the month’s spend against each category’s budget. Over budget shows in red; nothing is blocked.',
       'Logged more than 10 business days after the date is marked late, so the bookkeeper knows.',
     ],
@@ -326,7 +326,7 @@ export const GUIDES = [
   },
   {
     id: 'notify', path: '/notify', section: 'Settings',
-    title: 'Notify',
+    title: 'Notifications',
     summary: 'Who hears about what. Nothing in the system waits for an approval: when something happens that someone asked to hear about, they get an email.',
     steps: [
       'Managers: **Add a person** — their name and email, then tick what they want to hear about: new leads, sample requests, quotes sent or accepted, spend over the review figure, ad spend past budget, invoices past due, domains about to lapse.',
@@ -345,7 +345,7 @@ export const GUIDES = [
   },
   {
     id: 'setup', path: '/setup', section: 'Settings',
-    title: 'Setup',
+    title: 'Launch checklist',
     summary: 'Everything the system needs connected — email, the website, Google Analytics, Google Ads, backups, the team — each step ticking itself as it is done.',
     steps: [
       'Work down the list. Each step says what it found, and **How** says what to do; the button beside it opens the page where it is done.',
@@ -354,7 +354,7 @@ export const GUIDES = [
     ],
     rules: [
       'A step can turn amber after it was done — the last email failed, the Google Ads or Google Analytics script stopped, a conversion action was renamed. The page says what changed; managers see it in **Needs you** too.',
-      'The Google Ads script also sets the account up and checks it for Setup: it makes any of the four conversion actions that are missing, by their exact names, and turns auto-tagging on — never changing what is already there.',
+      'The Google Ads script also sets the account up and checks it for the launch checklist: it makes any of the four conversion actions that are missing, by their exact names, and turns auto-tagging on — never changing what is already there.',
     ],
   },
   {
@@ -369,7 +369,7 @@ export const GUIDES = [
     ],
     rules: [
       'A backup never holds the keys for outside services (mail, Google, the website); after a restore they are set again on their pages.',
-      'If the latest nightly backup is more than two days old, the page says so. Download one by hand and tell whoever looks after the system — docs/OPERATIONS.md has the steps.',
+      'If the latest nightly backup is more than two days old, the page says so. Download one by hand and tell whoever looks after the system.',
     ],
   },
 ];

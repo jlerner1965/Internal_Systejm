@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, Badge } from './ui.jsx';
+import { personName } from '../format.js';
 
 // Documents on an expense or invoice, and on a sample: receipt photos, COAs and
 // PDFs. These stay in the system database — they are small evidence sitting next
@@ -114,8 +115,8 @@ export default function Attachments({ parentType, parentId, locked = false }) {
   return (
     <>
       <div className="section-label">
-        Documents{' '}
-        <label className="btn" style={{ fontSize: 11.5, padding: '3px 10px', marginLeft: 8, cursor: 'pointer' }}>
+        Attachments{' '}
+        <label className="btn small" style={{ marginLeft: 8, cursor: 'pointer' }}>
           {busy ? 'Uploading…' : '+ Attach photo / PDF'}
           <input
             ref={inputRef} type="file" multiple accept="image/*,application/pdf"
@@ -126,7 +127,7 @@ export default function Attachments({ parentType, parentId, locked = false }) {
       {error && <div className="form-error">{error}</div>}
       {(files || []).length === 0 ? (
         <div className="dim" style={{ fontSize: 12.5, marginBottom: 10 }}>
-          No documents attached. Policy §5: attach the itemized receipt or invoice (photo or PDF).
+          Nothing attached yet. Attach a photo or PDF.
         </div>
       ) : (
         <ul className="mini-list" style={{ marginBottom: 12 }}>
@@ -136,12 +137,12 @@ export default function Attachments({ parentType, parentId, locked = false }) {
                 <div className="t">
                   <a href={`/api/attachments/file/${f.id}`} target="_blank" rel="noreferrer">{f.filename}</a>
                 </div>
-                <div className="s">{fmtKB(f.size)} · {f.uploaded_by_name}</div>
+                <div className="s">{fmtKB(f.size)} · {personName(f.uploaded_by_name)}</div>
               </div>
               <span>
-                <Badge kind={f.mime === 'application/pdf' ? 'muted' : 'ok'}>{f.mime === 'application/pdf' ? 'PDF' : 'PHOTO'}</Badge>{' '}
+                <Badge kind={f.mime === 'application/pdf' ? 'muted' : 'ok'}>{f.mime === 'application/pdf' ? 'PDF' : 'photo'}</Badge>{' '}
                 {can('admin') && !locked && (
-                  <button className="icon-btn" title="Remove document" onClick={() => remove(f.id)}>✕</button>
+                  <button className="icon-btn" title="Remove attachment" onClick={() => remove(f.id)}>✕</button>
                 )}
               </span>
             </li>
