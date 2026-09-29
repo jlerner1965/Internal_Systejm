@@ -2,7 +2,7 @@
 
 The autopilot (`AUTOPILOT.md`) keeps this file up to date in each pull request, and James reads it. To tick something off, edit this file on GitHub or tell the autopilot.
 
-Last updated: 29 Sep 2026, first autopilot session: WP-1, WP-12, WP-11, WP-2 and WP-3 done and live; WP-4a in progress.
+Last updated: 29 Sep 2026, first autopilot session: WP-1, WP-12, WP-11, WP-2, WP-3 and WP-4a done and live; WP-4b in progress.
 
 ## Session capabilities
 
@@ -31,8 +31,8 @@ States: Not started · In progress · Done · Done, with notes · Blocked · Ski
 | 3 | WP-11 Documents, "How to pay", ton unit | Done | [#27](https://github.com/jlerner1965/Internal_Systejm/pull/27) | [#50](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36640465066) | 29 Sep 2026. Merge `862845d` deployed itself: migration 0002 applied, verified. **From now on an invoice document cannot be issued until Settings → Brand has the bank details** (Needs James). |
 | 4 | WP-2 Customer email and upload lockdown | Done | [#28](https://github.com/jlerner1965/Internal_Systejm/pull/28) | [#51](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36642637919) | 29 Sep 2026. Merge `788d029` deployed itself and verified. The Resend key can go in now (Needs James). |
 | 5 | WP-3 Quote → invoice | Done | [#29](https://github.com/jlerner1965/Internal_Systejm/pull/29) | [#52](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36644920195) | 29 Sep 2026. Merge `f25201a` deployed itself: migration 0003 applied, verified. Invoices raised from quotes now carry freight, the due date from the terms and the customer's reference. **The read-only check of already-converted invoices is due now** (Needs James). |
-| 6 | WP-4a Invoice integrity, part 1 | In progress | (opening) | | Branch `claude/confident-curie-8h25z7` |
-| 7 | WP-4b Invoice integrity, part 2 | Not started | | | |
+| 6 | WP-4a Invoice integrity, part 1 | Done | [#30](https://github.com/jlerner1965/Internal_Systejm/pull/30) | [#53](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36647257540) | 29 Sep 2026. Merge `5cb41bd` deployed itself: migration 0004 re-rated every invoice to the cent, verified. Money to the cent, the payments race closed, lines in one batch, confirmations on Void and payment Delete. **One read-only query after the deploy is due now** (Needs James). |
+| 7 | WP-4b Invoice integrity, part 2 | In progress | (opening) | | Branch `claude/confident-curie-8h25z7` |
 | 8 | WP-5 Website lead intake | Not started | | | |
 | 9 | WP-6 Sign-in hardening | Not started | | | |
 | 10 | WP-7 Know when something breaks | Not started | | | |
@@ -59,6 +59,7 @@ These need a person: they delete something, involve passwords or accounts, or ha
 
 ### When the autopilot reaches them
 
+- [ ] **Invoices a few cents short after the cent rule — DUE NOW (WP-4a deployed 29 Sep 2026, run #53).** In the Cloudflare dashboard (D1 → aragocor → Console) run the read-only query in [#30](https://github.com/jlerner1965/Internal_Systejm/pull/30) under "Left for James". It lists any invoice that was paid to the figure the old screen showed but now reads partial by a cent or two; record the cents as a "rounding" payment, or leave it. It may well list nothing.
 - [ ] **Check the invoices converted before WP-3 — DUE NOW (WP-3 deployed 29 Sep 2026, run #52).** In the Cloudflare dashboard (D1 → aragocor → Console) run the read-only query in [#29](https://github.com/jlerner1965/Internal_Systejm/pull/29) under "Left for James". It lists each invoice raised from a quote before this change beside its quote's total; one that lost its freight or due date is voided in the app and keyed again.
 - [ ] **The Resend key — DUE NOW (WP-2 deployed 29 Sep 2026, run #51).** Add it on Settings → Notifications → Mail service. Optionally set the **Finance copy** address on the same page (every document emailed to a customer is blind-copied there).
 - [ ] **Cloudflare Access, after WP-6 deploys.** It is free for up to 50 users. Do the steps in this order, so deploys keep verifying:
@@ -103,3 +104,4 @@ The autopilot adds each default it applies (see `AUTOPILOT.md`, section 5).
 - 29 Sep 2026: WP-11 merged (#27) and deployed (run #50, verified; migration 0002 applied). Settings → Brand is due now. WP-2 started.
 - 29 Sep 2026: WP-2 merged (#28) and deployed (run #51, verified). The Resend key is due now. WP-3 started.
 - 29 Sep 2026: WP-3 merged (#29) and deployed (run #52, verified; migration 0003 applied). The check of already-converted invoices is due now. WP-4a started.
+- 29 Sep 2026: WP-4a merged (#30) and deployed (run #53, verified; migration 0004 applied). The cents query is due now. WP-4b started.
