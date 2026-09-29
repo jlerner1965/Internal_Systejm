@@ -7,7 +7,7 @@ import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, Modal, Field, EmptyState, SearchBox, useUrlSearch } from '../components/ui.jsx';
 import { usePeople, TaskLine, DueBadge, Discussion, recordLink, timeAgo } from '../components/hub.jsx';
-import { fmtDate } from '../format.js';
+import { fmtDate, personName } from '../format.js';
 
 const TABS = [
   { key: 'mine', label: 'Mine' },
@@ -51,7 +51,7 @@ function TaskForm({ initial, onClose, onSaved }) {
         <div className="form-grid">
           <Field label="For">
             <select className="input" value={form.assignee_id} onChange={(e) => set('assignee_id', Number(e.target.value))}>
-              {people.map((p) => <option key={p.id} value={p.id}>{p.id === user.id ? `me (${p.full_name})` : p.full_name}</option>)}
+              {people.map((p) => <option key={p.id} value={p.id}>{p.id === user.id ? `me (${personName(p.full_name)})` : personName(p.full_name)}</option>)}
             </select>
           </Field>
           <Field label="Due" hint="Optional — it shows in their Needs you and morning email">
@@ -103,12 +103,12 @@ function TaskDetail({ id, onClose, onChanged }) {
     <Modal title={t.title} onClose={onClose} size="lg">
       <div className="company-head">
         <DueBadge task={t} />
-        <span className="dim">for {t.assignee_name || '—'}</span>
-        <span className="dim">· asked by {t.created_by_name} {timeAgo(t.created_at)}</span>
+        <span className="dim">for {personName(t.assignee_name) || '—'}</span>
+        <span className="dim">· asked by {personName(t.created_by_name)} {timeAgo(t.created_at)}</span>
         {t.entity_label && <>· <Link to={recordLink(t.entity_type, t.entity_id, t.entity_doc_type)} onClick={onClose}>{t.entity_label}</Link></>}
       </div>
       {t.notes && <p className="rich-text">{t.notes}</p>}
-      {t.done_at && <p className="dim">Done {fmtDate(t.done_at)}{t.done_by_name ? ` by ${t.done_by_name}` : ''}.</p>}
+      {t.done_at && <p className="dim">Done {fmtDate(t.done_at)}{t.done_by_name ? ` by ${personName(t.done_by_name)}` : ''}.</p>}
       {err && <div className="form-error">{err}</div>}
       {mayChange && (
         <div className="field-row" style={{ margin: '8px 0 4px' }}>

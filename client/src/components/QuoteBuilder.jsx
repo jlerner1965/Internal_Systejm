@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { Modal, Field, SelectInput, StatusBadge, Badge, num } from './ui.jsx';
-import { fmtMoney, fmtDate, todayISO } from '../format.js';
+import { fmtMoney, fmtDate, todayISO, personName } from '../format.js';
 import { renderToPreviewUrl, renderToBase64 } from '../documents/render.js';
 import Quote from '../documents/templates/Quote.tsx';
 
@@ -301,13 +301,11 @@ export default function QuoteBuilder({ documentId, onClose, onIssued }) {
             {ready ? 'Rendering the preview…' : 'Pick a customer and add a priced line to see the quotation.'}
           </div>}
 
-      {doc && (
+      {doc && req?.count > 0 && (
         <>
           <div className="section-label">Approval</div>
           <p className="muted small">
-            {req?.count === 0
-              ? 'No approval needed at this amount (policy §4).'
-              : `Needs ${req?.count} approval${req?.count === 1 ? '' : 's'}${req?.minAdmin ? `, at least ${req.minAdmin} from an executive` : ''} (policy §4). ${doc.approvedCount} recorded.`}
+            {`Needs ${req?.count} approval${req?.count === 1 ? '' : 's'}${req?.minAdmin ? `, at least ${req.minAdmin} from an executive` : ''}. ${doc.approvedCount} recorded.`}
           </p>
           {doc.approvals?.length > 0 && (
             <table className="table">
@@ -315,7 +313,7 @@ export default function QuoteBuilder({ documentId, onClose, onIssued }) {
               <tbody>
                 {doc.approvals.map((a, i) => (
                   <tr key={i}>
-                    <td>{a.approver} <span className="muted small">({a.approver_role})</span></td>
+                    <td>{personName(a.approver)} <span className="muted small">({a.approver_role})</span></td>
                     <td><StatusBadge status={a.decision} /></td>
                     <td>{a.comment || <span className="muted">—</span>}</td>
                     <td className="dim nowrap">{fmtDate(a.created_at)}</td>
@@ -340,7 +338,7 @@ export default function QuoteBuilder({ documentId, onClose, onIssued }) {
       )}
       {doc?.status === 'issued' && (
         <p className="muted small" style={{ marginTop: 12 }}>
-          Issued. Convert it to an invoice from the register when the customer accepts.
+          Issued. Convert it to an invoice from Documents when the customer accepts.
         </p>
       )}
     </Modal>

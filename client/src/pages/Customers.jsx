@@ -12,7 +12,7 @@ import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, Badge, StatusBadge, EmptyState, Icon, num, useUrlSearch } from '../components/ui.jsx';
 import { MentionInput, MentionText, RecordTasks } from '../components/hub.jsx';
 import { WhatConverts } from '../components/SalesInsights.jsx';
-import { fmtDate, fmtMoney, localDate, todayISO } from '../format.js';
+import { fmtDate, fmtMoney, localDate, todayISO, personName } from '../format.js';
 
 // Advanced automatically by the samples program (request → sampling,
 // spec approved → spec_approved, trial order → customer). Blank = lead.
@@ -89,7 +89,7 @@ function CompanyForm({ initial, sources, owners, onClose, onSaved }) {
             <SelectInput value={form.source} onChange={(v) => set('source', v)} placeholder="—" options={sources} />
           </Field>
           <Field label="Owner" hint="Who follows it up">
-            <SelectInput value={form.owner_id} onChange={(v) => set('owner_id', v)} placeholder="Nobody yet" options={owners.map((u) => ({ value: u.id, label: u.full_name }))} />
+            <SelectInput value={form.owner_id} onChange={(v) => set('owner_id', v)} placeholder="Nobody yet" options={owners.map((u) => ({ value: u.id, label: personName(u.full_name) }))} />
           </Field>
           <Field label="Segment"><input className="input" value={form.segment} onChange={(e) => set('segment', e.target.value)} placeholder="Aquaculture, ag & poultry, water treatment…" /></Field>
           <div className="full">
@@ -228,7 +228,7 @@ function CompanyView({ id, sources, owners, onClose, onChanged }) {
         <StageBadge company={c} />
         <ScoreChip c={c} />
         {sourceLabel && <span className="dim">from {sourceLabel}</span>}
-        {c.owner_name && <span className="dim">· owned by {c.owner_name}</span>}
+        {c.owner_name && <span className="dim">· owned by {personName(c.owner_name)}</span>}
         {c.segment && <span className="dim">· {c.segment}</span>}
         {c.website && <a href={/^https?:/.test(c.website) ? c.website : `https://${c.website}`} target="_blank" rel="noopener noreferrer">{c.website}</a>}
       </div>
@@ -280,19 +280,19 @@ function CompanyView({ id, sources, owners, onClose, onChanged }) {
         <ul className="mini-list" style={{ marginBottom: 12 }}>
           {c.samples.slice(0, 5).map((s) => (
             <li key={`s${s.id}`}>
-              <div className="who"><div className="t">{s.sample_no} · {s.quantity_lb} lb {s.mineral_name}</div><div className="s">requested {fmtDate(s.created_at)}{s.outcome ? ` · ${s.outcome.replace(/_/g, ' ')}` : ''}</div></div>
+              <div className="who"><div className="t"><span className="id">{s.sample_no}</span> · {s.quantity_lb} lb {s.mineral_name}</div><div className="s">requested {fmtDate(s.created_at)}{s.outcome ? ` · ${s.outcome.replace(/_/g, ' ')}` : ''}</div></div>
               <StatusBadge status={s.status} />
             </li>
           ))}
           {c.quotes.slice(0, 5).map((q) => (
             <li key={`q${q.id}`}>
-              <div className="who"><div className="t">{q.doc_number || 'Quote (draft)'} · {fmtMoney(q.amount)}</div><div className="s">{q.title}{q.converted_to_number ? ` · became ${q.converted_to_number}` : ''}</div></div>
+              <div className="who"><div className="t">{q.doc_number ? <span className="id">{q.doc_number}</span> : 'Quote (draft)'} · {fmtMoney(q.amount)}</div><div className="s">{q.title}{q.converted_to_number ? ` · became ${q.converted_to_number}` : ''}</div></div>
               <StatusBadge status={q.converted_to_number ? 'accepted' : q.status === 'issued' ? 'sent' : q.status} />
             </li>
           ))}
           {c.invoices.slice(0, 5).map((i) => (
             <li key={`i${i.id}`}>
-              <div className="who"><div className="t">{i.invoice_number} · {fmtMoney(i.total)}</div><div className="s">issued {fmtDate(i.issue_date)}{i.due_date ? ` · due ${fmtDate(i.due_date)}` : ''}</div></div>
+              <div className="who"><div className="t"><span className="id">{i.invoice_number}</span> · {fmtMoney(i.total)}</div><div className="s">issued {fmtDate(i.issue_date)}{i.due_date ? ` · due ${fmtDate(i.due_date)}` : ''}</div></div>
               <StatusBadge status={i.status} />
             </li>
           ))}
@@ -326,7 +326,7 @@ function CompanyView({ id, sources, owners, onClose, onChanged }) {
               <div className="tl-body">
                 <div className="tl-head">
                   <span className="tl-kind">{KIND_LABELS[a.kind] || a.kind}</span>
-                  <span className="dim">{fmtDate(a.happened_at)}{a.created_by_name ? ` · ${a.created_by_name}` : ''}</span>
+                  <span className="dim">{fmtDate(a.happened_at)}{a.created_by_name ? ` · ${personName(a.created_by_name)}` : ''}</span>
                   {(a.kind !== 'system' && (can('manager') || a.created_by === user.id)) && (
                     <button className="btn small ghost tl-remove" onClick={() => removeActivity(a)} title="Remove">×</button>
                   )}
@@ -373,7 +373,7 @@ function BoardCard({ c, today, onOpen }) {
         ? <span className={`board-line${late ? ' late-text' : ''}`}>{c.next_step}{c.next_step_at ? ` · ${late ? 'was due' : 'by'} ${fmtDate(c.next_step_at)}` : ''}</span>
         : <span className="board-line dim">{isOpenLead(c) ? 'No next step' : c.segment || ''}</span>}
       <span className="board-meta">
-        <span>{c.owner_name || 'nobody owns it'}</span>
+        <span>{personName(c.owner_name) || 'nobody owns it'}</span>
         {isOpenLead(c) && quiet != null && <span className={quiet > 21 ? 'late-text' : ''}>{quiet === 0 ? 'touched today' : `quiet ${quiet}d`}</span>}
         {c.open_quote_value > 0 && <span>{fmtMoney(c.open_quote_value)} quoted</span>}
       </span>
@@ -575,7 +575,7 @@ export default function Customers() {
                   </td>
                   <td><StageBadge company={c} /> <ScoreChip c={c} /></td>
                   <td className="dim">{sourceLabel(c.source) || '—'}</td>
-                  <td className="dim">{c.owner_name || '—'}</td>
+                  <td className="dim">{personName(c.owner_name) || '—'}</td>
                   <td style={{ maxWidth: 240 }}>
                     {c.next_step
                       ? <><div>{c.next_step}</div>{c.next_step_at && <div className={`cell-sub${late ? ' late-text' : ''}`}>{late ? 'was due ' : 'by '}{fmtDate(c.next_step_at)}</div>}</>

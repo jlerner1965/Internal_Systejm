@@ -174,8 +174,10 @@ export function AdsConnection({ status, onChanged }) {
   return (
     <section className="card ads-connection">
       <div className="card-title">
-        <span className="card-title-main"><Icon name="megaphone" size={15} />Google Ads, connected</span>
-        <span className="hint">{!status.connected ? 'not connected' : stale ? 'the script has stopped' : 'syncs every day'}</span>
+        <span className="card-title-main">
+          <Icon name="megaphone" size={15} />Google Ads
+          <Badge kind={!status.connected ? 'muted' : stale ? 'warn' : 'ok'}>{!status.connected ? 'not connected' : stale ? 'the script has stopped' : 'syncs every day'}</Badge>
+        </span>
       </div>
       <div className="card-body">
         {!status.connected ? (

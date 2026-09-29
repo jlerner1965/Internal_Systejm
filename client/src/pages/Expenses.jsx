@@ -12,7 +12,7 @@ import {
   useLoad, PageHeader, Modal, Field, SelectInput, StatusBadge, Badge, SourceBadge,
   SOURCE_LABELS, SOURCE_OPTIONS, EmptyState, Menu, MenuLink, num,
 } from '../components/ui.jsx';
-import { fmtMoney, fmtDate, todayISO } from '../format.js';
+import { fmtMoney, fmtDate, todayISO, personName } from '../format.js';
 import Attachments, { uploadDocument } from '../components/Attachments.jsx';
 import { Collaboration } from '../components/hub.jsx';
 
@@ -302,7 +302,7 @@ function ExpenseDetail({ expense, onClose, onChanged, onEdit }) {
         <dt>Amount</dt>
         <dd>{expense.amount === null ? <SourceBadge status="needs_number" /> : fmtMoney(expense.amount)}</dd>
         <dt>Receipt ref</dt><dd>{expense.receipt_ref || '—'}</dd>
-        <dt>Logged by</dt><dd>{expense.submitted_by_name}</dd>
+        <dt>Logged by</dt><dd>{personName(expense.submitted_by_name)}</dd>
         {expense.status === 'approved' && (
           <>
             <dt>Paid</dt>
@@ -474,13 +474,13 @@ export default function Expenses() {
           <tbody>
             {(rows || []).map((e) => (
               <tr key={e.id} className="clickable" onClick={() => setOpenExpense(e)}>
-                <td className="strong nowrap">{e.expense_number}</td>
+                <td className="strong nowrap"><span className="id">{e.expense_number}</span></td>
                 <td className="dim nowrap">{fmtDate(e.date)}</td>
                 <td>{e.vendor || <span className="dim">vendor TBC</span>}</td>
                 <td className="dim">{e.category}{!!e.is_capital && ' · bought'}</td>
                 <td className="num strong">{e.amount === null ? <SourceBadge status="needs_number" /> : fmtMoney(e.amount)}</td>
                 <td className="dim" style={{ maxWidth: 320 }}>{e.purpose}</td>
-                <td className="dim">{e.submitted_by_name}</td>
+                <td className="dim">{personName(e.submitted_by_name)}</td>
                 <td>
                   {e.status === 'approved'
                     ? (e.paid_date ? <Badge kind="ok">paid</Badge> : <Badge kind="muted">logged</Badge>)

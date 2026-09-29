@@ -5,9 +5,10 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { fmtNum, monthLabel, todayISO } from '../format.js';
 
-// Brand teal stepped into the chart-legal lightness/chroma band (validated).
-const BAR = '#0e87a8';
-const BAR_HOVER = '#2b9bb8';
+// Chart series (design/SPEC.md): the link teal for a single series, the lighter
+// series teal on hover.
+const BAR = '#0b6a85';
+const BAR_HOVER = '#4f8ea0';
 
 function niceStep(rough) {
   const pow = 10 ** Math.floor(Math.log10(rough || 1));
@@ -118,12 +119,13 @@ export function ColumnChart({ data, fmt = fmtNum, what, ariaLabel, xKey = 'month
 }
 
 // Sample funnel: three ordered stages of one cohort, so a single-hue teal
-// ramp light→dark (monotone lightness; adjacent steps ΔE ≥ 17 under all CVD
-// types, validated). The middle step is the house chart teal.
+// ramp light→dark (monotone lightness), the SPEC's chart series. The bars
+// keep a fixed order and a legend, which is what tells the steps apart; the
+// steps are closer in contrast than the pre-v2 ramp was.
 const FUNNEL_STAGES = [
-  { key: 'requested', label: 'Requested', color: '#7cc3d3' },
-  { key: 'shipped', label: 'Shipped', color: '#0e87a8' },
-  { key: 'converted', label: 'Converted', color: '#053948' },
+  { key: 'requested', label: 'Requested', color: '#4f8ea0' },
+  { key: 'shipped', label: 'Shipped', color: '#0b6a85' },
+  { key: 'converted', label: 'Converted', color: '#0e3540' },
 ];
 
 // Grouped 3-bar cohort funnel per month, in the house chart idiom: hairline

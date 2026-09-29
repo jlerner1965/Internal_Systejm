@@ -260,7 +260,7 @@ export default function Notify() {
   return (
     <>
       <PageHeader
-        title="Notify"
+        title="Notifications"
         sub="Who hears about what. Nothing waits for an approval — the people who asked get an email when it happens."
         actions={canEdit && <button className="btn primary" onClick={() => setEditing({})}>Add a person</button>}
       />
@@ -385,7 +385,7 @@ export default function Notify() {
                   After <strong>New key</strong>, put the new one there too, for Production only, and redeploy, or its leads stop arriving.</>
               ) : (
                 <>aragocorminerals.com needs no key once Vercel signs its requests — it checks in by itself each morning, and
-                  Settings → Setup ticks when it does.</>
+                  Settings → Launch checklist ticks when it does.</>
               )}
             </p>
             <dl className="kv">

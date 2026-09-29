@@ -12,7 +12,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { Modal, Field, SelectInput, StatusBadge, Badge } from './ui.jsx';
-import { fmtDate, todayISO } from '../format.js';
+import { fmtDate, todayISO, personName } from '../format.js';
 import { renderToPreviewUrl, renderToBase64 } from '../documents/render.js';
 import TDS from '../documents/templates/TDS.tsx';
 import {
@@ -323,8 +323,8 @@ export default function TdsBuilder({ documentId, onClose, onIssued }) {
         <>
           <div className="section-label">Technical review</div>
           <p className="muted small">
-            A data sheet carries lab claims, so it needs a technical review before issue
-            (spec §7). {doc.approvedCount} of {doc.requirement?.count || 0} recorded.
+            A data sheet carries lab claims, so it needs a technical review before
+            issue. {doc.approvedCount} of {doc.requirement?.count || 0} recorded.
           </p>
           {doc.approvals?.length > 0 && (
             <table className="table">
@@ -332,7 +332,7 @@ export default function TdsBuilder({ documentId, onClose, onIssued }) {
               <tbody>
                 {doc.approvals.map((a, i) => (
                   <tr key={i}>
-                    <td>{a.approver} <span className="muted small">({a.approver_role})</span></td>
+                    <td>{personName(a.approver)} <span className="muted small">({a.approver_role})</span></td>
                     <td><StatusBadge status={a.decision} /></td>
                     <td>{a.comment || <span className="muted">—</span>}</td>
                     <td className="dim nowrap">{fmtDate(a.created_at)}</td>
@@ -355,7 +355,7 @@ export default function TdsBuilder({ documentId, onClose, onIssued }) {
           {doc.status === 'issued' && (
             <p className="muted small" style={{ marginTop: 12 }}>
               Issued as {doc.doc_number}. A sheet is revised, not renumbered — reissue it from the
-              register to publish a new revision under the same number.
+              Documents to publish a new revision under the same number.
             </p>
           )}
         </>

@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, Modal, Field } from './ui.jsx';
-import { fmtDate } from '../format.js';
+import { fmtDate, personName } from '../format.js';
 
 const firstName = (name) => String(name || '').trim().split(/\s+/)[0] || '';
 const plainName = (u) => String(u?.full_name || u?.username || '').replace(/\s*\([^)]*\)/g, '').trim();
@@ -95,7 +95,7 @@ export default function EmailDocument({ doc, onClose, onSent }) {
         <form onSubmit={send}>
           {!c.mail_ready && (
             <div className="banner warn">
-              Mail is not connected yet — a manager adds the Resend key on Settings → Notify. Until then, download the file and
+              Mail is not connected yet — a manager adds the Resend key on Settings → Notifications. Until then, download the file and
               send it from your own email: the button below opens it with the words filled in.
               <div className="field-row" style={{ marginTop: 8 }}>
                 <a className="btn small" href={`/api/documents/${doc.id}/file?download=1`} download>Download {c.file?.filename || 'the file'}</a>
@@ -139,7 +139,7 @@ export default function EmailDocument({ doc, onClose, onSent }) {
               <ul>
                 {c.history.map((h) => (
                   <li key={h.id}>
-                    {fmtDate(h.sent_at)} · {h.sent_by_name || 'someone'} to {h.to_emails.join(', ')} — “{h.subject}”
+                    {fmtDate(h.sent_at)} · {personName(h.sent_by_name) || 'someone'} to {h.to_emails.join(', ')} — “{h.subject}”
                     {h.status === 'failed' && <span className="late-text"> — did not go: {h.error}</span>}
                   </li>
                 ))}

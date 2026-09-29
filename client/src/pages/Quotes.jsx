@@ -11,7 +11,7 @@ import { useLoad, PageHeader, Modal, Field, SearchBox, Badge, EmptyState, useUrl
 import { DocumentDetail } from './Documents.jsx';
 import EmailDocument from '../components/EmailDocument.jsx';
 import { WinLoss } from '../components/SalesInsights.jsx';
-import { fmtDate, fmtMoney, todayISO } from '../format.js';
+import { fmtDate, fmtMoney, todayISO, personName } from '../format.js';
 
 const QuoteBuilder = lazy(() => import('../components/QuoteBuilder.jsx'));
 
@@ -185,8 +185,8 @@ export default function Quotes() {
               return (
                 <tr key={x.id} className={x.state === 'void' ? 'voided' : ''}>
                   <td>
-                    <div className="strong">{x.doc_number || <span className="dim">not yet issued</span>}</div>
-                    <div className="cell-sub">{x.title}{x.created_by_name ? ` · ${x.created_by_name}` : ''}</div>
+                    <div className="strong">{x.doc_number ? <span className="id">{x.doc_number}</span> : <span className="dim">not yet issued</span>}</div>
+                    <div className="cell-sub">{x.title}{x.created_by_name ? ` · ${personName(x.created_by_name)}` : ''}</div>
                   </td>
                   <td>{x.customer || <span className="dim">—</span>}</td>
                   <td className="num strong">{fmtMoney(x.amount)}</td>

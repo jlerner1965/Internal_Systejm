@@ -7,7 +7,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, Badge } from './ui.jsx';
-import { fmtDate, todayISO } from '../format.js';
+import { fmtDate, todayISO, personName, initialsOf } from '../format.js';
 
 /* ------------------------------------------------------------- the people */
 
@@ -71,7 +71,7 @@ export function timeAgo(when) {
 }
 
 export function Avatar({ name, size = 28 }) {
-  const initials = String(name || '?').split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
+  const initials = initialsOf(name);
   return <span className="avatar-sm" style={{ width: size, height: size, fontSize: size * 0.4 }} aria-hidden="true">{initials || '?'}</span>;
 }
 
@@ -166,7 +166,7 @@ export function MentionInput({ value, onChange, onSubmit, placeholder, rows = 2,
           {matches.map((p, i) => (
             <button type="button" key={p.id} role="option" aria-selected={i === menu.index}
               className={i === menu.index ? 'active' : ''} onMouseDown={(e) => { e.preventDefault(); pick(p); }}>
-              <Avatar name={p.full_name} size={20} /> <span>{p.full_name}</span> <span className="dim">@{p.username}</span>
+              <Avatar name={p.full_name} size={20} /> <span>{personName(p.full_name)}</span> <span className="dim">@{p.username}</span>
             </button>
           ))}
         </div>
@@ -231,7 +231,7 @@ export function Discussion({ entityType, entityId, title = 'Discussion', placeho
               <Avatar name={c.author_name} />
               <div className="thread-body">
                 <div className="thread-head">
-                  <strong>{c.author_name}</strong>
+                  <strong>{personName(c.author_name)}</strong>
                   <span className="dim">{timeAgo(c.created_at)}{c.edited_at ? ' · edited' : ''}</span>
                   <span className="thread-actions">
                     {c.author_id === user.id && editing?.id !== c.id && <button className="link-btn" onClick={() => setEditing({ id: c.id, text: c.body })}>edit</button>}
@@ -291,10 +291,10 @@ export function TaskLine({ task, onChanged, showRecord = true, onOpen }) {
       <div className="task-main">
         <button type="button" className="task-title link-btn" onClick={() => onOpen?.(task)}>{task.title}</button>
         <div className="task-sub">
-          {task.assignee_name && <span>{task.assignee_name}</span>}
+          {task.assignee_name && <span>{personName(task.assignee_name)}</span>}
           {showRecord && task.entity_label && <Link to={recordLink(task.entity_type, task.entity_id, task.entity_doc_type)}>{task.entity_label}</Link>}
           {task.comment_count > 0 && <span className="dim">{task.comment_count} note{task.comment_count === 1 ? '' : 's'}</span>}
-          {task.done_at && task.done_by_name && <span className="dim">done by {task.done_by_name}</span>}
+          {task.done_at && task.done_by_name && <span className="dim">done by {personName(task.done_by_name)}</span>}
         </div>
       </div>
       <DueBadge task={task} />
@@ -328,7 +328,7 @@ export function TaskAdder({ entityType, entityId, onAdded, compact = false }) {
       <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Add a task…" />
       <select className="input" value={assignee} onChange={(e) => setAssignee(e.target.value)} aria-label="For">
         <option value="">for me</option>
-        {people.filter((p) => p.id !== user.id).map((p) => <option key={p.id} value={p.id}>for {p.full_name}</option>)}
+        {people.filter((p) => p.id !== user.id).map((p) => <option key={p.id} value={p.id}>for {personName(p.full_name)}</option>)}
       </select>
       <input className="input" type="date" value={due} onChange={(e) => setDue(e.target.value)} aria-label="Due" />
       <button className="btn small" type="submit" disabled={!title.trim()}>Add</button>

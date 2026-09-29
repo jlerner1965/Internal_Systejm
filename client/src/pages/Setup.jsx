@@ -22,35 +22,35 @@ const STATE_WORDS = { done: 'done', warn: 'needs a look', todo: 'to do' };
 const HOW = {
   mail: [
     'At resend.com — the account the website already sends from — API Keys → Create API key, with Sending access.',
-    'Settings → Notify → Mail service: paste it and press Save key.',
+    'Settings → Notifications → Mail service: paste it and press Save key.',
     'Send yourself a test from the same card.',
   ],
   alerts: [
-    'Settings → Notify → Add a person.',
+    'Settings → Notifications → Add a person.',
     'Tick “A new lead arrives” for whoever follows up leads — and whatever else each person should hear about.',
   ],
   website: [
     'Nothing to do by hand: the website checks in by itself each morning, and this ticks when it does.',
     'Not ticked by the next morning? Open www.aragocorminerals.com/api/health — checks.internal says whether the website gets through.',
-    'Once it ticks, the key on Settings → Notify is only for other form tools — Wix, Zapier and the like. If INTERNAL_LEADS_KEY is still set on Vercel from before, this then asks you to delete it and make a new key.',
+    'Once it ticks, the key on Settings → Notifications is only for other form tools — Wix, Zapier and the like. If INTERNAL_LEADS_KEY is still set on Vercel from before, this then asks you to delete it and make a new key.',
   ],
   // The website came in with the key, and the key has changed since.
   website_key: [
-    'Settings → Notify → The website form → Copy the key.',
+    'Settings → Notifications → The website form → Copy the key.',
     'In Vercel (team ARProject), the project aragocor-buddy-finder → Settings → Environment Variables → INTERNAL_LEADS_KEY: paste it, as Sensitive, for Production only.',
     'Deployments → the latest → ⋯ → Redeploy. This ticks when the website next comes in.',
   ],
   // Its morning check has stopped.
   website_quiet: [
     'Open www.aragocorminerals.com/api/health and read checks.internal.',
-    '“refused”: the system does not trust the website’s Vercel signature — a renamed Vercel team or project needs WEBSITE_OIDC_ISSUER, WEBSITE_OIDC_AUDIENCE and WEBSITE_OIDC_SUBJECTS set (docs/OPERATIONS.md).',
+    '“refused”: the system does not trust the website’s Vercel signature — a renamed Vercel team or project needs WEBSITE_OIDC_ISSUER, WEBSITE_OIDC_AUDIENCE and WEBSITE_OIDC_SUBJECTS set.',
     '“unreachable”, or nothing ticks the next morning either: Vercel → aragocor-buddy-finder → Logs, and Settings → Cron Jobs.',
   ],
   // Signed by Vercel, with the key from before still there.
   website_old_key: [
     'In Vercel (team ARProject), the project aragocor-buddy-finder → Settings → Environment Variables: delete INTERNAL_LEADS_KEY, from every environment.',
     'Deployments → the latest → ⋯ → Redeploy.',
-    'Settings → Notify → The website form → New key, so the old one — which any preview deployment could read — stops working. Give the new one to any other form tool that sends here.',
+    'Settings → Notifications → The website form → New key, so the old one — which any preview deployment could read — stops working. Give the new one to any other form tool that sends here.',
   ],
   analytics: [
     'Marketing → Website analytics → Copy the script. No key file needed.',
@@ -81,7 +81,7 @@ const HOW = {
   ],
   chat: [
     'In the channel, add an incoming webhook (Slack: Apps → Incoming Webhooks; Google Chat: the space → Apps & integrations → Webhooks).',
-    'Settings → Notify → Team chat: paste it, press Connect, then Send a test.',
+    'Settings → Notifications → Team chat: paste it, press Connect, then Send a test.',
   ],
   my_email: ['Your profile → Email → Save.'],
 };
@@ -123,7 +123,7 @@ function Step({ item, open, canConfirm, onConfirm, busy }) {
             {item.state === 'done' ? 'Undo' : 'Confirm'}
           </button>
         )}
-        {showLink && item.state !== 'done' && <Link className="btn small" to={item.link}>{item.link_label}</Link>}
+        {showLink && item.state !== 'done' && <Link className="btn small" to={item.link}>{String(item.link_label || '').replace('Settings → Notify', 'Settings → Notifications')}</Link>}
       </div>
     </li>
   );
@@ -154,7 +154,7 @@ export default function Setup() {
   return (
     <>
       <PageHeader
-        title="Setup"
+        title="Launch checklist"
         sub="Everything the system needs connected — each step ticks itself as it is done"
         actions={<button className="btn" onClick={() => { setOverride(null); reload(); }}>Check again</button>}
       />
@@ -182,7 +182,7 @@ export default function Setup() {
               </section>
             );
           })}
-          <p className="form-note">What runs by itself and when, and what to do if something stops: docs/OPERATIONS.md in the system’s code.</p>
+          <p className="form-note">What runs by itself and when, and what to do if something stops: ask whoever looks after the system.</p>
         </>
       )}
     </>

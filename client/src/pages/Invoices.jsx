@@ -129,9 +129,9 @@ function InvoiceDetail({ invoiceId, onClose, onChanged }) {
     <Modal title={inv.invoice_number} onClose={onClose} size="lg">
       <dl className="kv">
         <dt>Status</dt>
-        <dd><StatusBadge status={inv.status} /> {inv.overdue && <Badge kind="danger">OVERDUE</Badge>}</dd>
+        <dd><StatusBadge status={inv.status} /> {inv.overdue && <Badge kind="danger">overdue</Badge>}</dd>
         <dt>Customer</dt><dd>{inv.customer}</dd>
-        {inv.order_number && (<><dt>Order</dt><dd>{inv.order_number}</dd></>)}
+        {inv.order_number && (<><dt>Order</dt><dd><span className="id">{inv.order_number}</span></dd></>)}
         <dt>Issued</dt><dd>{fmtDate(inv.issue_date)}</dd>
         <dt>Due</dt><dd>{fmtDate(inv.due_date)}</dd>
         <dt>Balance</dt><dd>{fmtMoney(balance)} of {fmtMoney(inv.total)}</dd>
@@ -263,8 +263,8 @@ export default function Invoices() {
           <tbody>
             {(data || []).map((i) => (
               <tr key={i.id} className="clickable" onClick={() => setOpenId(i.id)}>
-                <td className="strong nowrap">{i.invoice_number}</td>
-                <td className="dim nowrap">{i.order_number || '—'}</td>
+                <td className="strong nowrap"><span className="id">{i.invoice_number}</span></td>
+                <td className="dim nowrap">{i.order_number ? <span className="id">{i.order_number}</span> : '—'}</td>
                 <td>{i.customer}</td>
                 <td className="dim nowrap">{fmtDate(i.issue_date)}</td>
                 <td className={`nowrap ${i.overdue ? 'strong' : 'dim'}`} style={i.overdue ? { color: 'var(--danger-ink)' } : {}}>

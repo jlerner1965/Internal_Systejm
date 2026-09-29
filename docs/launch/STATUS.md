@@ -2,7 +2,7 @@
 
 The autopilot (`AUTOPILOT.md`) keeps this file up to date in each pull request, and James reads it. To tick something off, edit this file on GitHub or tell the autopilot.
 
-Last updated: 29 Sep 2026, first autopilot session: WP-1 in progress.
+Last updated: 29 Sep 2026, first autopilot session: WP-1 done and live; WP-12 in progress.
 
 ## Session capabilities
 
@@ -26,8 +26,8 @@ States: Not started · In progress · Done · Done, with notes · Blocked · Ski
 
 | # | Package | State | Pull request | Deploy run | Notes |
 |---|---|---|---|---|---|
-| 1 | WP-1 Deploy safety and automatic deploys | In progress | [#25](https://github.com/jlerner1965/Internal_Systejm/pull/25) | | Branch `claude/confident-curie-8h25z7` |
-| 2 | WP-12 The v2 look | Not started | | | |
+| 1 | WP-1 Deploy safety and automatic deploys | Done | [#25](https://github.com/jlerner1965/Internal_Systejm/pull/25) | [#48](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36634012115) | 29 Sep 2026. Merge `7b6394d` deployed itself: migration 0001 applied, Verify saw the commit live with `db: true`. Restore points recorded in the run: Worker version `b2ffc80c…`, D1 bookmark `00000086-…`. |
+| 2 | WP-12 The v2 look | In progress | (opening) | | Branch `claude/confident-curie-8h25z7` |
 | 3 | WP-11 Documents, "How to pay", ton unit | Not started | | | |
 | 4 | WP-2 Customer email and upload lockdown | Not started | | | |
 | 5 | WP-3 Quote → invoice | Not started | | | |
@@ -85,7 +85,10 @@ These need a person: they delete something, involve passwords or accounts, or ha
 
 The autopilot adds each default it applies (see `AUTOPILOT.md`, section 5).
 
+- **WP-12, input and button outlines:** `--border-strong` stays at the SPEC's #8A948F. It is 3.13:1 on white but about 2.85:1 where a control stands on the bone page ground (search boxes and filter selects in page headers), under the 3:1 that WCAG 1.4.11 asks for control boundaries. Not a regression (the old outline was 2.21:1), so it was left as the design direction decided; a slightly darker token (about #85908B) would clear 3:1 on bone if James wants it.
+
 ## Log
 
 - 29 Sep 2026: autopilot set up. Workers Paid is active.
 - 29 Sep 2026: first session started (Full mode). Deploy runs #11 and #12 deleted at James's request. WP-1 started.
+- 29 Sep 2026: WP-1 merged (#25) and deployed by itself (run #48, verified). From here every merge to `main` deploys, tests first. WP-12 started.

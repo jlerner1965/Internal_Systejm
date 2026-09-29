@@ -12,14 +12,14 @@ import { useLoad, PageHeader, PageTabs, MARKETING_TABS, Modal, Field, EmptyState
 import { toBase64 } from '../components/Attachments.jsx';
 import { ColumnChart } from '../components/Charts.jsx';
 import { analyticsScript } from '../analyticsScript.js';
-import { fmtCount, fmtCountShort, fmtDate, fmtMonth, monthLabel, prevMonth, todayISO } from '../format.js';
+import { fmtCount, fmtCountShort, fmtDate, fmtMonth, monthLabel, prevMonth, todayISO, personName } from '../format.js';
 
 // What the vault takes for an exported report, by file extension.
 const FORMATS = { pdf: 'pdf', csv: 'csv', xlsx: 'xlsx', png: 'png', jpg: 'jpg', jpeg: 'jpg', webp: 'webp' };
 const MAX_BYTES = 25 * 1024 * 1024; // the vault's limit
 
 const lastChanged = (row) =>
-  row.updated_by_name ? `Last changed ${fmtDate(row.updated_at)} by ${row.updated_by_name}` : row.updated_at ? `Pulled from Google Analytics ${fmtDate(row.updated_at)}` : undefined;
+  row.updated_by_name ? `Last changed ${fmtDate(row.updated_at)} by ${personName(row.updated_by_name)}` : row.updated_at ? `Pulled from Google Analytics ${fmtDate(row.updated_at)}` : undefined;
 
 const dayLabel = (iso) => `${Number(iso.slice(8, 10))} ${monthLabel(iso)}`;
 const hoursSince = (ts) => (Date.now() - new Date(`${String(ts).replace(' ', 'T')}Z`).getTime()) / 36e5;

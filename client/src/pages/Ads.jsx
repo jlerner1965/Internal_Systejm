@@ -13,7 +13,7 @@ import {
 } from '../components/ui.jsx';
 import { Collaboration } from '../components/hub.jsx';
 import { AdsConnection, AdsReturns, AdsSearchTerms, AdsConversions } from '../components/AdsLoop.jsx';
-import { fmtCount, fmtCountShort, fmtDate, fmtMoney, fmtMonth, fmtNum, monthLabel, prevMonth, todayISO } from '../format.js';
+import { fmtCount, fmtCountShort, fmtDate, fmtMoney, fmtMonth, fmtNum, monthLabel, prevMonth, todayISO, personName } from '../format.js';
 
 const STATUS_OPTIONS = [
   { value: 'planned', label: 'Planned — not running yet' },
@@ -23,7 +23,7 @@ const STATUS_OPTIONS = [
 ];
 
 const lastChanged = (row) =>
-  row.updated_by_name ? `Last changed ${fmtDate(row.updated_at)} by ${row.updated_by_name}` : undefined;
+  row.updated_by_name ? `Last changed ${fmtDate(row.updated_at)} by ${personName(row.updated_by_name)}` : undefined;
 
 // "aragocorminerals.com/aquaculture" — enough to recognise the page.
 const shortLink = (url) => {
@@ -69,24 +69,24 @@ function sumMonth(rows) {
 // What Expenses holds for one month's Google Ads, in words.
 const coverText = (c) =>
   c.approved + c.pending === 0
-    ? 'nothing is approved for it in Expenses'
-    : `Expenses has ${fmtMoney(c.approved)} approved${c.pending ? ` and ${fmtMoney(c.pending)} waiting for approval` : ''}`;
+    ? 'nothing is logged for it in Expenses'
+    : `Expenses has ${fmtMoney(c.approved)} logged${c.pending ? ` and ${fmtMoney(c.pending)} pending` : ''}`;
 
 /* ------------------------------------------------------------------ forms */
 
 function HowItWorks({ open }) {
   return (
     <details className="policy-note" open={open}>
-      <summary>How Google Ads spend is approved and tracked</summary>
+      <summary>How Google Ads spend is logged and tracked</summary>
       <ol>
         <li>
-          Approve the money first: <strong>Expenses &amp; Budgets → Submit expense</strong>, category Marketing,
+          Log the spend: <strong>Expenses &amp; Budgets → Log spend</strong>, category Marketing,
           vendor “Google Ads”, dated in the month the ads run. Google charges the card by itself, so this is the
-          only approval the spend gets.
+          only record the spend gets.
         </li>
         <li>
           <strong>New campaign</strong> here — named as it is in Google Ads, with its goal, the page the ads send
-          people to, and the approved monthly budget.
+          people to, and the monthly budget.
         </li>
         <li>
           In Google Ads, link the account to Google Analytics and import the website’s key events as conversions.
@@ -138,7 +138,7 @@ function CampaignForm({ initial, onClose, onSaved }) {
           <Field label="Status">
             <SelectInput value={form.status} onChange={(v) => set('status', v)} options={STATUS_OPTIONS} />
           </Field>
-          <Field label="Monthly budget (USD)" hint="The most it may spend in a month — what Expenses approves">
+          <Field label="Monthly budget (USD)" hint="The most it may spend in a month — what is logged in Expenses">
             <input className="input" type="number" min="0" step="any" value={form.monthly_budget}
               onChange={(e) => set('monthly_budget', e.target.value)} />
           </Field>
@@ -347,7 +347,7 @@ export default function Ads() {
     <>
       <PageHeader
         title="Marketing"
-        sub="Our Google Ads campaigns, what they cost and what they bring in — the money itself is approved in Expenses"
+        sub="Our Google Ads campaigns, what they cost and what they bring in — the spend itself is logged in Expenses"
         actions={
           <>
             <button className="btn" onClick={() => setEditingCampaign({})}>New campaign</button>
@@ -364,26 +364,26 @@ export default function Ads() {
       {unapproved > 0.005 && (
         <div className="banner warn">
           Google Ads spent {fmtMoney(now.cost)} in {fmtMonth(month)}, but {coverText(spentCover)}.
-          Submit {spentCover.approved + spentCover.pending ? `the ${fmtMoney(unapproved)} difference` : 'it'} so
-          it is approved like any other spend.{' '}
+          Log {spentCover.approved + spentCover.pending ? `the ${fmtMoney(unapproved)} difference` : 'it'} in Expenses so
+          it is on the books like any other spend.{' '}
           <Link className="btn small" to={expenseLink({
             date: monthEnd(month), amount: unapproved.toFixed(2),
-            purpose: `Google Ads, ${fmtMonth(month)}: spend beyond the amount approved`,
+            purpose: `Google Ads, ${fmtMonth(month)}: spend beyond the amount logged`,
           })}>
-            Submit it for approval
+            Log it in Expenses
           </Link>
         </div>
       )}
       {shortfall && (
         <div className="banner warn">
           {covered
-            ? `Expenses has ${fmtMoney(covered)} for Google Ads in ${fmtMonth(thisMonth)}${cover.pending ? ' (some of it still waiting for approval)' : ''}, but the running campaigns may spend up to ${fmtMoney(runningBudget)}. Approve the rest, or lower the budgets in Google Ads.`
-            : `No Google Ads spend is approved for ${fmtMonth(thisMonth)} yet, and ${running.length === 1 ? 'a campaign is' : `${running.length} campaigns are`} running. Google charges the card by itself — approve the month’s ad budget in Expenses first.`}{' '}
+            ? `Expenses has ${fmtMoney(covered)} for Google Ads in ${fmtMonth(thisMonth)}, but the running campaigns may spend up to ${fmtMoney(runningBudget)}. Log the rest in Expenses, or lower the budgets in Google Ads.`
+            : `No Google Ads spend is logged for ${fmtMonth(thisMonth)} yet, and ${running.length === 1 ? 'a campaign is' : `${running.length} campaigns are`} running. Google charges the card by itself — log the month’s ad budget in Expenses.`}{' '}
           <Link className="btn small" to={expenseLink({
             ...(runningBudget > covered ? { amount: (runningBudget - covered).toFixed(2) } : {}),
             purpose: `Google Ads, ${fmtMonth(thisMonth)}: ${running.map((c) => c.name).join(', ')}`,
           })}>
-            Submit the month’s ad budget
+            Log it in Expenses
           </Link>
         </div>
       )}
@@ -498,7 +498,7 @@ export default function Ads() {
             {campaigns.data && allCampaigns.length === 0 && (
               <tr><td colSpan={6}>
                 <EmptyState>
-                  No campaigns yet. Approve the first month’s budget in Expenses, then add the campaign with <strong>New campaign</strong>.
+                  No campaigns yet. Log the first month’s budget in Expenses, then add the campaign with <strong>New campaign</strong>.
                 </EmptyState>
               </td></tr>
             )}

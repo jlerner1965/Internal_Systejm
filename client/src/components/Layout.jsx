@@ -4,6 +4,7 @@ import { useAuth } from '../auth.jsx';
 import { api } from '../api.js';
 import { Icon, Modal, Field } from './ui.jsx';
 import GlobalSearch from './Search.jsx';
+import { personName, initialsOf } from '../format.js';
 
 // The pages people work in. The system is the sales and marketing hub:
 // leads, samples, quotes, documents and the marketing feeds. Help.jsx groups
@@ -32,7 +33,7 @@ const NAV = [
       { to: '/samples', label: 'Samples', icon: 'beaker' },
       { to: '/quotes', label: 'Quotes', icon: 'invoice' },
       { to: '/documents', label: 'Documents', icon: 'folder' },
-      { to: '/invoices', label: 'Invoices', icon: 'invoice' },
+      { to: '/invoices', label: 'Invoices', icon: 'receipt' },
       // Website analytics and Google Ads, a tab each.
       { to: '/marketing', label: 'Marketing', icon: 'megaphone' },
     ],
@@ -46,16 +47,16 @@ const NAV = [
 // Looked things up in now and then rather than worked in, so they sit at the
 // foot of the menu, out of the way of the daily pages.
 const LOOKUP = [
-  { to: '/assets', label: 'Assets', icon: 'folder' },
+  { to: '/assets', label: 'Assets', icon: 'archive' },
   { to: '/help', label: 'Help & guides', icon: 'help' },
 ];
 
 // Set up once and rarely changed, so they wait behind Settings. The brand is
 // here for everyone to see, though only executives may change it (spec §7).
 const SETTINGS = [
-  { to: '/setup', label: 'Setup', icon: 'checkSquare' },
+  { to: '/setup', label: 'Launch checklist', icon: 'listChecks' },
   { to: '/minerals', label: 'Products & prices', icon: 'box' },
-  { to: '/notify', label: 'Notify', icon: 'bell' },
+  { to: '/notify', label: 'Notifications', icon: 'bell' },
   { to: '/brand', label: 'Brand', icon: 'palette' },
   { to: '/users', label: 'Users & Access', icon: 'shield', minRole: 'admin' },
 ];
@@ -163,12 +164,7 @@ export default function Layout() {
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
 
-  const initials = (user?.full_name || '?')
-    .split(/\s+/)
-    .map((p) => p[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
+  const initials = initialsOf(user?.full_name);
 
   return (
     <div className="shell">
@@ -218,7 +214,7 @@ export default function Layout() {
           <NavLink to="/profile" className="sidebar-me" title="Your profile — email, phone, what reaches you" onClick={() => setOpen(false)}>
             <div className="avatar">{initials}</div>
             <div className="who">
-              <div className="name">{user?.full_name}</div>
+              <div className="name">{personName(user?.full_name)}</div>
               <div className="role">{user?.role} · profile</div>
             </div>
           </NavLink>

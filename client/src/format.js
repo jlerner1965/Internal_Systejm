@@ -59,3 +59,16 @@ export function prevMonth(ym) {
 export function todayISO() {
   return ymd(new Date());
 }
+
+// People are shown by name only: "Andrew (Marketing)" → "Andrew". The role or
+// title lives on the profile. Display only — the stored name is unchanged.
+export const personName = (name) => String(name ?? '').replace(/\s*\([^()]*\)\s*$/, '').trim();
+
+// Avatar initials from the name alone ("Donald (Executive)" → "D", not "D(").
+export const initialsOf = (name) =>
+  personName(name).split(/\s+/).filter((w) => /^\p{L}/u.test(w)).map((w) => w[0]).slice(0, 2).join('').toUpperCase() || '?';
+
+// Inbox titles arrive as "<full name> <what happened>" (worker/src/hub.js);
+// show the name there without its role too.
+export const titleWithoutRole = (title) =>
+  String(title ?? '').replace(/^([^()]+?) \([^()]*\)(?= (?:mentioned you|logged a|gave you a task|finished:))/, '$1');

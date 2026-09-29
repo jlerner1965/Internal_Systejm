@@ -16,7 +16,7 @@ import {
   useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, EmptyState, Icon, RenewalBadge, useUrlSearch,
 } from '../components/ui.jsx';
 import { toBase64 } from '../components/Attachments.jsx';
-import { fmtDate } from '../format.js';
+import { fmtDate, personName } from '../format.js';
 
 // Starting shelves. Both are free text; these are only suggestions, offered
 // after the ones already in use.
@@ -34,7 +34,7 @@ const fmtBytes = (n) => (n == null ? '' : n < 1024 * 1024 ? `${Math.max(1, Math.
 const fileUrl = (f) => `/api/documents/${f.document_id}/file`;
 
 const lastChanged = (row) =>
-  row.updated_by_name ? `Last changed ${fmtDate(row.updated_at)} by ${row.updated_by_name}` : undefined;
+  row.updated_by_name ? `Last changed ${fmtDate(row.updated_at)} by ${personName(row.updated_by_name)}` : undefined;
 
 // Where a link actually goes, shown under its title so nobody has to hover to
 // find out where a click will land.

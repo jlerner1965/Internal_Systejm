@@ -45,6 +45,10 @@ const ICON_PATHS = {
   message: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z',
   at: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.92 7.94',
   user: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+  // Distinct from their neighbours in the menu: Invoices ≠ Quotes, Assets ≠ Documents, Launch checklist ≠ Tasks.
+  receipt: 'M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1zM16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8M12 17.5v-11',
+  archive: 'M3 3h18a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4',
+  listChecks: 'M3 17l2 2 4-4M3 7l2 2 4-4M13 6h8M13 12h8M13 18h8',
 };
 
 export function Icon({ name, size = 16 }) {
@@ -85,12 +89,12 @@ export function useLoad(loader, deps = []) {
 // ---- badges -----------------------------------------------------------------
 const STATUS_KIND = {
   draft: 'muted', confirmed: 'info', fulfilled: 'ok', cancelled: 'muted',
-  unpaid: 'warn', partial: 'info', paid: 'ok', void: 'muted',
+  unpaid: 'info', partial: 'warn', paid: 'ok', void: 'muted',
   scheduled: 'info', in_transit: 'warn', delivered: 'ok',
-  active: 'ok', paused: 'warn', closed: 'muted',
+  active: 'info', paused: 'warn', closed: 'muted',
   operational: 'ok', maintenance: 'warn', out_of_service: 'danger',
   pending: 'warn', approved: 'ok', rejected: 'danger',
-  requested: 'warn', pulled: 'info', shipped: 'info',
+  requested: 'muted', pulled: 'info', shipped: 'info',
   planned: 'info', ended: 'muted',
   sent: 'info', accepted: 'ok', declined: 'danger', expired: 'muted', issued: 'info', pending_approval: 'warn', logged: 'muted',
 };
@@ -324,8 +328,8 @@ export function PageHeader({ title, sub, actions }) {
       {(actions || guide) && (
         <div className="page-actions">
           {guide && (
-            <button className="btn ghost help-btn" onClick={() => setHelping(true)} title="What this page is for, and how to use it">
-              <Icon name="help" /> How this page works
+            <button className="btn ghost help-btn icon-only" onClick={() => setHelping(true)} title="How this page works">
+              <Icon name="help" size={18} /><span className="sr-only">How this page works</span>
             </button>
           )}
           {actions}

@@ -11,14 +11,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { Modal, Field, Badge, StatusBadge } from './ui.jsx';
-import { fmtMoney, fmtDate } from '../format.js';
+import { fmtMoney, fmtDate, personName } from '../format.js';
 import { renderToPreviewUrl, renderToBase64 } from '../documents/render.js';
 import Invoice from '../documents/templates/Invoice.tsx';
 
 const TIER_TEXT = (req) => {
-  if (!req || req.count === 0) return 'No approval needed at this amount (policy §4).';
+  if (!req || req.count === 0) return '';
   const admins = req.minAdmin ? `, at least ${req.minAdmin} from an executive` : '';
-  return `Needs ${req.count} approval${req.count === 1 ? '' : 's'}${admins} (policy §4).`;
+  return `Needs ${req.count} approval${req.count === 1 ? '' : 's'}${admins}.`;
 };
 
 export default function InvoiceDocument({ invoice, onClose, onChanged }) {
@@ -174,9 +174,9 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
         ? <iframe title="Invoice preview" src={previewUrl} className="doc-preview" />
         : <div className="muted" style={{ padding: 24 }}>Rendering the preview…</div>}
 
-      {/* Approval */}
-      <div className="section-label">Approval</div>
-      <p className="muted small">{TIER_TEXT(req)}</p>
+      {/* Approval — only where the amount needs one */}
+      {TIER_TEXT(req) && <div className="section-label">Approval</div>}
+      {TIER_TEXT(req) && <p className="muted small">{TIER_TEXT(req)}</p>}
 
       {doc?.approvals?.length > 0 && (
         <table className="table">
@@ -184,7 +184,7 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
           <tbody>
             {doc.approvals.map((a, i) => (
               <tr key={i}>
-                <td>{a.approver} <span className="muted small">({a.approver_role})</span></td>
+                <td>{personName(a.approver)} <span className="muted small">({a.approver_role})</span></td>
                 <td><StatusBadge status={a.decision} /></td>
                 <td>{a.comment || <span className="muted">—</span>}</td>
                 <td className="nowrap">{fmtDate(a.created_at)}</td>
@@ -194,7 +194,7 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
         </table>
       )}
 
-      {(doc?.status === 'pending_approval' || doc?.status === 'issued') && (
+      {(doc?.status === 'pending_approval' || doc?.status === 'issued') && req?.count > 0 && (
         <p className="muted small">
           {doc.approvedCount} of {req?.count || 0} approvals recorded
           {req?.minAdmin ? ` · ${doc.adminApprovedCount} of ${req.minAdmin} executive` : ''}
@@ -246,8 +246,8 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
 
       {doc?.status === 'void' && (
         <p className="muted small">
-          Voided{doc.voided_by_name ? ` by ${doc.voided_by_name}` : ''} — {doc.void_reason}.
-          The register keeps it; documents are voided, never deleted.
+          Voided{doc.voided_by_name ? ` by ${personName(doc.voided_by_name)}` : ''} — {doc.void_reason}.
+          Documents keeps it; documents are voided, never deleted.
         </p>
       )}
     </Modal>
