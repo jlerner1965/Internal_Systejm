@@ -193,12 +193,15 @@ test('the Worker’s checks say exactly the same', async () => {
   const fresh = { ...facts, ga: { ...script, last_run: { ok: 1, ran_at: sqlAgo(2), message: 'ok' } } };
   const quiet = { ...facts, ga: { ...script, last_run: { ok: 1, ran_at: sqlAgo(40), message: 'ok' } } };
   const unset = { ...facts, ga: { mode: null, account_email: null, script_account: null, property_id: '555034543', configured: false, last_run: null } };
-  for (const f of [fresh, quiet, unset]) assert.deepEqual(worker.composeSetup(f), composeSetup(f));
+  // The account it sent as, but no run of it here — as after restoring a backup.
+  const unheardGa = { ...facts, ga: { ...script, last_run: null } };
+  for (const f of [fresh, quiet, unset, unheardGa]) assert.deepEqual(worker.composeSetup(f), composeSetup(f));
   const ga = (f) => composeSetup(f).items.find((i) => i.key === 'analytics');
   assert.deepEqual([ga(fresh).state, ga(fresh).detail], ['done', 'Reading through the Google script, as shane@aragocorminerals.com']);
   assert.equal(ga(quiet).state, 'warn');
   assert.match(ga(quiet).detail, /has not sent anything for over a day — script\.google\.com → the project → Executions/);
   assert.deepEqual([ga(unset).state, ga(unset).detail], ['todo', 'Not connected yet — a Google script connects it, no key file needed']);
+  assert.deepEqual([ga(unheardGa).state, ga(unheardGa).detail], ['warn', 'The Google script has not sent anything yet — copy it again, paste it over the old one at script.google.com and run setUp']);
   assert.equal(ga(facts).detail, 'Reading as svc@x.iam.gserviceaccount.com');
   const words = composeSetup(facts).items.map((i) => `${i.key}:${i.state}`);
   assert.deepEqual(words, ['mail:warn', 'alerts:done', 'website:warn', 'analytics:done', 'ads:done', 'ads_actions:warn', 'backups:warn', 'emails:todo', 'passwords:todo', 'chat:done', 'my_email:todo']);

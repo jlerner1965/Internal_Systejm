@@ -208,6 +208,11 @@ ga.delete('/key', requireRole('manager'), async (c) => {
 // The Google script's key, for a manager setting it up (routes/ga4.js takes the calls).
 ga.get('/setup', requireRole('manager'), async (c) => c.json({ key: await ga4.scriptKey(true), path: '/api/ga4/push' }));
 ga.post('/setup/rotate', requireRole('manager'), async (c) => c.json({ key: await ga4.rotateScriptKey(c.get('user').id), path: '/api/ga4/push' }));
+// Stop using the script: its key stops working, and the page no longer counts it as connected.
+ga.delete('/setup', requireRole('manager'), async (c) => {
+  await ga4.disconnectScript();
+  return c.json(await ga4.status());
+});
 ga.post('/sync', requireRole('manager'), async (c) => {
   const result = await ga4.sync();
   return c.json({ ...result, status: await ga4.status() }, result.ok ? 200 : 502);

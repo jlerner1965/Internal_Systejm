@@ -23,8 +23,8 @@ export function analyticsScript({ url, key }) {
  * Once, by hand:
  * 1. On the left, Services -> + -> Google Analytics Data API -> Add.
  * 2. Pick setUp in the function menu at the top and press Run -> Review
- *    permissions -> choose the Google account that can see Google Analytics.
- *    If Google says the app is not verified: Advanced -> Go to ... -> Allow.
+ *    permissions -> choose the Google account that can see Google Analytics
+ *    (not verified? Advanced -> Go to ...) -> tick Select all -> Continue.
  *    It is your own script; nobody else runs it.
  * setUp sends the figures once and sets sync to run every morning by itself.
  *
@@ -37,9 +37,13 @@ var REPORTS = ['months', 'sources', 'daily', 'pages'];
 var NO_SERVICE = 'The Google Analytics Data API is not added to this project. On the left: Services -> + -> Google Analytics Data API -> Add. Then run setUp again.';
 
 // Run once, by hand: sends the figures now, then sets sync to run every
-// morning - one daily run, however often setUp is run.
+// morning - one daily run, however often setUp is run. Every permission
+// first: a box left unticked makes Google ask again here, before anything
+// is sent or set to run. Only says there is nothing else to do when
+// everything came through.
 function setUp() {
-  sync();
+  ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
+  var result = sync();
   var before = 0;
   ScriptApp.getProjectTriggers().forEach(function (t) {
     if (t.getHandlerFunction() === 'sync') {
@@ -49,7 +53,11 @@ function setUp() {
   });
   ScriptApp.newTrigger('sync').timeBased().everyDays(1).atHour(6).create();
   Logger.log('Set: sync runs by itself every morning between 6 and 7' + (before ? ', in place of the daily run set before' : '') + '.');
-  Logger.log('Nothing else to do. Marketing -> Website analytics shows the figures; if they ever stop, Executions (on the left) shows why.');
+  if (result.ok) {
+    Logger.log('Nothing else to do. Marketing -> Website analytics shows the figures; if they ever stop, Executions (on the left) shows why.');
+  } else {
+    Logger.log('Not everything came through - fix the problems above, then run setUp again. Most often it is the Google account: it has to be one that can see the GA4 property in Google Analytics.');
+  }
 }
 
 // Once a day: asks the system what to read, reads it from Google Analytics

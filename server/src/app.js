@@ -49,12 +49,14 @@ app.use('/api', (req, res, next) => {
   }
   next();
 });
+// The Google Analytics script's way in reads its own body, after its key and
+// to a limit of its own (routes/ga4.js).
+app.use('/api/ga4/push', require('./routes/ga4').push);
 app.use(express.json({ limit: '40mb' })); // base64 document uploads (25 MB inflates by a third)
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 app.use('/api/inbound', require('./routes/inbound'));
 app.use('/api/ads/sync', require('./routes/ads').sync);
-app.use('/api/ga4/push', require('./routes/ga4').push);
 app.use('/api/auth', require('./routes/auth-routes'));
 app.use('/api/users', authRequired, require('./routes/users'));
 app.use('/api/minerals', authRequired, masters.minerals);
@@ -106,7 +108,7 @@ if (process.env.NODE_ENV !== 'test' && !process.env.NOTIFY_NO_SWEEP) {
   const ga4 = require('./ga4');
   const morning = async () => {
     await sweep().catch((err) => console.error('notification sweep failed:', err));
-    if (ga4.serviceAccount()) await ga4.sync();
+    await ga4.morningPull();
     try { require('./hub').goingCold(); } catch (err) { console.error('going-cold nudges failed:', err); }
     try { require('./backups').nightly(); } catch (err) { console.error('nightly backup failed:', err); }
     await require('./hub').digests().catch((err) => console.error('morning digest failed:', err));

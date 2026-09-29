@@ -4,8 +4,8 @@
 // Marketing → Website (keys.js), unless the wrangler secret
 // GA_SERVICE_ACCOUNT_JSON is set, which wins. With no key file, the Google
 // script sends the same reports in (see the server's file for why).
-import { get, run } from './db.js';
-import { today } from './validate.js';
+import { get, run, batch } from './db.js';
+import { today, addDays } from './validate.js';
 import { setting, setSetting } from './notify.js';
 import * as keys from './keys.js';
 
@@ -81,13 +81,15 @@ export async function runReport(token, propertyId, body, fetchImpl = fetch) {
   return res.json();
 }
 
+const MAX_VALUE = 1000; // GA4 keeps a page's address to 1000 characters
+
 // Rows as plain objects, keyed by dimension and metric name.
 export function tidy(report) {
   const dims = (report.dimensionHeaders || []).map((h) => h.name);
   const mets = (report.metricHeaders || []).map((h) => h.name);
   return (report.rows || []).map((r) => {
     const out = {};
-    dims.forEach((d, i) => { out[d] = r.dimensionValues[i].value; });
+    dims.forEach((d, i) => { out[d] = String(r.dimensionValues[i].value).slice(0, MAX_VALUE); });
     mets.forEach((m, i) => { out[m] = Number(r.metricValues[i].value); });
     return out;
   });
@@ -175,16 +177,22 @@ export async function storeDaily(rows) {
 
 export async function storePages(rows) {
   const perMonth = new Map();
+  const seen = new Set();
   const keep = [];
   for (const r of rows) {
     const month = ym(r.yearMonth);
+    if (seen.has(month + r.pagePath)) continue; // a page is in a month once
+    seen.add(month + r.pagePath);
     const n = (perMonth.get(month) || 0) + 1;
     perMonth.set(month, n);
     if (n <= 15) keep.push({ month, path: r.pagePath, views: r.screenPageViews, key_events: r.keyEvents }); // the top 15 of each month is plenty
   }
   if (!perMonth.size) return;
-  await run(PAGES_DELETE_SQL, JSON.stringify([...perMonth.keys()]));
-  await run(PAGES_SQL, JSON.stringify(keep));
+  // Together (one batch, still two queries): a month's pages are never left half replaced.
+  await batch([
+    { sql: PAGES_DELETE_SQL, params: [JSON.stringify([...perMonth.keys()])] },
+    { sql: PAGES_SQL, params: [JSON.stringify(keep)] },
+  ]);
 }
 
 /* ------------------------------------------------------ the Google script */
@@ -213,37 +221,80 @@ export async function rotateScriptKey(userId) {
   await keys.setKey('ga_script_key', k, userId);
   return k;
 }
+/** Stop taking the script's calls: its key goes, and the account it sent as. What it sent stays. */
+export async function disconnectScript() {
+  await keys.clearKey('ga_script_key');
+  await run(`DELETE FROM settings WHERE key = 'ga_script_account'`);
+}
 
 /** GET /api/ga4/push — what the script is to read. */
 export const pushRequest = async () => ({ property_id: (await setting('ga_property_id')) || null, reports: reportsFor(today()) });
 
 const REPORTS = ['months', 'sources', 'daily', 'pages'];
 export const MAX_ROWS = 5000; // a pull asks for a few hundred
+// Every run the script sends says so; a key-file pull never does.
+const FROM_SCRIPT = 'from the Google script';
+const fromScript = (r) => !!r && String(r.message).includes(FROM_SCRIPT);
 const FORMAT = { yearMonth: /^\d{4}(0[1-9]|1[0-2])$/, date: /^\d{4}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/ };
 const isValue = (v) => (typeof v === 'string' || typeof v === 'number') && v !== '' && Number.isFinite(Number(v));
+const isDay = (d) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8))).toISOString().slice(0, 10).replace(/-/g, '') === d;
+
+// The dates each report asks for (reportsFor), as Google writes them — with a
+// day or a month to spare for a property whose clock is ahead of California's.
+// Nothing outside them is stored: a pull with the key file never touches it.
+function spans(todayISO) {
+  const month = (iso) => iso.slice(0, 7).replace('-', '');
+  const next = month(monthsAgo(todayISO, -1));
+  const year = { yearMonth: [month(monthsAgo(todayISO, 12)), next] };
+  return {
+    months: year, sources: year,
+    daily: { date: [addDays(todayISO, -91).replace(/-/g, ''), addDays(todayISO, 1).replace(/-/g, '')] },
+    pages: { yearMonth: [month(monthsAgo(todayISO, 1)), next] },
+  };
+}
+
+// A dimension's value as Google writes it: a month or a day, only one asked for.
+function fits(name, value, span) {
+  if (typeof value !== 'string') return false;
+  if (!FORMAT[name]) return true;
+  const [from, to] = span[name];
+  return FORMAT[name].test(value) && value >= from && value <= to && (name !== 'date' || isDay(value));
+}
 
 /**
  * One report as the script sent it, as rows (tidy) — or the reason it is not
- * one: a runReport answer with the dimensions and metrics that were asked
- * for. Rows that do not fit are left out; at most MAX_ROWS are read.
+ * one: a runReport answer with exactly the dimensions and metrics that were
+ * asked for, each where it belongs. Rows that do not fit are left out; at
+ * most MAX_ROWS are read.
  */
-function scriptRows(report, asked) {
+function scriptRows(report, asked, span) {
   if (!report || typeof report !== 'object' || !Array.isArray(report.dimensionHeaders) || !Array.isArray(report.metricHeaders)
     || !(report.rows === undefined || Array.isArray(report.rows))) {
     return { error: 'not a Google Analytics report' };
   }
-  const dims = report.dimensionHeaders.map((h) => String(h?.name));
-  const mets = report.metricHeaders.map((h) => String(h?.name));
-  const missing = [...asked.dimensions, ...asked.metrics].map((x) => x.name).filter((n) => !dims.includes(n) && !mets.includes(n));
+  const names = (list) => (list.every((h) => h && typeof h === 'object' && typeof h.name === 'string') ? list.map((h) => h.name) : null);
+  const dims = names(report.dimensionHeaders);
+  const mets = names(report.metricHeaders);
+  if (!dims || !mets) return { error: 'not a Google Analytics report' };
+  const want = { dims: asked.dimensions.map((x) => x.name), mets: asked.metrics.map((x) => x.name) };
+  const missing = [...want.dims.filter((n) => !dims.includes(n)), ...want.mets.filter((n) => !mets.includes(n))];
   if (missing.length) return { error: `it has no ${missing.join(', ')}` };
+  // All there, so the same count means nothing else and nothing twice.
+  if (dims.length !== want.dims.length || mets.length !== want.mets.length) return { error: 'it has more than was asked for' };
+  // Each month, day, source or page once, the first: Google never repeats one,
+  // and every month row carries its sources line, so repeats would multiply it.
+  const seen = new Set();
+  const once = (r) => {
+    const k = r.dimensionValues.map((v) => v.value).join('\n');
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  };
   const rows = (report.rows || []).slice(0, MAX_ROWS).filter((r) => r && Array.isArray(r.dimensionValues) && Array.isArray(r.metricValues)
     && r.dimensionValues.length === dims.length && r.metricValues.length === mets.length
-    && dims.every((d, i) => {
-      const v = r.dimensionValues[i]?.value;
-      return typeof v === 'string' && v.length <= 500 && (!FORMAT[d] || FORMAT[d].test(v));
-    })
-    && r.metricValues.every((m) => isValue(m?.value)));
-  return { rows: tidy({ dimensionHeaders: report.dimensionHeaders, metricHeaders: report.metricHeaders, rows }) };
+    && dims.every((d, i) => fits(d, r.dimensionValues[i]?.value, span))
+    && r.metricValues.every((m) => isValue(m?.value)) && once(r));
+  return { rows: tidy({ dimensionHeaders: dims.map((name) => ({ name })), metricHeaders: mets.map((name) => ({ name })), rows }) };
 }
 
 /**
@@ -255,24 +306,33 @@ export async function receive(body) {
   const b = body && typeof body === 'object' ? body : {};
   const sent = b.reports && typeof b.reports === 'object' ? b.reports : {};
   const errors = (Array.isArray(b.errors) ? b.errors : []).filter((e) => typeof e === 'string' && e.trim()).slice(0, 20).map((e) => e.trim().slice(0, 300));
-  const asked = reportsFor(today());
+  const day = today();
+  const asked = reportsFor(day);
+  const span = spans(day);
   const got = {};
   for (const name of REPORTS) {
     if (sent[name] === undefined) continue;
-    const r = scriptRows(sent[name], asked[name]);
+    const r = scriptRows(sent[name], asked[name], span[name]);
     if (r.error) errors.push(`The ${name} report: ${r.error}`);
     else got[name] = r.rows;
   }
   if (!Object.keys(got).length && !errors.length) errors.push('No reports came');
-  const months = got.months ? await storeMonths(got.months, got.sources || []) : [];
-  if (got.daily) await storeDaily(got.daily);
-  if (got.pages) await storePages(got.pages);
-  // The Google account it read as; Google leaves it blank in some organisations.
-  const email = typeof b.account === 'string' && /^[^\s@]+@[^\s@]+$/.test(b.account.trim()) ? b.account.trim().slice(0, 200) : null;
-  await setSetting('ga_script_account', email || 'unknown', null);
-  const message = `${months.length} months, ${(got.daily || []).length} days, ${(got.pages || []).length} page rows, from the Google script`
+  let months = [];
+  try {
+    if (got.months) months = await storeMonths(got.months, got.sources || []);
+    if (got.daily) await storeDaily(got.daily);
+    if (got.pages) await storePages(got.pages);
+  } catch (err) {
+    // Never silent: the run says so, and so does the script's log.
+    errors.unshift(`The figures could not be stored: ${String(err.message).slice(0, 200)}`);
+  }
+  const message = `${months.length} months, ${(got.daily || []).length} days, ${(got.pages || []).length} page rows, ${FROM_SCRIPT}`
     + (errors.length ? ` · ${errors.length} problem${errors.length === 1 ? '' : 's'}: ${errors[0]}` : '');
   await run(`INSERT INTO sync_runs (source, ok, message) VALUES ('ga4', ?, ?)`, errors.length ? 0 : 1, message.slice(0, 500));
+  // The Google account it read as; Google leaves it blank in some organisations.
+  // After the run, so the script's run is never newer than this (connectedBy).
+  const email = typeof b.account === 'string' && /^[^\s@]+@[^\s@]+$/.test(b.account.trim()) ? b.account.trim().slice(0, 200) : null;
+  await setSetting('ga_script_account', email || 'unknown', null);
   return { ok: !errors.length, message };
 }
 
@@ -285,15 +345,20 @@ function connectedBy(hasKey, script, last) {
   return hasKey ? 'key' : null;
 }
 const SCRIPT_SQL = `SELECT value, updated_at FROM settings WHERE key = 'ga_script_account'`;
+const LAST_SQL = `SELECT * FROM sync_runs WHERE source = 'ga4' ORDER BY id DESC LIMIT 1`;
+const KEY_RUN_SQL = `SELECT * FROM sync_runs WHERE source = 'ga4' AND message NOT LIKE '%${FROM_SCRIPT}%' ORDER BY id DESC LIMIT 1`;
 
 export async function status() {
-  const [account, propertyId, last, script] = await Promise.all([
+  const [account, propertyId, latest, script] = await Promise.all([
     serviceAccount(),
     setting('ga_property_id'),
-    get(`SELECT * FROM sync_runs WHERE source = 'ga4' ORDER BY id DESC LIMIT 1`),
+    get(LAST_SQL),
     get(SCRIPT_SQL),
   ]);
-  const mode = connectedBy(!!account, script, last);
+  const mode = connectedBy(!!account, script, latest);
+  // With the key file, only its own runs count: after moving from the script,
+  // the script's last good run says nothing of whether the key works.
+  const last = mode === 'key' && fromScript(latest) ? await get(KEY_RUN_SQL) : latest;
   return {
     configured: !!propertyId && (!!account || mode === 'script'),
     mode,
@@ -307,7 +372,7 @@ export async function status() {
 
 // Why a pull with no key file does nothing when the script is connected:
 // the script runs by itself, and a failed run here would hide how it does.
-const SCRIPT_RUNS_ITSELF = 'Google Analytics comes in through the Google script, which runs by itself every morning — to run it now, open it at script.google.com and run sync';
+const SCRIPT_RUNS_ITSELF = 'Google Analytics comes in through the Google script, which runs by itself every morning — to run it now, open it at script.google.com and run setUp';
 
 /**
  * Pull everything. Returns what it stored; records the run either way and
@@ -339,6 +404,21 @@ export async function sync({ fetchImpl = fetch } = {}) {
     await run(`INSERT INTO sync_runs (source, ok, message) VALUES ('ga4', 0, ?)`, String(err.message).slice(0, 500));
     return { ok: false, message: err.message };
   }
+}
+
+const hoursSince = (utc) => (Date.now() - Date.parse(`${String(utc).replace(' ', 'T')}Z`)) / 36e5;
+
+/**
+ * The morning's pull, with a key file — not while the Google script is
+ * sending (its latest run, in the last 36 hours, went through), or the two
+ * would take turns on the page. A script that only sends problems does not
+ * hold a working key file back. With no key file it does nothing, quietly.
+ */
+export async function morningPull(options = {}) {
+  if (!(await serviceAccount())) return null;
+  const [script, last] = await Promise.all([get(SCRIPT_SQL), get(LAST_SQL)]);
+  if (script && fromScript(last) && last.ok && hoursSince(last.ran_at) < 36) return null;
+  return sync(options);
 }
 
 export const setPropertyId = (id, userId) => setSetting('ga_property_id', String(id || '').trim(), userId);

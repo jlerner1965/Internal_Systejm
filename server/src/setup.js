@@ -86,20 +86,24 @@ function composeSetup(f) {
     at: heard, at_label: 'last heard from',
   });
 
-  // Google Analytics: the Google script (no key file), or a key file.
+  // Google Analytics: the Google script (no key file), or a key file. The
+  // script counts as quiet with no run here at all, too: a restored backup
+  // keeps the account it sent as, but not its runs or its key.
   const ga = f.ga;
   const byScript = ga.mode === 'script';
+  const gaUnheard = byScript && !ga.last_run;
   const gaQuiet = byScript && ga.last_run ? hoursSince(ga.last_run.ran_at) > 36 : false;
   add({
     key: 'analytics', group: 'essentials', title: 'Google Analytics fills in by itself', link: '/marketing/website', link_label: 'Marketing → Website analytics',
-    state: !ga.mode ? 'todo' : ga.last_run && !ga.last_run.ok ? 'warn' : gaQuiet ? 'warn' : ga.configured && ga.last_run?.ok ? 'done' : 'todo',
+    state: !ga.mode ? 'todo' : gaUnheard || gaQuiet ? 'warn' : ga.last_run && !ga.last_run.ok ? 'warn' : ga.configured && ga.last_run?.ok ? 'done' : 'todo',
     detail: !ga.mode ? 'Not connected yet — a Google script connects it, no key file needed'
       : !ga.property_id ? 'The GA4 property id is missing'
-        : ga.last_run && !ga.last_run.ok ? `The last pull failed: ${ga.last_run.message}`
-          : gaQuiet ? 'The Google script has not sent anything for over a day — script.google.com → the project → Executions shows why'
-            : !ga.last_run ? 'The key is set — press Sync now to check it works'
-              : byScript ? `Reading through the Google script${ga.script_account ? `, as ${ga.script_account}` : ''}`
-                : `Reading as ${ga.account_email}`,
+        : gaUnheard ? 'The Google script has not sent anything yet — copy it again, paste it over the old one at script.google.com and run setUp'
+          : ga.last_run && !ga.last_run.ok ? `The last pull failed: ${ga.last_run.message}`
+            : gaQuiet ? 'The Google script has not sent anything for over a day — script.google.com → the project → Executions shows why'
+              : !ga.last_run ? 'The key is set — press Sync now to check it works'
+                : byScript ? `Reading through the Google script${ga.script_account ? `, as ${ga.script_account}` : ''}`
+                  : `Reading as ${ga.account_email}`,
     at: ga.last_run?.ok ? ga.last_run.ran_at : null, at_label: 'last pull',
   });
 

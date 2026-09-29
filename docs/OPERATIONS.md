@@ -17,7 +17,7 @@ winter.
 |---|---|---|---|
 | 10:00, 11:00 | 3am, 4am | Nightly backup into R2, a part an hour; old copies pruned | Settings → Users & Access → Nightly backups |
 | 13:00 | 6am | Notifications sweep: samples waiting, quotes unanswered, invoices overdue, domains lapsing, Google Ads stopped | Settings → Notify → the log |
-| 14:00 | 7am | Google Analytics pull, only with a key file | Marketing → Website analytics |
+| 14:00 | 7am | Google Analytics pull, only with a key file and not while the Google script is sending | Marketing → Website analytics |
 | 15:00 | 8am | Morning digest to each person who wants it | Settings → Notify → the log |
 | 16:00 | 9am | Going-cold nudges to lead owners | Each owner's Inbox |
 | 21:00 | 2pm | Notifications sweep again | Settings → Notify → the log |
@@ -84,9 +84,12 @@ there. Managers see the steps left in **Needs you** on the dashboard.
   Google Analytics Data API is missing under Services; a 401 means the key was
   changed — copy the script again and paste it over the old one; a permission
   error means the Google account that ran setUp can no longer see the GA4
-  property. Run setUp again after any fix (it keeps one daily run). With a key
-  file: the service account's email (shown on the card) must be a Viewer on the
-  GA4 property.
+  property. Run setUp again after any fix (it keeps one daily run). "has not
+  sent anything yet" after a restore means the script's key was left out of the
+  backup — copy the script again and paste it over the old one. To move to a key
+  file, **stop using the script** on the card first. With a key file: the
+  service account's email (shown on the card) must be a Viewer on the GA4
+  property.
 - **The latest nightly backup is more than two days old** (Users & Access warns).
   Take one by hand with **Download backup** right away. Then look at the Worker
   in the Cloudflare dashboard: Workers & Pages → aragocor → Logs, and its
@@ -130,7 +133,9 @@ Three layers, from quickest to most complete:
    back whole and every reference holds.
 
    A backup leaves out, on purpose:
-   - the keys for outside services (set them again on the pages above);
+   - the keys for outside services (set them again on the pages above; the
+     Google Analytics script is copied again from its card and pasted over the
+     old one);
    - the sign-in back-off;
    - the mail log;
    - what the nightly pulls fill in again by themselves.

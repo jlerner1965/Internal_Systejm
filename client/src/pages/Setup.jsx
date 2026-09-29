@@ -36,7 +36,7 @@ const HOW = {
   analytics: [
     'Marketing → Website analytics → Copy the script. No key file needed.',
     'script.google.com → New project → paste it over what is there → Save; on the left, Services → + → Google Analytics Data API → Add.',
-    'Pick setUp in the function menu → Run → Review permissions → the Google account that can see Google Analytics (not verified? Advanced → Go to … → Allow). It then runs every morning by itself.',
+    'Pick setUp in the function menu → Run → Review permissions → the Google account that can see Google Analytics (not verified? Advanced → Go to …) → tick Select all → Continue. It then runs every morning by itself.',
   ],
   ads: [
     'Marketing → Google Ads → Connect Google Ads → Copy the script.',

@@ -364,14 +364,19 @@ can see the property. `setUp` sends the figures once and sets one daily run of
 `sync` (6–7am). Each run `GET`s `/api/ga4/push` (header `X-GA-Key`, no session;
 exempt from the same-origin check like the Ads script) for the property id and
 the four report requests, runs them through Apps Script's `AnalyticsData`
-service, and `POST`s Google's answers back — checked (the dimensions and
-metrics asked for, at most 5000 rows a report, dates that are dates), then
-stored by the same code as a key-file pull, with the Google account it read as.
-A report Google refuses is logged as a problem and the others still land.
+service, and `POST`s Google's answers back — checked (exactly the dimensions
+and metrics asked for, each where it belongs, at most 5000 rows a report, each
+month, day, source or page once, only the months and days a pull asks for, the body read to 4 MB at most even when
+sent in pieces), then stored by the same code as a key-file pull, with the
+Google account it read as. A report Google refuses, or figures that could not
+be stored, are logged as a problem and the others still land. A manager can
+**stop using the script** on the page, which retires its key.
 The older way still works: a Google service account key — a manager uploads the
 key file on the page, where its four steps in Google are collapsed under the
 script (or `GA_SERVICE_ACCOUNT_JSON` / a file path in
-`GA_SERVICE_ACCOUNT_FILE` on the server, which wins). The GA4 property id
+`GA_SERVICE_ACCOUNT_FILE` on the server, which wins). With both, the key-file
+pull waits while the script is sending (its latest run, in the last 36 hours,
+went through; a script that only sends problems does not hold it back). The GA4 property id
 (555034543) is preset by `worker/patches/live.sql` and editable on the page. Either way: the last 13 months by month —
 users, sessions, views, engagement rate, key events and the top traffic
 sources — the last 90 days by day, and each month's top pages with the

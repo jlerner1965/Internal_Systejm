@@ -10,6 +10,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync, spawn } = require('node:child_process');
+const http = require('node:http');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -28,11 +29,23 @@ process.env.NOTIFY_NO_SWEEP = '1';
 require('../src/app');
 const ga4 = require('../src/ga4');
 const { setSetting } = require('../src/notify');
+const { today, addDays } = require('../src/validate');
 const keyDb = require('../src/db');
 
 const PROPERTY = '424242';
 const EMAIL = 'shane@aragocorminerals.com';
 let server, base, serverDb;
+
+// The months and days as Google writes them, around today: what a pull asks for.
+const TODAY = today();
+const ymOf = (iso) => iso.slice(0, 7).replace('-', '');
+const THIS = ymOf(TODAY);
+const LAST = ymOf(ga4.monthsAgo(TODAY, 1));
+const dayOf = (n) => addDays(TODAY, n).replace(/-/g, '');
+const iso = (ym) => `${ym.slice(0, 4)}-${ym.slice(4)}`;
+// Page addresses past 500 characters: kept whole, and past 1000, cut to it — by either way in.
+const LONG = `/${'a'.repeat(700)}`;
+const LONGER = `/${'b'.repeat(1200)}`;
 
 const curl = (method, url, { headers = {}, body } = {}) => {
   const args = ['-s', '-i', '-X', method.toUpperCase(), url];
@@ -63,24 +76,24 @@ function answer(body) {
   const dims = body.dimensions.map((d) => d.name).join(',');
   if (dims === 'yearMonth') {
     return report(['yearMonth'], ['activeUsers', 'sessions', 'screenPageViews', 'engagementRate', 'keyEvents'], [
-      ['202608', augustUsers, 1500, 4100, '0.58123456', 14], ['202609', 1350, 1700, 4600, '0.60344827', 19],
+      [LAST, augustUsers, 1500, 4100, '0.58123456', 14], [THIS, 1350, 1700, 4600, '0.60344827', 19],
     ]);
   }
   if (dims === 'yearMonth,sessionDefaultChannelGroup') {
     return report(['yearMonth', 'sessionDefaultChannelGroup'], ['sessions'], [
-      ['202609', 'Organic Search', 900], ['202609', 'Direct', 500], ['202609', 'Paid Search', 200], ['202609', 'Referral', 60], ['202609', 'Email', 40],
-      ['202608', 'Organic Search', 1000], ['202608', 'Direct', 500],
+      [THIS, 'Organic Search', 900], [THIS, 'Direct', 500], [THIS, 'Paid Search', 200], [THIS, 'Referral', 60], [THIS, 'Email', 40],
+      [LAST, 'Organic Search', 1000], [LAST, 'Direct', 500],
     ]);
   }
   if (dims === 'date') {
     return report(['date'], ['activeUsers', 'sessions', 'screenPageViews', 'keyEvents'], [
-      ['20260926', 40, 48, 120, 1], ['20260927', 52, 60, 150, 0], ['20260928', 45, 50, 130, 2],
+      [dayOf(-3), 40, 48, 120, 1], [dayOf(-2), 52, 60, 150, 0], [dayOf(-1), 45, 50, 130, 2],
     ]);
   }
   if (dims === 'yearMonth,pagePath') {
     const rows = [];
-    for (let i = 0; i < 20; i++) rows.push(['202609', `/page-${i}`, 1000 - i * 10, i === 0 ? 5 : 0]);
-    rows.push(['202608', '/', 900, 3]);
+    for (let i = 0; i < 20; i++) rows.push([THIS, `/page-${i}`, 1000 - i * 10, i === 0 ? 5 : 0]);
+    rows.push([LAST, '/', 900, 3], [LAST, LONG, 50, 0], [LAST, LONGER, 40, 1]);
     return report(['yearMonth', 'pagePath'], ['screenPageViews', 'keyEvents'], rows);
   }
   throw new Error(`unexpected report ${dims}`);
@@ -89,7 +102,7 @@ function answer(body) {
 // What a table holds for the months and days above — the same query on
 // either database.
 const TABLES = {
-  web_reports: `SELECT month, users, sessions, views, engagement_rate, key_events, top_sources, updated_by FROM web_reports WHERE month IN ('2026-08', '2026-09') ORDER BY month`,
+  web_reports: `SELECT month, users, sessions, views, engagement_rate, key_events, top_sources, updated_by FROM web_reports WHERE month IN ('${iso(LAST)}', '${iso(THIS)}') ORDER BY month`,
   web_daily: `SELECT date, users, sessions, views, key_events FROM web_daily ORDER BY date`,
   web_pages: `SELECT month, path, views, key_events FROM web_pages ORDER BY month, views DESC, path`,
 };
@@ -141,6 +154,7 @@ test('the Google Analytics script: no key file, the same figures as a key file, 
   const asked = [];
   const failing = {}; // report name → what Google says
   const triggers = [];
+  const consent = { asked: [], partial: false }; // a box left unticked on Google's consent screen
   const google = {
     AnalyticsData: {
       Properties: {
@@ -159,6 +173,11 @@ test('the Google Analytics script: no key file, the same figures as a key file, 
       },
     },
     ScriptApp: {
+      AuthMode: { FULL: 'FULL' },
+      requireAllScopes: (mode) => {
+        consent.asked.push(mode);
+        if (consent.partial) throw new Error('Authorization is required to perform that action.');
+      },
       getProjectTriggers: () => triggers.slice(),
       deleteTrigger: (t) => { triggers.splice(triggers.indexOf(t), 1); },
       newTrigger: (handler) => {
@@ -178,8 +197,16 @@ test('the Google Analytics script: no key file, the same figures as a key file, 
   vm.createContext(google);
   vm.runInContext(analyticsScript({ url: `${base}${pushPath}`, key }), google);
 
+  // A permission left unticked: Google asks again, before anything is sent or set to run.
+  consent.partial = true;
+  assert.throws(() => vm.runInContext('setUp()', google), /Authorization is required/);
+  assert.deepEqual([asked.length, triggers.length, consent.asked], [0, 0, ['FULL']]);
+  assert.equal(serverDb.prepare(`SELECT COUNT(*) AS c FROM sync_runs WHERE source = 'ga4'`).get().c, 0);
+  consent.partial = false;
+
   // setUp: sends the figures once, then one daily run.
   vm.runInContext('setUp()', google);
+  assert.equal(consent.asked.length, 2, 'every permission, first');
   assert.equal(asked.length, 4, 'four reports');
   assert.ok(asked.every((a) => a.property === `properties/${PROPERTY}`));
   const request = JSON.parse(curl('GET', `${base}${pushPath}`, { headers: { 'X-GA-Key': key } }).text);
@@ -187,7 +214,7 @@ test('the Google Analytics script: no key file, the same figures as a key file, 
   assert.deepEqual(asked.map((a) => a.body), ['months', 'sources', 'daily', 'pages'].map((n) => request.reports[n]), 'the system’s requests, as they are');
   assert.deepEqual(triggers.map((t) => [t.handler, t.everyDays, t.atHour]), [['sync', 1, 6]]);
   const log = google.logs.join('\n');
-  assert.match(log, /Sent to the AragoCor system: 2 months, 3 days, 21 page rows, from the Google script/);
+  assert.match(log, /Sent to the AragoCor system: 2 months, 3 days, 23 page rows, from the Google script/);
   assert.match(log, /Set: sync runs by itself every morning between 6 and 7\./);
   assert.match(log, /Nothing else to do/);
 
@@ -210,10 +237,41 @@ test('the Google Analytics script: no key file, the same figures as a key file, 
   const byKeyFile = stored(keyDb.db);
   assert.equal(byKeyFile.web_reports.length, 2);
   assert.equal(byKeyFile.web_daily.length, 3);
-  assert.equal(byKeyFile.web_pages.length, 16, 'the top 15 of September, and August’s one');
+  assert.equal(byKeyFile.web_pages.length, 18, 'the top 15 of this month, and last month’s three');
   assert.deepEqual(stored(serverDb), byKeyFile);
+  assert.deepEqual(byKeyFile.web_pages.filter((p) => p.month === iso(LAST)).map((p) => p.path.length), [1, 701, 1000], 'long addresses kept, the longest cut to 1000');
   assert.equal(byKeyFile.web_reports[1].top_sources, 'Organic Search 53%, Direct 29%, Paid Search 12%, Referral 4%');
   assert.equal(byKeyFile.web_reports[1].engagement_rate, 60.3);
+
+  // The morning's key-file pull waits while the script is sending, so the two
+  // never take turns on the page; with no key file it does nothing at all. A
+  // script that sends only problems — run as a Google account that cannot see
+  // the property, say — does not hold a working key file back.
+  const keyEnv = { GA_SERVICE_ACCOUNT_JSON: JSON.stringify(account) };
+  const runs = () => keyDb.get(`SELECT COUNT(*) AS c FROM sync_runs WHERE source = 'ga4'`).c;
+  const sentAgo = (hours) => { // as if the script's latest push came that long ago
+    keyDb.run(`UPDATE sync_runs SET ran_at = datetime('now', ?) WHERE id = (SELECT MAX(id) FROM sync_runs WHERE source = 'ga4')`, `-${hours} hours`);
+    keyDb.run(`UPDATE settings SET updated_at = datetime('now', ?) WHERE key = 'ga_script_account'`, `-${hours} hours`);
+  };
+  const answers = Object.fromEntries(Object.entries(ga4.reportsFor(TODAY)).map(([n, body]) => [n, answer(body)]));
+  assert.equal(await ga4.morningPull({ env: {} }), null, 'no key file');
+  assert.equal(ga4.receive({ reports: answers, account: EMAIL }).ok, true);
+  sentAgo(8);
+  const ran = runs();
+  assert.equal(await ga4.morningPull({ env: keyEnv, fetchImpl: keyFileGoogle }), null, 'the script sent this morning');
+  assert.equal(runs(), ran);
+  assert.equal(ga4.status(keyEnv).mode, 'script');
+  const denied = 'The months report: User does not have sufficient permissions for this property.';
+  assert.equal(ga4.receive({ reports: {}, account: EMAIL, errors: [denied] }).ok, false);
+  sentAgo(8);
+  assert.equal((await ga4.morningPull({ env: keyEnv, fetchImpl: keyFileGoogle })).ok, true, 'the script sent only problems: the key file reads');
+  assert.equal(runs(), ran + 2);
+  assert.equal(ga4.status(keyEnv).mode, 'key');
+  assert.equal(ga4.receive({ reports: answers, account: EMAIL }).ok, true);
+  sentAgo(40);
+  assert.equal((await ga4.morningPull({ env: keyEnv, fetchImpl: keyFileGoogle })).ok, true, 'quiet for over a day: the key file reads');
+  assert.equal(runs(), ran + 4);
+  assert.equal(ga4.status(keyEnv).mode, 'key');
 
   // How it is connected, on the page and on Setup.
   const status = call('andrew', 'GET', '/marketing/ga/status').body;
@@ -233,6 +291,7 @@ test('the Google Analytics script: no key file, the same figures as a key file, 
   assert.equal(now.status, 502);
   assert.match(now.body.message, /comes in through the Google script, which runs by itself/);
   assert.doesNotMatch(now.body.message, /No Google key file/);
+  assert.match(now.body.message, /script\.google\.com and run setUp$/, 'setUp, which also sets the daily run');
   assert.equal(now.body.status.last_run.id, status.last_run.id, 'nothing recorded');
 
   // setUp again: still one daily run.
@@ -247,13 +306,26 @@ test('the Google Analytics script: no key file, the same figures as a key file, 
   google.logs.length = 0;
   vm.runInContext('sync()', google);
   assert.match(google.logs.join('\n'), /Problem: The daily report: Quota exceeded for property 424242/);
-  assert.match(google.logs.join('\n'), /2 months, 0 days, 21 page rows, from the Google script · 1 problem: The daily report: Quota exceeded/);
-  assert.equal(serverDb.prepare(`SELECT users FROM web_reports WHERE month = '2026-08'`).get().users, 1250, 'the months still went');
+  assert.match(google.logs.join('\n'), /2 months, 0 days, 23 page rows, from the Google script · 1 problem: The daily report: Quota exceeded/);
+  assert.equal(serverDb.prepare(`SELECT users FROM web_reports WHERE month = ?`).get(iso(LAST)).users, 1250, 'the months still went');
   assert.equal(serverDb.prepare('SELECT COUNT(*) AS c FROM web_daily').get().c, 3, 'the days already there stay');
   const failed = setupItem();
   assert.equal(failed.state, 'warn');
   assert.match(failed.detail, /^The last pull failed: .*The daily report: Quota exceeded/);
   delete failing.date;
+
+  // Every report refused — the Google account chosen cannot see the property:
+  // setUp still sets the daily run, but does not say there is nothing else to do.
+  const denied4 = 'User does not have sufficient permissions for this property.';
+  for (const n of ['yearMonth', 'yearMonth,sessionDefaultChannelGroup', 'date', 'yearMonth,pagePath']) failing[n] = denied4;
+  google.logs.length = 0;
+  vm.runInContext('setUp()', google);
+  const deniedLog = google.logs.join('\n');
+  assert.match(deniedLog, /0 months, 0 days, 0 page rows, from the Google script · 4 problems: The months report: User does not have sufficient permissions/);
+  assert.doesNotMatch(deniedLog, /Nothing else to do/);
+  assert.equal(google.logs.at(-1), 'Not everything came through - fix the problems above, then run setUp again. Most often it is the Google account: it has to be one that can see the GA4 property in Google Analytics.');
+  assert.equal(triggers.length, 1);
+  for (const n of Object.keys(failing)) delete failing[n];
 
   // The Google Analytics Data API service not added: said plainly, in the log
   // and to the system.
@@ -266,6 +338,12 @@ test('the Google Analytics script: no key file, the same figures as a key file, 
   assert.equal(bare.logs[0], 'The Google Analytics Data API is not added to this project. On the left: Services -> + -> Google Analytics Data API -> Add. Then run setUp again.');
   assert.equal(triggers.length, before, 'no daily run until it works');
   assert.match(setupItem().detail, /The last pull failed: .*Google Analytics Data API is not added/);
+
+  // Run by hand, as the page says: setUp, never sync alone — a setUp that
+  // stopped here set no daily run, and only setUp sets one.
+  const page = fs.readFileSync(path.join(__dirname, '../../client/src/pages/Website.jsx'), 'utf8');
+  assert.doesNotMatch(page, /→ sync → Run/);
+  assert.equal(page.match(/the project → setUp → Run/g).length, 2);
 
   // It works again the next morning.
   vm.runInContext('sync()', google);
@@ -286,14 +364,15 @@ test('the Google Analytics script: no key file, the same figures as a key file, 
   assert.equal(push(JSON.stringify({ reports: {}, padding: 'x'.repeat(4_100_000) })).status, 413);
 
   const days = answer({ dimensions: [{ name: 'date' }] });
+  const ones = [{ value: '1' }, { value: '1' }, { value: '1' }, { value: '1' }];
   days.rows.push(
-    { dimensionValues: [{ value: '20261345' }], metricValues: [{ value: '1' }, { value: '1' }, { value: '1' }, { value: '1' }] }, // not a date
-    { dimensionValues: [{ value: '20260929' }], metricValues: [{ value: 'lots' }, { value: '1' }, { value: '1' }, { value: '1' }] }, // not a number
-    { dimensionValues: [{ value: '20260930' }], metricValues: [{ value: '1' }] }, // cut short
+    { dimensionValues: [{ value: '20261345' }], metricValues: ones }, // not a date
+    { dimensionValues: [{ value: TODAY.replace(/-/g, '') }], metricValues: [{ value: 'lots' }, { value: '1' }, { value: '1' }, { value: '1' }] }, // not a number
+    { dimensionValues: [{ value: TODAY.replace(/-/g, '') }], metricValues: [{ value: '1' }] }, // cut short
     'nonsense',
   );
   const pages = report(['yearMonth', 'pagePath'], ['screenPageViews', 'keyEvents'],
-    Array.from({ length: 6000 }, (_, i) => ['202609', `/p-${i}`, 6000 - i, 0]));
+    Array.from({ length: 6000 }, (_, i) => [THIS, `/p-${i}`, 6000 - i, 0]));
   const odd = JSON.parse(push({
     reports: {
       months: { rows: 'all of them' },
@@ -307,11 +386,110 @@ test('the Google Analytics script: no key file, the same figures as a key file, 
   const last = serverDb.prepare(`SELECT message FROM sync_runs WHERE source = 'ga4' ORDER BY id DESC LIMIT 1`).get();
   assert.equal(last.message, odd.message);
   assert.match(last.message, /2 problems/);
-  assert.deepEqual(serverDb.prepare('SELECT date FROM web_daily ORDER BY date').all().map((r) => r.date), ['2026-09-26', '2026-09-27', '2026-09-28'], 'only real days');
-  assert.equal(serverDb.prepare(`SELECT COUNT(*) AS c FROM web_pages WHERE month = '2026-09'`).get().c, 15);
+  assert.deepEqual(serverDb.prepare('SELECT date FROM web_daily ORDER BY date').all().map((r) => r.date), [-3, -2, -1].map((n) => addDays(TODAY, n)), 'only real days');
+  assert.equal(serverDb.prepare(`SELECT COUNT(*) AS c FROM web_pages WHERE month = ?`).get(iso(THIS)).c, 15);
   const unsourced = JSON.parse(push({ reports: { sources: { dimensionHeaders: [{ name: 'yearMonth' }], metricHeaders: [{ name: 'sessions' }], rows: [] } } }).text);
   assert.match(unsourced.message, /The sources report: it has no sessionDefaultChannelGroup/);
   assert.equal(call('andrew', 'GET', '/marketing/ga/status').body.script_account, null, 'no account it could name');
+
+  // A dimension where a metric goes or the other way round, a header that is
+  // not one, more than was asked for: named, nothing stored, never a crash.
+  const MONTH_METRICS = ['activeUsers', 'sessions', 'screenPageViews', 'engagementRate', 'keyEvents'];
+  const DAY_METRICS = ['activeUsers', 'sessions', 'screenPageViews', 'keyEvents'];
+  const lastRun = () => serverDb.prepare(`SELECT ok, message FROM sync_runs WHERE source = 'ga4' ORDER BY id DESC LIMIT 1`).get();
+  const refused = (reports) => {
+    const r = push({ reports });
+    assert.equal(r.status, 200, r.text);
+    const out = JSON.parse(r.text);
+    assert.equal(out.ok, false);
+    assert.deepEqual({ ...lastRun() }, { ok: 0, message: out.message }, 'recorded');
+    return out.message;
+  };
+  const figures = stored(serverDb);
+  assert.match(refused({ months: report([], ['yearMonth', ...MONTH_METRICS], [[THIS, THIS, 1, 1, 1, '0.5', 1]]) }), /The months report: it has no yearMonth$/);
+  assert.match(refused({ daily: report(['date'], ['date', ...DAY_METRICS], [[dayOf(-1), dayOf(-1), 1, 1, 1, 1]]) }), /The daily report: it has more than was asked for$/);
+  assert.match(refused({ months: report(['yearMonth', 'activeUsers'], MONTH_METRICS.slice(1), [[THIS, 'lots', 1, 1, '0.5', 1]]) }), /The months report: it has no activeUsers$/);
+  assert.match(refused({ months: report(['yearMonth', 'yearMonth'], MONTH_METRICS, [[THIS, THIS, 1, 1, 1, '0.5', 1]]) }), /The months report: it has more than was asked for$/);
+  assert.match(refused({ daily: { dimensionHeaders: [null, { name: 'date' }], metricHeaders: DAY_METRICS.map((name) => ({ name })), rows: [] } }), /The daily report: not a Google Analytics report$/);
+  assert.match(refused({ daily: { dimensionHeaders: [{ name: 7 }], metricHeaders: DAY_METRICS.map((name) => ({ name })), rows: [] } }), /The daily report: not a Google Analytics report$/);
+  assert.deepEqual(stored(serverDb), figures, 'nothing stored');
+
+  // Only the dates a pull asks for — nothing older, nothing ahead, nothing
+  // that is not on the calendar — so a month typed in by hand stays as it is.
+  const real = (d) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6))).getUTCDate() === +d.slice(6);
+  const touched = [...new Set(Array.from({ length: 93 }, (_, i) => dayOf(i - 91).slice(0, 6)))];
+  const notADay = touched.flatMap((m) => [`${m}30`, `${m}31`]).find((d) => d >= dayOf(-91) && d <= dayOf(1) && !real(d));
+  assert.ok(notADay, 'there is always a 30th or 31st that is not a day in three months');
+  const far = JSON.parse(push({
+    reports: {
+      months: report(['yearMonth'], MONTH_METRICS, ['199001', '999912', ymOf(ga4.monthsAgo(TODAY, 13)), ymOf(ga4.monthsAgo(TODAY, -2))].map((m) => [m, 7, 7, 7, '0.5', 7])),
+      daily: report(['date'], DAY_METRICS, [dayOf(-120), dayOf(3), notADay].map((d) => [d, 7, 7, 7, 7])),
+      pages: report(['yearMonth', 'pagePath'], ['screenPageViews', 'keyEvents'], [[ymOf(ga4.monthsAgo(TODAY, 2)), '/old', 7, 0]]),
+    },
+  }).text);
+  assert.equal(far.message, '0 months, 0 days, 0 page rows, from the Google script');
+  assert.deepEqual(stored(serverDb), figures);
+  assert.equal(serverDb.prepare('SELECT COUNT(*) AS c FROM web_reports').get().c, 2, 'no other month');
+  assert.equal(serverDb.prepare('SELECT COUNT(*) AS c FROM web_pages WHERE month < ?').get(iso(LAST)).c, 0);
+
+  // The same page twice in a month: stored once, the first — Google lists the most viewed first.
+  const PAGE_METRICS = ['screenPageViews', 'keyEvents'];
+  const twice = JSON.parse(push({ reports: { pages: report(['yearMonth', 'pagePath'], PAGE_METRICS, [[THIS, '/a', 2, 0], [THIS, '/a', 1, 0]]) } }).text);
+  assert.deepEqual(twice, { ok: true, message: '0 months, 0 days, 1 page rows, from the Google script' });
+  assert.deepEqual(serverDb.prepare('SELECT path, views FROM web_pages WHERE month = ?').all(iso(THIS)).map((r) => ({ ...r })), [{ path: '/a', views: 2 }]);
+
+  // The same month, day or source over and over, the month's sources line
+  // long: each read once, the first — so a push cannot multiply what is stored.
+  const channel = (n) => `${'C'.repeat(990)}${n}`;
+  const repeated = JSON.parse(push({
+    reports: {
+      months: report(['yearMonth'], MONTH_METRICS, Array.from({ length: 5000 }, (_, i) => [THIS, 70 + i, 7, 7, '0.5', 7])),
+      sources: report(['yearMonth', 'sessionDefaultChannelGroup'], ['sessions'], [[THIS, channel(1), 30], [THIS, channel(1), 99], [THIS, channel(2), 10]]),
+      daily: report(['date'], DAY_METRICS, Array.from({ length: 5000 }, (_, i) => [dayOf(-1), 50 + i, 7, 7, 7])),
+    },
+  }).text);
+  assert.deepEqual(repeated, { ok: true, message: '1 months, 1 days, 0 page rows, from the Google script' });
+  const once = serverDb.prepare('SELECT users, top_sources FROM web_reports WHERE month = ?').get(iso(THIS));
+  assert.deepEqual({ ...once }, { users: 70, top_sources: `${channel(1)} 75%, ${channel(2)} 25%` });
+  assert.equal(serverDb.prepare('SELECT users FROM web_daily WHERE date = ?').get(addDays(TODAY, -1)).users, 50);
+
+  // Storing fails: the month's pages are not left half replaced, and the run says why.
+  serverDb.exec(`CREATE TRIGGER pages_full BEFORE INSERT ON web_pages BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`);
+  const full = JSON.parse(push({ reports: { pages: report(['yearMonth', 'pagePath'], PAGE_METRICS, [[THIS, '/b', 5, 0]]) }, account: EMAIL }).text);
+  serverDb.exec('DROP TRIGGER pages_full');
+  assert.equal(full.ok, false);
+  assert.match(full.message, /^0 months, 0 days, 1 page rows, from the Google script · 1 problem: The figures could not be stored: .*the disk is full$/);
+  assert.deepEqual({ ...lastRun() }, { ok: 0, message: full.message });
+  assert.deepEqual(serverDb.prepare('SELECT path FROM web_pages WHERE month = ?').all(iso(THIS)).map((r) => r.path), ['/a']);
+
+  // A body sent in pieces, with no length given, is held to the same limit —
+  // and without the key nothing of it is read.
+  const inPieces = (size, headers) => new Promise((resolve) => {
+    const req = http.request(`${base}${pushPath}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers } });
+    req.on('response', (res) => { resolve(res.statusCode); res.resume(); req.destroy(); });
+    req.on('error', (err) => resolve(`error: ${err.message}`));
+    const piece = Buffer.alloc(1 << 20, 'x');
+    let sent = 0;
+    const more = () => {
+      while (sent < size) {
+        sent += piece.length;
+        if (!req.write(piece)) return req.once('drain', more);
+      }
+      return req.end('"}');
+    };
+    req.write('{"padding":"');
+    more();
+  });
+  assert.equal(await inPieces(10_000_000, { 'X-GA-Key': key }), 413);
+  assert.equal(await inPieces(10_000_000, {}), 401);
+  assert.equal(push('{"reports":', { 'X-GA-Key': 'not-the-key' }).status, 401, 'the key before the body');
+
+  // Nothing from the script here at all — as after restoring a backup, which
+  // keeps the account it sent as but not its runs or its key: a look, not done.
+  serverDb.exec(`DELETE FROM sync_runs WHERE source = 'ga4'`);
+  const unheard = setupItem();
+  assert.deepEqual([unheard.state, unheard.detail], ['warn', 'The Google script has not sent anything yet — copy it again, paste it over the old one at script.google.com and run setUp']);
+  assert.deepEqual([call('andrew', 'GET', '/marketing/ga/status').body.mode, call('andrew', 'GET', '/marketing/ga/status').body.last_run], ['script', null]);
 
   // A new key retires the old script; only a manager makes one.
   assert.equal(call('andrew', 'POST', '/marketing/ga/setup/rotate').status, 403);
@@ -319,6 +497,27 @@ test('the Google Analytics script: no key file, the same figures as a key file, 
   assert.notEqual(rotated.key, key);
   assert.throws(() => vm.runInContext('sync()', google), /answered 401/);
   assert.equal(call('shane', 'GET', '/marketing/ga/setup').body.key, rotated.key);
+  // Pasted again with the new key, it sends as before.
+  vm.runInContext(analyticsScript({ url: `${base}${pushPath}`, key: rotated.key }), google);
+  vm.runInContext('sync()', google);
+  assert.equal(setupItem().state, 'done');
+
+  // Stop using the script, a manager's to do: its key stops working and it no
+  // longer counts as connected, so a key file can be uploaded instead.
+  assert.equal(call('andrew', 'DELETE', '/marketing/ga/setup').status, 403);
+  const stopped = call('shane', 'DELETE', '/marketing/ga/setup');
+  assert.equal(stopped.status, 200);
+  assert.deepEqual([stopped.body.mode, stopped.body.script_account], [null, null]);
+  assert.equal(curl('GET', `${base}${pushPath}`, { headers: { 'X-GA-Key': rotated.key } }).status, 401);
+  assert.deepEqual([setupItem().state, setupItem().detail], ['todo', 'Not connected yet — a Google script connects it, no key file needed']);
+  assert.notEqual(call('shane', 'GET', '/marketing/ga/setup').body.key, rotated.key, 'a new key to set it up again');
+
+  // Then a key file: not done until the key itself has pulled — the script's
+  // last good run says nothing of whether the key works.
+  const keyed = call('shane', 'PUT', '/marketing/ga/key', { key_json: JSON.stringify(account) });
+  assert.equal(keyed.status, 200);
+  assert.deepEqual([keyed.body.mode, keyed.body.last_run], ['key', null]);
+  assert.deepEqual([setupItem().state, setupItem().detail], ['todo', 'The key is set — press Sync now to check it works']);
 
   // The whole-database download leaves the script's key behind.
   const copyPath = path.join(DATA_DIR, 'backup-check.db');

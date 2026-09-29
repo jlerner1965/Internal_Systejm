@@ -67,8 +67,8 @@ function ScriptSetup() {
         <li>On the left, <strong>Services → + → Google Analytics Data API → Add</strong>.</li>
         <li>
           Pick <strong>setUp</strong> in the function menu at the top → <strong>Run</strong> → <strong>Review permissions</strong> →
-          choose the Google account that can see Google Analytics. If Google says the app is not verified:
-          <strong> Advanced → Go to … → Allow</strong> — it is your own script.
+          choose the Google account that can see Google Analytics (if Google says the app is not verified: <strong>Advanced → Go to …</strong>)
+          → tick <strong>Select all</strong> → <strong>Continue</strong>. It is your own script.
         </li>
         <li>The log shows what was sent. It then runs every morning by itself.</li>
       </ol>
@@ -92,7 +92,7 @@ function ScriptSetup() {
 // or a service-account key file — when it last pulled, and a manager's way to
 // connect it. The script leads: many Google organisations block key files.
 // A key file is uploaded once, kept on the server and never shown again; the
-// property id is typed in once.
+// property id is typed in once. Either way can be undone from here.
 function GoogleCard({ status, onChange }) {
   const { can } = useAuth();
   const [propertyId, setPropertyId] = useState(status.property_id || '');
@@ -102,6 +102,8 @@ function GoogleCard({ status, onChange }) {
   const manager = can('manager');
   const last = status.last_run;
   const byScript = status.mode === 'script';
+  // Nothing from the script here at all: a restored backup keeps who it was, not its runs or its key.
+  const unheard = byScript && !last;
   const quiet = byScript && last && hoursSince(last.ran_at) > 36;
 
   const savePropertyId = async () => {
@@ -121,8 +123,9 @@ function GoogleCard({ status, onChange }) {
     setBusy(true);
     try {
       if (file.size > 20000) throw new Error('That is not a Google key file — upload the small .json file Google downloaded');
-      onChange(await api('/marketing/ga/key', { method: 'PUT', body: { key_json: await file.text() } }));
-      setNote({ ok: true, text: 'Key saved. Press Sync now to pull the figures.' });
+      const next = await api('/marketing/ga/key', { method: 'PUT', body: { key_json: await file.text() } });
+      onChange(next);
+      setNote({ ok: true, text: next.mode === 'key' ? 'Key saved. Press Sync now to pull the figures.' : 'Key saved — it takes over once you stop using the script.' });
     } catch (err) {
       setNote({ ok: false, text: err.message });
     }
@@ -133,6 +136,16 @@ function GoogleCard({ status, onChange }) {
     setNote(null);
     try {
       onChange(await api('/marketing/ga/key', { method: 'DELETE' }));
+    } catch (err) {
+      setNote({ ok: false, text: err.message });
+    }
+  };
+  const stopScript = async () => {
+    if (!window.confirm('Stop using the Google script? Its key stops working, so delete the project at script.google.com too. What it sent stays.')) return;
+    setNote(null);
+    try {
+      onChange(await api('/marketing/ga/setup', { method: 'DELETE' }));
+      setShowScript(false);
     } catch (err) {
       setNote({ ok: false, text: err.message });
     }
@@ -156,7 +169,7 @@ function GoogleCard({ status, onChange }) {
         <span className="card-title-main"><Icon name="globe" size={15} />Google Analytics</span>
         <span className="hint">
           {!status.mode ? 'not connected'
-            : byScript ? (quiet ? 'the script has stopped' : 'connected — the Google script sends it every morning')
+            : byScript ? (unheard ? 'waiting for the Google script' : quiet ? 'the script has stopped' : !last.ok ? 'the Google script’s last run had problems' : 'connected — the Google script sends it every morning')
               : status.configured ? 'connected — pulls every morning' : 'nearly there'}
         </span>
       </div>
@@ -167,14 +180,14 @@ function GoogleCard({ status, onChange }) {
             morning — users, sessions, engagement, key events, where visitors came from, the top pages.
           </p>
         )}
-        {manager && (!status.mode || showScript) && <ScriptSetup />}
+        {manager && (!status.mode || showScript || unheard) && <ScriptSetup />}
         {!manager && !status.mode && <p className="form-note">A manager connects it — with a Google script, no key file needed.</p>}
-        {manager && !status.mode && (
+        {manager && !status.account_email && (
           <details className="policy-note ga-keyfile">
             <summary>Or connect with a Google key file</summary>
             <p>
               Some Google organisations block key files — Google Cloud then says “Service account key creation is disabled”.
-              If yours does, use the script above; it reads the same figures.
+              If yours does, use the Google script instead; it reads the same figures.
             </p>
             <ol className="ga-steps">
               <li>At <a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">console.cloud.google.com</a>, make a project (any name), then <strong>APIs &amp; Services → Library</strong> → enable <strong>Google Analytics Data API</strong>.</li>
@@ -207,12 +220,18 @@ function GoogleCard({ status, onChange }) {
             {byScript && (
               <div>
                 <span className="dim">Sent by</span> the Google script{status.script_account && <>, as {status.script_account}</>}
-                {manager && <> · <button className="link-btn" onClick={() => setShowScript((v) => !v)}>{showScript ? 'hide the script' : 'the script and its key'}</button></>}
+                {manager && !unheard && <> · <button className="link-btn" onClick={() => setShowScript((v) => !v)}>{showScript ? 'hide the script' : 'the script and its key'}</button></>}
+                {manager && <> · <button className="link-btn" onClick={stopScript}>stop using the script</button></>}
               </div>
             )}
-            {status.mode === 'key' && (
+            {unheard && (
+              <div className="late-text">
+                The Google script has not sent anything yet — copy it again, paste it over the old one at script.google.com and run setUp.
+              </div>
+            )}
+            {status.account_email && (
               <div>
-                <span className="dim">Reads as</span> {status.account_email}
+                <span className="dim">{status.mode === 'key' ? 'Reads as' : 'A key file is set too, for'}</span> {status.account_email}
                 {status.key_source === 'server' && <span className="dim"> · key set on the server</span>}
                 {status.key_source === 'app' && manager && <> · <button className="link-btn" onClick={removeKey}>remove key</button></>}
               </div>
@@ -223,7 +242,12 @@ function GoogleCard({ status, onChange }) {
                 {quiet && <div>It has not sent anything for over a day — at script.google.com, the project → Executions shows why.</div>}
               </div>
             ) : status.mode === 'key' && status.configured && <div className="dim">Not pulled yet — the first run is on the next morning, or Sync now.</div>}
-            {byScript && <div className="dim">It runs every morning by itself. To run it now: script.google.com → the project → sync → Run.</div>}
+            {/* setUp, not sync: it also sets the daily run, which a run that failed may not have. */}
+            {byScript && !unheard && (
+              <div className="dim">
+                {last.ok ? 'It runs every morning by itself. To run it now' : 'Once that is fixed'}: script.google.com → the project → setUp → Run.
+              </div>
+            )}
             {manager && status.mode === 'key' && status.configured && (
               <button className="btn primary small" onClick={syncNow} disabled={busy}>{busy ? 'Pulling…' : 'Sync now'}</button>
             )}
@@ -524,9 +548,9 @@ export default function Website() {
             {reports && reports.length === 0 && (
               <tr><td colSpan={9}>
                 <EmptyState>
-                  {ga?.configured
-                    ? 'Nothing pulled yet — the first run fills this in, or press Sync now above.'
-                    : 'No reports yet. Add last month’s figures from Google Analytics — each month after that shows how it compares.'}
+                  {!ga?.configured ? 'No reports yet. Add last month’s figures from Google Analytics — each month after that shows how it compares.'
+                    : ga.mode === 'script' ? 'No months yet — the Google script fills this in each morning. To run it now: script.google.com → the project → setUp → Run.'
+                      : 'Nothing pulled yet — the first run fills this in, or press Sync now above.'}
                 </EmptyState>
               </td></tr>
             )}
