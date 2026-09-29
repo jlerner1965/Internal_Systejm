@@ -1,0 +1,2738 @@
+diff --git a/client/src/components/AdsLoop.jsx b/client/src/components/AdsLoop.jsx
+index 9077b1f..18f8c79 100644
+--- a/client/src/components/AdsLoop.jsx
++++ b/client/src/components/AdsLoop.jsx
+@@ -174,8 +174,10 @@ export function AdsConnection({ status, onChanged }) {
+   return (
+     <section className="card ads-connection">
+       <div className="card-title">
+-        <span className="card-title-main"><Icon name="megaphone" size={15} />Google Ads, connected</span>
+-        <span className="hint">{!status.connected ? 'not connected' : stale ? 'the script has stopped' : 'syncs every day'}</span>
++        <span className="card-title-main">
++          <Icon name="megaphone" size={15} />Google Ads
++          <Badge kind={!status.connected ? 'muted' : stale ? 'warn' : 'ok'}>{!status.connected ? 'not connected' : stale ? 'the script has stopped' : 'syncs every day'}</Badge>
++        </span>
+       </div>
+       <div className="card-body">
+         {!status.connected ? (
+diff --git a/client/src/components/Attachments.jsx b/client/src/components/Attachments.jsx
+index 6eebd19..06747a1 100644
+--- a/client/src/components/Attachments.jsx
++++ b/client/src/components/Attachments.jsx
+@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
+ import { api } from '../api.js';
+ import { useAuth } from '../auth.jsx';
+ import { useLoad, Badge } from './ui.jsx';
++import { personName } from '../format.js';
+ 
+ // Documents on an expense or invoice, and on a sample: receipt photos, COAs and
+ // PDFs. These stay in the system database — they are small evidence sitting next
+@@ -114,8 +115,8 @@ export default function Attachments({ parentType, parentId, locked = false }) {
+   return (
+     <>
+       <div className="section-label">
+-        Documents{' '}
+-        <label className="btn" style={{ fontSize: 11.5, padding: '3px 10px', marginLeft: 8, cursor: 'pointer' }}>
++        Attachments{' '}
++        <label className="btn small" style={{ marginLeft: 8, cursor: 'pointer' }}>
+           {busy ? 'Uploading…' : '+ Attach photo / PDF'}
+           <input
+             ref={inputRef} type="file" multiple accept="image/*,application/pdf"
+@@ -126,7 +127,7 @@ export default function Attachments({ parentType, parentId, locked = false }) {
+       {error && <div className="form-error">{error}</div>}
+       {(files || []).length === 0 ? (
+         <div className="dim" style={{ fontSize: 12.5, marginBottom: 10 }}>
+-          No documents attached. Policy §5: attach the itemized receipt or invoice (photo or PDF).
++          Nothing attached yet. Attach a photo or PDF.
+         </div>
+       ) : (
+         <ul className="mini-list" style={{ marginBottom: 12 }}>
+@@ -136,12 +137,12 @@ export default function Attachments({ parentType, parentId, locked = false }) {
+                 <div className="t">
+                   <a href={`/api/attachments/file/${f.id}`} target="_blank" rel="noreferrer">{f.filename}</a>
+                 </div>
+-                <div className="s">{fmtKB(f.size)} · {f.uploaded_by_name}</div>
++                <div className="s">{fmtKB(f.size)} · {personName(f.uploaded_by_name)}</div>
+               </div>
+               <span>
+-                <Badge kind={f.mime === 'application/pdf' ? 'muted' : 'ok'}>{f.mime === 'application/pdf' ? 'PDF' : 'PHOTO'}</Badge>{' '}
++                <Badge kind={f.mime === 'application/pdf' ? 'muted' : 'ok'}>{f.mime === 'application/pdf' ? 'PDF' : 'photo'}</Badge>{' '}
+                 {can('admin') && !locked && (
+-                  <button className="icon-btn" title="Remove document" onClick={() => remove(f.id)}>✕</button>
++                  <button className="icon-btn" title="Remove attachment" onClick={() => remove(f.id)}>✕</button>
+                 )}
+               </span>
+             </li>
+diff --git a/client/src/components/Charts.jsx b/client/src/components/Charts.jsx
+index 3afe9fa..fbdf6fc 100644
+--- a/client/src/components/Charts.jsx
++++ b/client/src/components/Charts.jsx
+@@ -5,9 +5,10 @@
+ import { useLayoutEffect, useRef, useState } from 'react';
+ import { fmtNum, monthLabel, todayISO } from '../format.js';
+ 
+-// Brand teal stepped into the chart-legal lightness/chroma band (validated).
+-const BAR = '#0e87a8';
+-const BAR_HOVER = '#2b9bb8';
++// Chart series (design/SPEC.md): the link teal for a single series, the lighter
++// series teal on hover.
++const BAR = '#0b6a85';
++const BAR_HOVER = '#4f8ea0';
+ 
+ function niceStep(rough) {
+   const pow = 10 ** Math.floor(Math.log10(rough || 1));
+@@ -121,9 +122,9 @@ export function ColumnChart({ data, fmt = fmtNum, what, ariaLabel, xKey = 'month
+ // ramp light→dark (monotone lightness; adjacent steps ΔE ≥ 17 under all CVD
+ // types, validated). The middle step is the house chart teal.
+ const FUNNEL_STAGES = [
+-  { key: 'requested', label: 'Requested', color: '#7cc3d3' },
+-  { key: 'shipped', label: 'Shipped', color: '#0e87a8' },
+-  { key: 'converted', label: 'Converted', color: '#053948' },
++  { key: 'requested', label: 'Requested', color: '#4f8ea0' },
++  { key: 'shipped', label: 'Shipped', color: '#0b6a85' },
++  { key: 'converted', label: 'Converted', color: '#0e3540' },
+ ];
+ 
+ // Grouped 3-bar cohort funnel per month, in the house chart idiom: hairline
+diff --git a/client/src/components/EmailDocument.jsx b/client/src/components/EmailDocument.jsx
+index bccd6ba..5895906 100644
+--- a/client/src/components/EmailDocument.jsx
++++ b/client/src/components/EmailDocument.jsx
+@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
+ import { api } from '../api.js';
+ import { useAuth } from '../auth.jsx';
+ import { useLoad, Modal, Field } from './ui.jsx';
+-import { fmtDate } from '../format.js';
++import { fmtDate, personName } from '../format.js';
+ 
+ const firstName = (name) => String(name || '').trim().split(/\s+/)[0] || '';
+ const plainName = (u) => String(u?.full_name || u?.username || '').replace(/\s*\([^)]*\)/g, '').trim();
+@@ -95,7 +95,7 @@ export default function EmailDocument({ doc, onClose, onSent }) {
+         <form onSubmit={send}>
+           {!c.mail_ready && (
+             <div className="banner warn">
+-              Mail is not connected yet — a manager adds the Resend key on Settings → Notify. Until then, download the file and
++              Mail is not connected yet — a manager adds the Resend key on Settings → Notifications. Until then, download the file and
+               send it from your own email: the button below opens it with the words filled in.
+               <div className="field-row" style={{ marginTop: 8 }}>
+                 <a className="btn small" href={`/api/documents/${doc.id}/file?download=1`} download>Download {c.file?.filename || 'the file'}</a>
+@@ -139,7 +139,7 @@ export default function EmailDocument({ doc, onClose, onSent }) {
+               <ul>
+                 {c.history.map((h) => (
+                   <li key={h.id}>
+-                    {fmtDate(h.sent_at)} · {h.sent_by_name || 'someone'} to {h.to_emails.join(', ')} — “{h.subject}”
++                    {fmtDate(h.sent_at)} · {personName(h.sent_by_name) || 'someone'} to {h.to_emails.join(', ')} — “{h.subject}”
+                     {h.status === 'failed' && <span className="late-text"> — did not go: {h.error}</span>}
+                   </li>
+                 ))}
+diff --git a/client/src/components/InvoiceDocument.jsx b/client/src/components/InvoiceDocument.jsx
+index f842560..bdcc5db 100644
+--- a/client/src/components/InvoiceDocument.jsx
++++ b/client/src/components/InvoiceDocument.jsx
+@@ -11,14 +11,14 @@ import { useEffect, useMemo, useState } from 'react';
+ import { api } from '../api.js';
+ import { useAuth } from '../auth.jsx';
+ import { Modal, Field, Badge, StatusBadge } from './ui.jsx';
+-import { fmtMoney, fmtDate } from '../format.js';
++import { fmtMoney, fmtDate, personName } from '../format.js';
+ import { renderToPreviewUrl, renderToBase64 } from '../documents/render.js';
+ import Invoice from '../documents/templates/Invoice.tsx';
+ 
+ const TIER_TEXT = (req) => {
+-  if (!req || req.count === 0) return 'No approval needed at this amount (policy §4).';
++  if (!req || req.count === 0) return '';
+   const admins = req.minAdmin ? `, at least ${req.minAdmin} from an executive` : '';
+-  return `Needs ${req.count} approval${req.count === 1 ? '' : 's'}${admins} (policy §4).`;
++  return `Needs ${req.count} approval${req.count === 1 ? '' : 's'}${admins}.`;
+ };
+ 
+ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
+@@ -174,9 +174,9 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
+         ? <iframe title="Invoice preview" src={previewUrl} className="doc-preview" />
+         : <div className="muted" style={{ padding: 24 }}>Rendering the preview…</div>}
+ 
+-      {/* Approval */}
+-      <div className="section-label">Approval</div>
+-      <p className="muted small">{TIER_TEXT(req)}</p>
++      {/* Approval — only where the amount needs one */}
++      {TIER_TEXT(req) && <div className="section-label">Approval</div>}
++      {TIER_TEXT(req) && <p className="muted small">{TIER_TEXT(req)}</p>}
+ 
+       {doc?.approvals?.length > 0 && (
+         <table className="table">
+@@ -184,7 +184,7 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
+           <tbody>
+             {doc.approvals.map((a, i) => (
+               <tr key={i}>
+-                <td>{a.approver} <span className="muted small">({a.approver_role})</span></td>
++                <td>{personName(a.approver)} <span className="muted small">({a.approver_role})</span></td>
+                 <td><StatusBadge status={a.decision} /></td>
+                 <td>{a.comment || <span className="muted">—</span>}</td>
+                 <td className="nowrap">{fmtDate(a.created_at)}</td>
+@@ -194,7 +194,7 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
+         </table>
+       )}
+ 
+-      {(doc?.status === 'pending_approval' || doc?.status === 'issued') && (
++      {(doc?.status === 'pending_approval' || doc?.status === 'issued') && req?.count > 0 && (
+         <p className="muted small">
+           {doc.approvedCount} of {req?.count || 0} approvals recorded
+           {req?.minAdmin ? ` · ${doc.adminApprovedCount} of ${req.minAdmin} executive` : ''}
+@@ -246,8 +246,8 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
+ 
+       {doc?.status === 'void' && (
+         <p className="muted small">
+-          Voided{doc.voided_by_name ? ` by ${doc.voided_by_name}` : ''} — {doc.void_reason}.
+-          The register keeps it; documents are voided, never deleted.
++          Voided{doc.voided_by_name ? ` by ${personName(doc.voided_by_name)}` : ''} — {doc.void_reason}.
++          Documents keeps it; documents are voided, never deleted.
+         </p>
+       )}
+     </Modal>
+diff --git a/client/src/components/Layout.jsx b/client/src/components/Layout.jsx
+index 04e5903..36ff7be 100644
+--- a/client/src/components/Layout.jsx
++++ b/client/src/components/Layout.jsx
+@@ -4,6 +4,7 @@ import { useAuth } from '../auth.jsx';
+ import { api } from '../api.js';
+ import { Icon, Modal, Field } from './ui.jsx';
+ import GlobalSearch from './Search.jsx';
++import { personName, initialsOf } from '../format.js';
+ 
+ // The pages people work in. The system is the sales and marketing hub:
+ // leads, samples, quotes, documents and the marketing feeds. Help.jsx groups
+@@ -32,7 +33,7 @@ const NAV = [
+       { to: '/samples', label: 'Samples', icon: 'beaker' },
+       { to: '/quotes', label: 'Quotes', icon: 'invoice' },
+       { to: '/documents', label: 'Documents', icon: 'folder' },
+-      { to: '/invoices', label: 'Invoices', icon: 'invoice' },
++      { to: '/invoices', label: 'Invoices', icon: 'receipt' },
+       // Website analytics and Google Ads, a tab each.
+       { to: '/marketing', label: 'Marketing', icon: 'megaphone' },
+     ],
+@@ -46,16 +47,16 @@ const NAV = [
+ // Looked things up in now and then rather than worked in, so they sit at the
+ // foot of the menu, out of the way of the daily pages.
+ const LOOKUP = [
+-  { to: '/assets', label: 'Assets', icon: 'folder' },
++  { to: '/assets', label: 'Assets', icon: 'archive' },
+   { to: '/help', label: 'Help & guides', icon: 'help' },
+ ];
+ 
+ // Set up once and rarely changed, so they wait behind Settings. The brand is
+ // here for everyone to see, though only executives may change it (spec §7).
+ const SETTINGS = [
+-  { to: '/setup', label: 'Setup', icon: 'checkSquare' },
++  { to: '/setup', label: 'Launch checklist', icon: 'listChecks' },
+   { to: '/minerals', label: 'Products & prices', icon: 'box' },
+-  { to: '/notify', label: 'Notify', icon: 'bell' },
++  { to: '/notify', label: 'Notifications', icon: 'bell' },
+   { to: '/brand', label: 'Brand', icon: 'palette' },
+   { to: '/users', label: 'Users & Access', icon: 'shield', minRole: 'admin' },
+ ];
+@@ -163,12 +164,7 @@ export default function Layout() {
+     return () => window.removeEventListener('keydown', onKey);
+   }, [open]);
+ 
+-  const initials = (user?.full_name || '?')
+-    .split(/\s+/)
+-    .map((p) => p[0])
+-    .slice(0, 2)
+-    .join('')
+-    .toUpperCase();
++  const initials = initialsOf(user?.full_name);
+ 
+   return (
+     <div className="shell">
+@@ -218,7 +214,7 @@ export default function Layout() {
+           <NavLink to="/profile" className="sidebar-me" title="Your profile — email, phone, what reaches you" onClick={() => setOpen(false)}>
+             <div className="avatar">{initials}</div>
+             <div className="who">
+-              <div className="name">{user?.full_name}</div>
++              <div className="name">{personName(user?.full_name)}</div>
+               <div className="role">{user?.role} · profile</div>
+             </div>
+           </NavLink>
+diff --git a/client/src/components/NeedsYou.jsx b/client/src/components/NeedsYou.jsx
+index c91a6f5..13f937b 100644
+--- a/client/src/components/NeedsYou.jsx
++++ b/client/src/components/NeedsYou.jsx
+@@ -12,7 +12,7 @@ import { useState } from 'react';
+ import { Link } from 'react-router-dom';
+ import { api } from '../api.js';
+ import { Icon, Badge, RENEWAL_ALERTS, renewalText } from './ui.jsx';
+-import { fmtDate, fmtMoneyCompact, fmtMonth, localDate, prevMonth, todayISO } from '../format.js';
++import { fmtDate, fmtMoneyCompact, fmtMonth, localDate, prevMonth, todayISO, titleWithoutRole } from '../format.js';
+ 
+ const WELCOME_KEY = 'aragocor.welcome.dismissed';
+ 
+@@ -83,7 +83,7 @@ export async function loadTasks(user, isManager, isAdmin) {
+   });
+   const mentions = unread.filter((i) => i.kind === 'mention' || i.kind === 'task');
+   add('mentions', mentions, 'mention or task waiting in your inbox', 'mentions and tasks waiting in your inbox', '/inbox', {
+-    detail: preview(mentions, (i) => i.title),
++    detail: preview(mentions, (i) => titleWithoutRole(i.title)),
+   });
+   if (me && !me.email) {
+     add('profile', [me], 'Add your email so mentions, tasks and your morning summary reach you', '', '/profile', {
+@@ -231,7 +231,7 @@ export async function loadTasks(user, isManager, isAdmin) {
+   // Setup not finished (Settings → Setup): the steps left, for whoever can finish them.
+   if (setup?.left > 0) {
+     const left = setup.items.filter((i) => (i.group === 'essentials' || i.group === 'team') && i.state !== 'done');
+-    add('setup', left, 'setup step left', 'setup steps left', '/setup', {
++    add('setup', left, 'step left on the launch checklist', 'steps left on the launch checklist', '/setup', {
+       area: 'setup',
+       detail: preview(left, (i) => i.title),
+     });
+@@ -258,7 +258,7 @@ export default function NeedsYou({ tasks, error }) {
+             <Icon name="help" />
+             <span>
+               New to the system? <Link to="/help">Help &amp; guides</Link> has a two-minute start for your role,
+-              and every page has <strong>How this page works</strong> at the top.
++              and the <strong>?</strong> at the top of every page explains how it works.
+             </span>
+             <button className="btn small ghost" onClick={() => { dismissWelcome(); setWelcomed(true); }} aria-label="Dismiss this tip">
+               <Icon name="x" size={14} />
+@@ -291,7 +291,7 @@ export default function NeedsYou({ tasks, error }) {
+ 
+         <div className="quick-actions">
+           <span className="dim">Start something:</span>
+-          <Link className="btn small" to="/expenses?new=1">Submit an expense</Link>
++          <Link className="btn small" to="/expenses?new=1">Log spend</Link>
+           <Link className="btn small" to="/samples?new=1">Request a sample</Link>
+           <Link className="btn small" to="/documents?new=file">File a document</Link>
+         </div>
+diff --git a/client/src/components/QuoteBuilder.jsx b/client/src/components/QuoteBuilder.jsx
+index 86def5a..8b710b9 100644
+--- a/client/src/components/QuoteBuilder.jsx
++++ b/client/src/components/QuoteBuilder.jsx
+@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
+ import { api } from '../api.js';
+ import { useAuth } from '../auth.jsx';
+ import { Modal, Field, SelectInput, StatusBadge, Badge, num } from './ui.jsx';
+-import { fmtMoney, fmtDate, todayISO } from '../format.js';
++import { fmtMoney, fmtDate, todayISO, personName } from '../format.js';
+ import { renderToPreviewUrl, renderToBase64 } from '../documents/render.js';
+ import Quote from '../documents/templates/Quote.tsx';
+ 
+@@ -301,13 +301,11 @@ export default function QuoteBuilder({ documentId, onClose, onIssued }) {
+             {ready ? 'Rendering the preview…' : 'Pick a customer and add a priced line to see the quotation.'}
+           </div>}
+ 
+-      {doc && (
++      {doc && req?.count > 0 && (
+         <>
+           <div className="section-label">Approval</div>
+           <p className="muted small">
+-            {req?.count === 0
+-              ? 'No approval needed at this amount (policy §4).'
+-              : `Needs ${req?.count} approval${req?.count === 1 ? '' : 's'}${req?.minAdmin ? `, at least ${req.minAdmin} from an executive` : ''} (policy §4). ${doc.approvedCount} recorded.`}
++            {`Needs ${req?.count} approval${req?.count === 1 ? '' : 's'}${req?.minAdmin ? `, at least ${req.minAdmin} from an executive` : ''}. ${doc.approvedCount} recorded.`}
+           </p>
+           {doc.approvals?.length > 0 && (
+             <table className="table">
+@@ -315,7 +313,7 @@ export default function QuoteBuilder({ documentId, onClose, onIssued }) {
+               <tbody>
+                 {doc.approvals.map((a, i) => (
+                   <tr key={i}>
+-                    <td>{a.approver} <span className="muted small">({a.approver_role})</span></td>
++                    <td>{personName(a.approver)} <span className="muted small">({a.approver_role})</span></td>
+                     <td><StatusBadge status={a.decision} /></td>
+                     <td>{a.comment || <span className="muted">—</span>}</td>
+                     <td className="dim nowrap">{fmtDate(a.created_at)}</td>
+@@ -340,7 +338,7 @@ export default function QuoteBuilder({ documentId, onClose, onIssued }) {
+       )}
+       {doc?.status === 'issued' && (
+         <p className="muted small" style={{ marginTop: 12 }}>
+-          Issued. Convert it to an invoice from the register when the customer accepts.
++          Issued. Convert it to an invoice from Documents when the customer accepts.
+         </p>
+       )}
+     </Modal>
+diff --git a/client/src/components/TdsBuilder.jsx b/client/src/components/TdsBuilder.jsx
+index dad4aa7..1660d9f 100644
+--- a/client/src/components/TdsBuilder.jsx
++++ b/client/src/components/TdsBuilder.jsx
+@@ -12,7 +12,7 @@ import { useEffect, useMemo, useState } from 'react';
+ import { api } from '../api.js';
+ import { useAuth } from '../auth.jsx';
+ import { Modal, Field, SelectInput, StatusBadge, Badge } from './ui.jsx';
+-import { fmtDate, todayISO } from '../format.js';
++import { fmtDate, todayISO, personName } from '../format.js';
+ import { renderToPreviewUrl, renderToBase64 } from '../documents/render.js';
+ import TDS from '../documents/templates/TDS.tsx';
+ import {
+@@ -323,8 +323,8 @@ export default function TdsBuilder({ documentId, onClose, onIssued }) {
+         <>
+           <div className="section-label">Technical review</div>
+           <p className="muted small">
+-            A data sheet carries lab claims, so it needs a technical review before issue
+-            (spec §7). {doc.approvedCount} of {doc.requirement?.count || 0} recorded.
++            A data sheet carries lab claims, so it needs a technical review before
++            issue. {doc.approvedCount} of {doc.requirement?.count || 0} recorded.
+           </p>
+           {doc.approvals?.length > 0 && (
+             <table className="table">
+@@ -332,7 +332,7 @@ export default function TdsBuilder({ documentId, onClose, onIssued }) {
+               <tbody>
+                 {doc.approvals.map((a, i) => (
+                   <tr key={i}>
+-                    <td>{a.approver} <span className="muted small">({a.approver_role})</span></td>
++                    <td>{personName(a.approver)} <span className="muted small">({a.approver_role})</span></td>
+                     <td><StatusBadge status={a.decision} /></td>
+                     <td>{a.comment || <span className="muted">—</span>}</td>
+                     <td className="dim nowrap">{fmtDate(a.created_at)}</td>
+@@ -355,7 +355,7 @@ export default function TdsBuilder({ documentId, onClose, onIssued }) {
+           {doc.status === 'issued' && (
+             <p className="muted small" style={{ marginTop: 12 }}>
+               Issued as {doc.doc_number}. A sheet is revised, not renumbered — reissue it from the
+-              register to publish a new revision under the same number.
++              Documents to publish a new revision under the same number.
+             </p>
+           )}
+         </>
+diff --git a/client/src/components/hub.jsx b/client/src/components/hub.jsx
+index 86ff5a0..1123e15 100644
+--- a/client/src/components/hub.jsx
++++ b/client/src/components/hub.jsx
+@@ -7,7 +7,7 @@ import { Link, useNavigate } from 'react-router-dom';
+ import { api } from '../api.js';
+ import { useAuth } from '../auth.jsx';
+ import { useLoad, Badge } from './ui.jsx';
+-import { fmtDate, todayISO } from '../format.js';
++import { fmtDate, todayISO, personName, initialsOf } from '../format.js';
+ 
+ /* ------------------------------------------------------------- the people */
+ 
+@@ -71,7 +71,7 @@ export function timeAgo(when) {
+ }
+ 
+ export function Avatar({ name, size = 28 }) {
+-  const initials = String(name || '?').split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
++  const initials = initialsOf(name);
+   return <span className="avatar-sm" style={{ width: size, height: size, fontSize: size * 0.4 }} aria-hidden="true">{initials || '?'}</span>;
+ }
+ 
+@@ -166,7 +166,7 @@ export function MentionInput({ value, onChange, onSubmit, placeholder, rows = 2,
+           {matches.map((p, i) => (
+             <button type="button" key={p.id} role="option" aria-selected={i === menu.index}
+               className={i === menu.index ? 'active' : ''} onMouseDown={(e) => { e.preventDefault(); pick(p); }}>
+-              <Avatar name={p.full_name} size={20} /> <span>{p.full_name}</span> <span className="dim">@{p.username}</span>
++              <Avatar name={p.full_name} size={20} /> <span>{personName(p.full_name)}</span> <span className="dim">@{p.username}</span>
+             </button>
+           ))}
+         </div>
+@@ -231,7 +231,7 @@ export function Discussion({ entityType, entityId, title = 'Discussion', placeho
+               <Avatar name={c.author_name} />
+               <div className="thread-body">
+                 <div className="thread-head">
+-                  <strong>{c.author_name}</strong>
++                  <strong>{personName(c.author_name)}</strong>
+                   <span className="dim">{timeAgo(c.created_at)}{c.edited_at ? ' · edited' : ''}</span>
+                   <span className="thread-actions">
+                     {c.author_id === user.id && editing?.id !== c.id && <button className="link-btn" onClick={() => setEditing({ id: c.id, text: c.body })}>edit</button>}
+@@ -291,10 +291,10 @@ export function TaskLine({ task, onChanged, showRecord = true, onOpen }) {
+       <div className="task-main">
+         <button type="button" className="task-title link-btn" onClick={() => onOpen?.(task)}>{task.title}</button>
+         <div className="task-sub">
+-          {task.assignee_name && <span>{task.assignee_name}</span>}
++          {task.assignee_name && <span>{personName(task.assignee_name)}</span>}
+           {showRecord && task.entity_label && <Link to={recordLink(task.entity_type, task.entity_id, task.entity_doc_type)}>{task.entity_label}</Link>}
+           {task.comment_count > 0 && <span className="dim">{task.comment_count} note{task.comment_count === 1 ? '' : 's'}</span>}
+-          {task.done_at && task.done_by_name && <span className="dim">done by {task.done_by_name}</span>}
++          {task.done_at && task.done_by_name && <span className="dim">done by {personName(task.done_by_name)}</span>}
+         </div>
+       </div>
+       <DueBadge task={task} />
+@@ -328,7 +328,7 @@ export function TaskAdder({ entityType, entityId, onAdded, compact = false }) {
+       <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Add a task…" />
+       <select className="input" value={assignee} onChange={(e) => setAssignee(e.target.value)} aria-label="For">
+         <option value="">for me</option>
+-        {people.filter((p) => p.id !== user.id).map((p) => <option key={p.id} value={p.id}>for {p.full_name}</option>)}
++        {people.filter((p) => p.id !== user.id).map((p) => <option key={p.id} value={p.id}>for {personName(p.full_name)}</option>)}
+       </select>
+       <input className="input" type="date" value={due} onChange={(e) => setDue(e.target.value)} aria-label="Due" />
+       <button className="btn small" type="submit" disabled={!title.trim()}>Add</button>
+diff --git a/client/src/components/ui.jsx b/client/src/components/ui.jsx
+index 77f00b1..6df3a66 100644
+--- a/client/src/components/ui.jsx
++++ b/client/src/components/ui.jsx
+@@ -45,6 +45,10 @@ const ICON_PATHS = {
+   message: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z',
+   at: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.92 7.94',
+   user: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
++  // Distinct from their neighbours in the menu: Invoices ≠ Quotes, Assets ≠ Documents, Launch checklist ≠ Tasks.
++  receipt: 'M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1zM16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8M12 17.5v-11',
++  archive: 'M3 3h18a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4',
++  listChecks: 'M3 17l2 2 4-4M3 7l2 2 4-4M13 6h8M13 12h8M13 18h8',
+ };
+ 
+ export function Icon({ name, size = 16 }) {
+@@ -85,12 +89,12 @@ export function useLoad(loader, deps = []) {
+ // ---- badges -----------------------------------------------------------------
+ const STATUS_KIND = {
+   draft: 'muted', confirmed: 'info', fulfilled: 'ok', cancelled: 'muted',
+-  unpaid: 'warn', partial: 'info', paid: 'ok', void: 'muted',
++  unpaid: 'info', partial: 'warn', paid: 'ok', void: 'muted',
+   scheduled: 'info', in_transit: 'warn', delivered: 'ok',
+-  active: 'ok', paused: 'warn', closed: 'muted',
++  active: 'info', paused: 'warn', closed: 'muted',
+   operational: 'ok', maintenance: 'warn', out_of_service: 'danger',
+   pending: 'warn', approved: 'ok', rejected: 'danger',
+-  requested: 'warn', pulled: 'info', shipped: 'info',
++  requested: 'muted', pulled: 'info', shipped: 'info',
+   planned: 'info', ended: 'muted',
+   sent: 'info', accepted: 'ok', declined: 'danger', expired: 'muted', issued: 'info', pending_approval: 'warn', logged: 'muted',
+ };
+@@ -324,8 +328,8 @@ export function PageHeader({ title, sub, actions }) {
+       {(actions || guide) && (
+         <div className="page-actions">
+           {guide && (
+-            <button className="btn ghost help-btn" onClick={() => setHelping(true)} title="What this page is for, and how to use it">
+-              <Icon name="help" /> How this page works
++            <button className="btn ghost help-btn icon-only" onClick={() => setHelping(true)} title="How this page works">
++              <Icon name="help" size={18} /><span className="sr-only">How this page works</span>
+             </button>
+           )}
+           {actions}
+diff --git a/client/src/format.js b/client/src/format.js
+index e85bd1a..df82a5d 100644
+--- a/client/src/format.js
++++ b/client/src/format.js
+@@ -59,3 +59,16 @@ export function prevMonth(ym) {
+ export function todayISO() {
+   return ymd(new Date());
+ }
++
++// People are shown by name only: "Andrew (Marketing)" → "Andrew". The role or
++// title lives on the profile. Display only — the stored name is unchanged.
++export const personName = (name) => String(name ?? '').replace(/\s*\([^()]*\)\s*$/, '').trim();
++
++// Avatar initials from the name alone ("Donald (Executive)" → "D", not "D(").
++export const initialsOf = (name) =>
++  personName(name).split(/\s+/).filter((w) => /^\p{L}/u.test(w)).map((w) => w[0]).slice(0, 2).join('').toUpperCase() || '?';
++
++// Inbox titles arrive as "<full name> <what happened>" (worker/src/hub.js);
++// show the name there without its role too.
++export const titleWithoutRole = (title) =>
++  String(title ?? '').replace(/^([^()]+?) \([^()]*\)(?= (?:mentioned you|logged a|gave you a task|finished:))/, '$1');
+diff --git a/client/src/help.js b/client/src/help.js
+index 4c37ea5..d000bc6 100644
+--- a/client/src/help.js
++++ b/client/src/help.js
+@@ -16,7 +16,7 @@ export const ROLE_STARTS = [
+     steps: [
+       'Change your password: the key icon at the bottom of the sidebar. Click your name there to add your **email** — it is where your mentions, tasks and morning summary go.',
+       'Start each day on the **Dashboard**. **Needs you** shows what is waiting on you, and the buttons under it start the everyday jobs.',
+-      'On any page, **How this page works** (top right) explains it in a minute.',
++      'On any page, the **?** at the top right (How this page works) explains it in a minute.',
+       'Talk to the team where the work is: every company, sample, quote, invoice, spend entry and campaign has a **Discussion** and **Tasks**. Type **@** and a name to bring someone in — they get it in their **Inbox** and by email.',
+       'Your **Inbox** (top of the menu) is everything that is yours to see; **Tasks** is what is yours to do; the **Team board** is news for everyone.',
+       'Looking for anything — a company, a quote number, a sample, a file, a link, a domain, a vendor? The **search box at the top of every page** finds it; press **/** from anywhere to jump to it, and Enter opens the first hit.',
+@@ -52,7 +52,7 @@ export const ROLE_STARTS = [
+     title: 'Executives & admins',
+     intro: 'Everything managers do, plus users and the brand.',
+     steps: [
+-      'Add people and reset passwords in **Settings → Users & Access**, and download a backup there every week. Who gets emailed about what is **Settings → Notify**.',
++      'Add people and reset passwords in **Settings → Users & Access**, and download a backup there every week. Who gets emailed about what is **Settings → Notifications**.',
+       'Edit the brand under **Settings → Brand**.',
+     ],
+   },
+@@ -114,7 +114,7 @@ export const GUIDES = [
+     title: 'Team board',
+     summary: 'Updates for everyone — news, wins, questions, this week’s plan — and the team: who does what and how to reach them.',
+     steps: [
+-      'Write in the box and **Post to the team**. Everyone sees it in their Inbox (and the team chat channel, if one is connected on Settings → Notify).',
++      'Write in the box and **Post to the team**. Everyone sees it in their Inbox (and the team chat channel, if one is connected on Settings → Notifications).',
+       '**Reply** under a post; the person who posted hears. **@name** brings someone in.',
+       'On the right, the team: title, email and phone from each person’s profile.',
+     ],
+@@ -238,7 +238,7 @@ export const GUIDES = [
+       'Search, or filter by type, status, customer or date. Click a row to see its approvals, every saved version and a preview.',
+       '**Add a file** — file a COA, a certificate, a signed contract or a presentation, as a PDF or a photo. Anyone can.',
+       'Quotes are built and answered on **Quotes**; every one is listed here as well.',
+-      'An issued quote, invoice or data sheet: **Email to customer** sends it with the file attached, from your name, and keeps a record of every send on the document. Without mail connected (Settings → Notify), it offers the file and your own email app instead.',
++      'An issued quote, invoice or data sheet: **Email to customer** sends it with the file attached, from your name, and keeps a record of every send on the document. Without mail connected (Settings → Notifications), it offers the file and your own email app instead.',
+       'Managers: **New data sheet** — a technical data sheet. It needs a technical review before it is issued.',
+     ],
+     rules: [
+@@ -270,7 +270,7 @@ export const GUIDES = [
+     title: 'Google Ads',
+     summary: 'Our Google Ads campaigns: what each is for and may spend, what it costs, and — once Google Ads is connected — what it brings in: leads, samples, quotes won, customers and what they paid. It is the Google Ads tab of Marketing.',
+     steps: [
+-      'Approve the money first: **Expenses & Budgets → Submit expense**, category Marketing, vendor “Google Ads”, dated in the month the ads run. Google charges the card by itself, so this is the only approval the spend gets.',
++      'Log the spend first: **Expenses & Budgets → Log spend**, category Marketing, vendor “Google Ads”, dated in the month the ads run. Google charges the card by itself, so this is the only record the spend gets.',
+       'A manager **connects Google Ads** once, in about five minutes: the script the page hands over, pasted into Google Ads → Tools → Bulk actions → Scripts and set to run daily. On its first run it makes the four conversion actions (secondary, so the bidding is unchanged until you make one primary) and turns auto-tagging on. The steps are on the page. From then on each campaign’s figures fill themselves in every day.',
+       '**New campaign** — named as it is in Google Ads, with its goal, the page the ads send people to, and the approved monthly budget. Once connected, a campaign Google Ads reports that is not here yet is added by itself.',
+       'Not connected yet? Early each month, **Add a month’s results** for each campaign that ran: Impr., Clicks, Cost and Conversions from Google Ads → Campaigns, last month.',
+@@ -281,7 +281,7 @@ export const GUIDES = [
+       'Only a lead that came from an ad click counts. A click more than 90 days old, or an iPhone click the script cannot upload, is kept as **not sent**, with the reason; a click under a day old waits for the next day’s run, because Google may not have it yet.',
+       'The script carries its own key to this system. If it was shared by mistake, **Make a new key** under Script & settings — the old script stops until the new one is pasted.',
+       'The page works out the click-through rate, cost per click and cost per conversion, and sets each month against the one before.',
+-      'If a month’s spend is more than Expenses approved for it, a warning says so, with a button that fills in the expense for the difference.',
++      'If a month’s spend is more than Expenses has logged for it, a warning says so, with a button that fills in the expense for the difference.',
+       'A campaign with results cannot be deleted. Set it to **Ended** instead, so its history stays.',
+       'Clicks can never be more than impressions — if the form says so, the two were swapped.',
+     ],
+@@ -297,7 +297,7 @@ export const GUIDES = [
+       'Managers: mark spend paid when the money goes out, set the monthly budgets with **Set budgets**, and export the month for the bookkeeper under **Export**.',
+     ],
+     rules: [
+-      'Spend at or over the review figure (Settings → Notify) emails whoever asked to hear about it. It is a heads-up, not a gate.',
++      'Spend at or over the review figure (Settings → Notifications) emails whoever asked to hear about it. It is a heads-up, not a gate.',
+       'The budget meters show the month’s spend against each category’s budget. Over budget shows in red; nothing is blocked.',
+       'Logged more than 10 business days after the date is marked late, so the bookkeeper knows.',
+     ],
+@@ -326,7 +326,7 @@ export const GUIDES = [
+   },
+   {
+     id: 'notify', path: '/notify', section: 'Settings',
+-    title: 'Notify',
++    title: 'Notifications',
+     summary: 'Who hears about what. Nothing in the system waits for an approval: when something happens that someone asked to hear about, they get an email.',
+     steps: [
+       'Managers: **Add a person** — their name and email, then tick what they want to hear about: new leads, sample requests, quotes sent or accepted, spend over the review figure, ad spend past budget, invoices past due, domains about to lapse.',
+@@ -345,7 +345,7 @@ export const GUIDES = [
+   },
+   {
+     id: 'setup', path: '/setup', section: 'Settings',
+-    title: 'Setup',
++    title: 'Launch checklist',
+     summary: 'Everything the system needs connected — email, the website, Google Analytics, Google Ads, backups, the team — each step ticking itself as it is done.',
+     steps: [
+       'Work down the list. Each step says what it found, and **How** says what to do; the button beside it opens the page where it is done.',
+@@ -354,7 +354,7 @@ export const GUIDES = [
+     ],
+     rules: [
+       'A step can turn amber after it was done — the last email failed, the Google Ads or Google Analytics script stopped, a conversion action was renamed. The page says what changed; managers see it in **Needs you** too.',
+-      'The Google Ads script also sets the account up and checks it for Setup: it makes any of the four conversion actions that are missing, by their exact names, and turns auto-tagging on — never changing what is already there.',
++      'The Google Ads script also sets the account up and checks it for the launch checklist: it makes any of the four conversion actions that are missing, by their exact names, and turns auto-tagging on — never changing what is already there.',
+     ],
+   },
+   {
+@@ -369,7 +369,7 @@ export const GUIDES = [
+     ],
+     rules: [
+       'A backup never holds the keys for outside services (mail, Google, the website); after a restore they are set again on their pages.',
+-      'If the latest nightly backup is more than two days old, the page says so. Download one by hand and tell whoever looks after the system — docs/OPERATIONS.md has the steps.',
++      'If the latest nightly backup is more than two days old, the page says so. Download one by hand and tell whoever looks after the system.',
+     ],
+   },
+ ];
+diff --git a/client/src/pages/Ads.jsx b/client/src/pages/Ads.jsx
+index 6997a2a..e284c7e 100644
+--- a/client/src/pages/Ads.jsx
++++ b/client/src/pages/Ads.jsx
+@@ -13,7 +13,7 @@ import {
+ } from '../components/ui.jsx';
+ import { Collaboration } from '../components/hub.jsx';
+ import { AdsConnection, AdsReturns, AdsSearchTerms, AdsConversions } from '../components/AdsLoop.jsx';
+-import { fmtCount, fmtCountShort, fmtDate, fmtMoney, fmtMonth, fmtNum, monthLabel, prevMonth, todayISO } from '../format.js';
++import { fmtCount, fmtCountShort, fmtDate, fmtMoney, fmtMonth, fmtNum, monthLabel, prevMonth, todayISO, personName } from '../format.js';
+ 
+ const STATUS_OPTIONS = [
+   { value: 'planned', label: 'Planned — not running yet' },
+@@ -23,7 +23,7 @@ const STATUS_OPTIONS = [
+ ];
+ 
+ const lastChanged = (row) =>
+-  row.updated_by_name ? `Last changed ${fmtDate(row.updated_at)} by ${row.updated_by_name}` : undefined;
++  row.updated_by_name ? `Last changed ${fmtDate(row.updated_at)} by ${personName(row.updated_by_name)}` : undefined;
+ 
+ // "aragocorminerals.com/aquaculture" — enough to recognise the page.
+ const shortLink = (url) => {
+@@ -69,24 +69,24 @@ function sumMonth(rows) {
+ // What Expenses holds for one month's Google Ads, in words.
+ const coverText = (c) =>
+   c.approved + c.pending === 0
+-    ? 'nothing is approved for it in Expenses'
+-    : `Expenses has ${fmtMoney(c.approved)} approved${c.pending ? ` and ${fmtMoney(c.pending)} waiting for approval` : ''}`;
++    ? 'nothing is logged for it in Expenses'
++    : `Expenses has ${fmtMoney(c.approved)} logged${c.pending ? ` and ${fmtMoney(c.pending)} pending` : ''}`;
+ 
+ /* ------------------------------------------------------------------ forms */
+ 
+ function HowItWorks({ open }) {
+   return (
+     <details className="policy-note" open={open}>
+-      <summary>How Google Ads spend is approved and tracked</summary>
++      <summary>How Google Ads spend is logged and tracked</summary>
+       <ol>
+         <li>
+-          Approve the money first: <strong>Expenses &amp; Budgets → Submit expense</strong>, category Marketing,
++          Log the spend: <strong>Expenses &amp; Budgets → Log spend</strong>, category Marketing,
+           vendor “Google Ads”, dated in the month the ads run. Google charges the card by itself, so this is the
+-          only approval the spend gets.
++          only record the spend gets.
+         </li>
+         <li>
+           <strong>New campaign</strong> here — named as it is in Google Ads, with its goal, the page the ads send
+-          people to, and the approved monthly budget.
++          people to, and the monthly budget.
+         </li>
+         <li>
+           In Google Ads, link the account to Google Analytics and import the website’s key events as conversions.
+@@ -138,7 +138,7 @@ function CampaignForm({ initial, onClose, onSaved }) {
+           <Field label="Status">
+             <SelectInput value={form.status} onChange={(v) => set('status', v)} options={STATUS_OPTIONS} />
+           </Field>
+-          <Field label="Monthly budget (USD)" hint="The most it may spend in a month — what Expenses approves">
++          <Field label="Monthly budget (USD)" hint="The most it may spend in a month — what is logged in Expenses">
+             <input className="input" type="number" min="0" step="any" value={form.monthly_budget}
+               onChange={(e) => set('monthly_budget', e.target.value)} />
+           </Field>
+@@ -347,7 +347,7 @@ export default function Ads() {
+     <>
+       <PageHeader
+         title="Marketing"
+-        sub="Our Google Ads campaigns, what they cost and what they bring in — the money itself is approved in Expenses"
++        sub="Our Google Ads campaigns, what they cost and what they bring in — the spend itself is logged in Expenses"
+         actions={
+           <>
+             <button className="btn" onClick={() => setEditingCampaign({})}>New campaign</button>
+@@ -364,26 +364,26 @@ export default function Ads() {
+       {unapproved > 0.005 && (
+         <div className="banner warn">
+           Google Ads spent {fmtMoney(now.cost)} in {fmtMonth(month)}, but {coverText(spentCover)}.
+-          Submit {spentCover.approved + spentCover.pending ? `the ${fmtMoney(unapproved)} difference` : 'it'} so
+-          it is approved like any other spend.{' '}
++          Log {spentCover.approved + spentCover.pending ? `the ${fmtMoney(unapproved)} difference` : 'it'} in Expenses so
++          it is on the books like any other spend.{' '}
+           <Link className="btn small" to={expenseLink({
+             date: monthEnd(month), amount: unapproved.toFixed(2),
+-            purpose: `Google Ads, ${fmtMonth(month)}: spend beyond the amount approved`,
++            purpose: `Google Ads, ${fmtMonth(month)}: spend beyond the amount logged`,
+           })}>
+-            Submit it for approval
++            Log it in Expenses
+           </Link>
+         </div>
+       )}
+       {shortfall && (
+         <div className="banner warn">
+           {covered
+-            ? `Expenses has ${fmtMoney(covered)} for Google Ads in ${fmtMonth(thisMonth)}${cover.pending ? ' (some of it still waiting for approval)' : ''}, but the running campaigns may spend up to ${fmtMoney(runningBudget)}. Approve the rest, or lower the budgets in Google Ads.`
+-            : `No Google Ads spend is approved for ${fmtMonth(thisMonth)} yet, and ${running.length === 1 ? 'a campaign is' : `${running.length} campaigns are`} running. Google charges the card by itself — approve the month’s ad budget in Expenses first.`}{' '}
++            ? `Expenses has ${fmtMoney(covered)} for Google Ads in ${fmtMonth(thisMonth)}, but the running campaigns may spend up to ${fmtMoney(runningBudget)}. Log the rest in Expenses, or lower the budgets in Google Ads.`
++            : `No Google Ads spend is logged for ${fmtMonth(thisMonth)} yet, and ${running.length === 1 ? 'a campaign is' : `${running.length} campaigns are`} running. Google charges the card by itself — log the month’s ad budget in Expenses.`}{' '}
+           <Link className="btn small" to={expenseLink({
+             ...(runningBudget > covered ? { amount: (runningBudget - covered).toFixed(2) } : {}),
+             purpose: `Google Ads, ${fmtMonth(thisMonth)}: ${running.map((c) => c.name).join(', ')}`,
+           })}>
+-            Submit the month’s ad budget
++            Log it in Expenses
+           </Link>
+         </div>
+       )}
+@@ -498,7 +498,7 @@ export default function Ads() {
+             {campaigns.data && allCampaigns.length === 0 && (
+               <tr><td colSpan={6}>
+                 <EmptyState>
+-                  No campaigns yet. Approve the first month’s budget in Expenses, then add the campaign with <strong>New campaign</strong>.
++                  No campaigns yet. Log the first month’s budget in Expenses, then add the campaign with <strong>New campaign</strong>.
+                 </EmptyState>
+               </td></tr>
+             )}
+diff --git a/client/src/pages/Assets.jsx b/client/src/pages/Assets.jsx
+index 258f780..20cbd7c 100644
+--- a/client/src/pages/Assets.jsx
++++ b/client/src/pages/Assets.jsx
+@@ -16,7 +16,7 @@ import {
+   useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, EmptyState, Icon, RenewalBadge, useUrlSearch,
+ } from '../components/ui.jsx';
+ import { toBase64 } from '../components/Attachments.jsx';
+-import { fmtDate } from '../format.js';
++import { fmtDate, personName } from '../format.js';
+ 
+ // Starting shelves. Both are free text; these are only suggestions, offered
+ // after the ones already in use.
+@@ -34,7 +34,7 @@ const fmtBytes = (n) => (n == null ? '' : n < 1024 * 1024 ? `${Math.max(1, Math.
+ const fileUrl = (f) => `/api/documents/${f.document_id}/file`;
+ 
+ const lastChanged = (row) =>
+-  row.updated_by_name ? `Last changed ${fmtDate(row.updated_at)} by ${row.updated_by_name}` : undefined;
++  row.updated_by_name ? `Last changed ${fmtDate(row.updated_at)} by ${personName(row.updated_by_name)}` : undefined;
+ 
+ // Where a link actually goes, shown under its title so nobody has to hover to
+ // find out where a click will land.
+diff --git a/client/src/pages/Brand.jsx b/client/src/pages/Brand.jsx
+index ea4f088..d0f2a0f 100644
+--- a/client/src/pages/Brand.jsx
++++ b/client/src/pages/Brand.jsx
+@@ -8,7 +8,7 @@ import { useState } from 'react';
+ import { api } from '../api.js';
+ import { useAuth } from '../auth.jsx';
+ import { useLoad, PageHeader, Modal, Field, Badge, EmptyState } from '../components/ui.jsx';
+-import { fmtDate } from '../format.js';
++import { fmtDate, personName } from '../format.js';
+ 
+ // The rules from spec §2.1 that the primitives enforce. Worth stating on the
+ // page, because the swatches on their own invite misuse.
+@@ -233,7 +233,7 @@ export default function Brand() {
+         <p className="muted small" style={{ marginTop: 10 }}>Internal</p>
+         <p className="footer-sample">{b.legalFooterInternal}</p>
+         <p className="muted small" style={{ marginTop: 10 }}>
+-          Both are drafts awaiting approval (spec §9 item 3). No customer-facing legal or
++          Both are drafts awaiting approval. No customer-facing legal or
+           payment-terms copy has been written.
+         </p>
+       </div>
+@@ -249,7 +249,7 @@ export default function Brand() {
+               <tr key={v.version}>
+                 <td className="strong">v{v.version} {v.is_active ? <Badge kind="ok">active</Badge> : null}</td>
+                 <td className="dim nowrap">{fmtDate(v.effective_from)}</td>
+-                <td>{v.updated_by_name || <span className="muted">seed</span>}</td>
++                <td>{personName(v.updated_by_name) || <span className="muted">seed</span>}</td>
+                 <td className="dim">{v.updated_at ? fmtDate(v.updated_at) : '—'}</td>
+                 {/* A version with documents behind it can never be tidied away. */}
+                 <td className="num">{v.documents}</td>
+diff --git a/client/src/pages/Customers.jsx b/client/src/pages/Customers.jsx
+index fd31ac1..e2e56b7 100644
+--- a/client/src/pages/Customers.jsx
++++ b/client/src/pages/Customers.jsx
+@@ -12,7 +12,7 @@ import { useAuth } from '../auth.jsx';
+ import { useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, Badge, StatusBadge, EmptyState, Icon, num, useUrlSearch } from '../components/ui.jsx';
+ import { MentionInput, MentionText, RecordTasks } from '../components/hub.jsx';
+ import { WhatConverts } from '../components/SalesInsights.jsx';
+-import { fmtDate, fmtMoney, localDate, todayISO } from '../format.js';
++import { fmtDate, fmtMoney, localDate, todayISO, personName } from '../format.js';
+ 
+ // Advanced automatically by the samples program (request → sampling,
+ // spec approved → spec_approved, trial order → customer). Blank = lead.
+@@ -89,7 +89,7 @@ function CompanyForm({ initial, sources, owners, onClose, onSaved }) {
+             <SelectInput value={form.source} onChange={(v) => set('source', v)} placeholder="—" options={sources} />
+           </Field>
+           <Field label="Owner" hint="Who follows it up">
+-            <SelectInput value={form.owner_id} onChange={(v) => set('owner_id', v)} placeholder="Nobody yet" options={owners.map((u) => ({ value: u.id, label: u.full_name }))} />
++            <SelectInput value={form.owner_id} onChange={(v) => set('owner_id', v)} placeholder="Nobody yet" options={owners.map((u) => ({ value: u.id, label: personName(u.full_name) }))} />
+           </Field>
+           <Field label="Segment"><input className="input" value={form.segment} onChange={(e) => set('segment', e.target.value)} placeholder="Aquaculture, ag & poultry, water treatment…" /></Field>
+           <div className="full">
+@@ -228,7 +228,7 @@ function CompanyView({ id, sources, owners, onClose, onChanged }) {
+         <StageBadge company={c} />
+         <ScoreChip c={c} />
+         {sourceLabel && <span className="dim">from {sourceLabel}</span>}
+-        {c.owner_name && <span className="dim">· owned by {c.owner_name}</span>}
++        {c.owner_name && <span className="dim">· owned by {personName(c.owner_name)}</span>}
+         {c.segment && <span className="dim">· {c.segment}</span>}
+         {c.website && <a href={/^https?:/.test(c.website) ? c.website : `https://${c.website}`} target="_blank" rel="noopener noreferrer">{c.website}</a>}
+       </div>
+@@ -280,19 +280,19 @@ function CompanyView({ id, sources, owners, onClose, onChanged }) {
+         <ul className="mini-list" style={{ marginBottom: 12 }}>
+           {c.samples.slice(0, 5).map((s) => (
+             <li key={`s${s.id}`}>
+-              <div className="who"><div className="t">{s.sample_no} · {s.quantity_lb} lb {s.mineral_name}</div><div className="s">requested {fmtDate(s.created_at)}{s.outcome ? ` · ${s.outcome.replace(/_/g, ' ')}` : ''}</div></div>
++              <div className="who"><div className="t"><span className="id">{s.sample_no}</span> · {s.quantity_lb} lb {s.mineral_name}</div><div className="s">requested {fmtDate(s.created_at)}{s.outcome ? ` · ${s.outcome.replace(/_/g, ' ')}` : ''}</div></div>
+               <StatusBadge status={s.status} />
+             </li>
+           ))}
+           {c.quotes.slice(0, 5).map((q) => (
+             <li key={`q${q.id}`}>
+-              <div className="who"><div className="t">{q.doc_number || 'Quote (draft)'} · {fmtMoney(q.amount)}</div><div className="s">{q.title}{q.converted_to_number ? ` · became ${q.converted_to_number}` : ''}</div></div>
++              <div className="who"><div className="t">{q.doc_number ? <span className="id">{q.doc_number}</span> : 'Quote (draft)'} · {fmtMoney(q.amount)}</div><div className="s">{q.title}{q.converted_to_number ? ` · became ${q.converted_to_number}` : ''}</div></div>
+               <StatusBadge status={q.converted_to_number ? 'accepted' : q.status === 'issued' ? 'sent' : q.status} />
+             </li>
+           ))}
+           {c.invoices.slice(0, 5).map((i) => (
+             <li key={`i${i.id}`}>
+-              <div className="who"><div className="t">{i.invoice_number} · {fmtMoney(i.total)}</div><div className="s">issued {fmtDate(i.issue_date)}{i.due_date ? ` · due ${fmtDate(i.due_date)}` : ''}</div></div>
++              <div className="who"><div className="t"><span className="id">{i.invoice_number}</span> · {fmtMoney(i.total)}</div><div className="s">issued {fmtDate(i.issue_date)}{i.due_date ? ` · due ${fmtDate(i.due_date)}` : ''}</div></div>
+               <StatusBadge status={i.status} />
+             </li>
+           ))}
+@@ -326,7 +326,7 @@ function CompanyView({ id, sources, owners, onClose, onChanged }) {
+               <div className="tl-body">
+                 <div className="tl-head">
+                   <span className="tl-kind">{KIND_LABELS[a.kind] || a.kind}</span>
+-                  <span className="dim">{fmtDate(a.happened_at)}{a.created_by_name ? ` · ${a.created_by_name}` : ''}</span>
++                  <span className="dim">{fmtDate(a.happened_at)}{a.created_by_name ? ` · ${personName(a.created_by_name)}` : ''}</span>
+                   {(a.kind !== 'system' && (can('manager') || a.created_by === user.id)) && (
+                     <button className="btn small ghost tl-remove" onClick={() => removeActivity(a)} title="Remove">×</button>
+                   )}
+@@ -373,7 +373,7 @@ function BoardCard({ c, today, onOpen }) {
+         ? <span className={`board-line${late ? ' late-text' : ''}`}>{c.next_step}{c.next_step_at ? ` · ${late ? 'was due' : 'by'} ${fmtDate(c.next_step_at)}` : ''}</span>
+         : <span className="board-line dim">{isOpenLead(c) ? 'No next step' : c.segment || ''}</span>}
+       <span className="board-meta">
+-        <span>{c.owner_name || 'nobody owns it'}</span>
++        <span>{personName(c.owner_name) || 'nobody owns it'}</span>
+         {isOpenLead(c) && quiet != null && <span className={quiet > 21 ? 'late-text' : ''}>{quiet === 0 ? 'touched today' : `quiet ${quiet}d`}</span>}
+         {c.open_quote_value > 0 && <span>{fmtMoney(c.open_quote_value)} quoted</span>}
+       </span>
+@@ -575,7 +575,7 @@ export default function Customers() {
+                   </td>
+                   <td><StageBadge company={c} /> <ScoreChip c={c} /></td>
+                   <td className="dim">{sourceLabel(c.source) || '—'}</td>
+-                  <td className="dim">{c.owner_name || '—'}</td>
++                  <td className="dim">{personName(c.owner_name) || '—'}</td>
+                   <td style={{ maxWidth: 240 }}>
+                     {c.next_step
+                       ? <><div>{c.next_step}</div>{c.next_step_at && <div className={`cell-sub${late ? ' late-text' : ''}`}>{late ? 'was due ' : 'by '}{fmtDate(c.next_step_at)}</div>}</>
+diff --git a/client/src/pages/Dashboard.jsx b/client/src/pages/Dashboard.jsx
+index fdd33f7..cc77b18 100644
+--- a/client/src/pages/Dashboard.jsx
++++ b/client/src/pages/Dashboard.jsx
+@@ -140,7 +140,7 @@ export default function Dashboard() {
+         )}
+         <Tile to="/quotes" icon="invoice" label="Quotes out" value={quotesOut.length} alert={lateIn('quotes')}
+           sub={`${fmtMoneyCompact(quotesOut.reduce((sum, q) => sum + (q.amount || 0), 0))} waiting on an answer · ${quotesWon} accepted`} />
+-        <Tile to="/invoices" icon="invoice" label="Outstanding receivables" value={fmtMoneyCompact(kpis.unpaidAmount)}
++        <Tile to="/invoices" icon="receipt" label="Outstanding receivables" value={fmtMoneyCompact(kpis.unpaidAmount)}
+           sub={plural(kpis.unpaidCount, 'open invoice') + (kpis.overdueInvoiceCount > 0 ? ` · ${kpis.overdueInvoiceCount} overdue` : '')}
+           alert={lateIn('invoices')} />
+         <Tile to="/marketing/website" icon="globe" label={`Website, ${monthLabel(lastMonth)}`}
+diff --git a/client/src/pages/Documents.jsx b/client/src/pages/Documents.jsx
+index c0d9d9f..e890b46 100644
+--- a/client/src/pages/Documents.jsx
++++ b/client/src/pages/Documents.jsx
+@@ -17,7 +17,7 @@ import {
+ } from '../components/ui.jsx';
+ import { Collaboration } from '../components/hub.jsx';
+ import EmailDocument from '../components/EmailDocument.jsx';
+-import { fmtDate, todayISO } from '../format.js';
++import { fmtDate, todayISO, personName } from '../format.js';
+ import { prepareFile, toBase64 } from '../components/Attachments.jsx';
+ 
+ // The builder pulls in @react-pdf/renderer; keep it out of the main bundle.
+@@ -82,13 +82,13 @@ function UploadFile({ customers, onClose, onSaved }) {
+ 
+   return (
+     <Modal
+-      title="Add a file to the vault"
++      title="Add a file to Documents"
+       onClose={onClose}
+       footer={
+         <>
+           <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+           <button className="btn primary" onClick={submit} disabled={busy || !file}>
+-            {busy ? 'Uploading…' : 'Add to register'}
++            {busy ? 'Uploading…' : 'Add to Documents'}
+           </button>
+         </>
+       }
+@@ -96,7 +96,7 @@ function UploadFile({ customers, onClose, onSaved }) {
+       {error && <div className="banner error">{error}</div>}
+       <p className="muted small">
+         For documents this system did not generate — a lab COA, the OMRI listing, a signed
+-        contract. It is filed in the register like any other document, but carries no document
++        contract. It is filed in Documents like any other document, but carries no document
+         number, because the numbering belongs to documents AragoCor produced.
+       </p>
+       <Field label="Title" hint="How someone will look for it later">
+@@ -149,7 +149,7 @@ function VoidDialog({ doc, onClose, onDone }) {
+     >
+       {error && <div className="banner error">{error}</div>}
+       <p className="muted small">
+-        The document stays in the register and keeps its number — voiding marks it withdrawn, it
++        The document stays in Documents and keeps its number — voiding marks it withdrawn, it
+         does not remove it. The reason is part of the audit trail.
+       </p>
+       <Field label="Reason" hint="Required">
+@@ -204,7 +204,7 @@ function ConvertDialog({ doc, onClose, onDone }) {
+           </p>
+           <p className="muted small">
+             Its document is drafted and goes through the ordinary approval path — it takes the
+-            invoice number when issued. The quotation stays in the register, linked to it.
++            invoice number when issued. The quotation stays in Documents, linked to it.
+           </p>
+         </>
+       ) : (
+@@ -212,7 +212,7 @@ function ConvertDialog({ doc, onClose, onDone }) {
+           <p className="muted small">
+             This raises a real invoice with its own number from the Sales module and carries the
+             quoted line items across. The quotation is left as it is — it was sent to a customer,
+-            and the register is the audit trail.
++            and Documents is the audit trail.
+           </p>
+           <div className="form-grid">
+             <Field label="Invoice date">
+@@ -288,7 +288,7 @@ export function DocumentDetail({ id, onClose, onChanged }) {
+         <div><span className="muted">Type</span><strong>{TYPE_LABELS[data.doc_type] || data.doc_type}</strong></div>
+         <div><span className="muted">Status</span><StatusBadge status={data.status} /></div>
+         <div><span className="muted">Brand version</span><strong>v{data.brand_version}</strong></div>
+-        <div><span className="muted">Created by</span><strong>{data.created_by_name}</strong></div>
++        <div><span className="muted">Created by</span><strong>{personName(data.created_by_name)}</strong></div>
+         <div><span className="muted">Size</span><strong>{fmtKB(data.file_size)}</strong></div>
+       </div>
+ 
+@@ -303,7 +303,7 @@ export function DocumentDetail({ id, onClose, onChanged }) {
+ 
+       {data.status === 'void' && (
+         <div className="banner error" style={{ marginTop: 10 }}>
+-          Voided{data.voided_by_name ? ` by ${data.voided_by_name}` : ''} — {data.void_reason}
++          Voided{data.voided_by_name ? ` by ${personName(data.voided_by_name)}` : ''} — {data.void_reason}
+         </div>
+       )}
+ 
+@@ -311,20 +311,20 @@ export function DocumentDetail({ id, onClose, onChanged }) {
+         <>
+           <div className="section-label">Approvals</div>
+           {actionError && <div className="banner error">{actionError}</div>}
+-          <p className="muted small">
+-            {data.requirement?.count === 0
+-              ? 'No approval needed at this amount (policy §4).'
+-              : `Needs ${data.requirement?.count} approval${data.requirement?.count === 1 ? '' : 's'}`
++          {data.requirement?.count > 0 && (
++            <p className="muted small">
++              {`Needs ${data.requirement?.count} approval${data.requirement?.count === 1 ? '' : 's'}`
+                 + `${data.requirement?.minAdmin ? `, at least ${data.requirement.minAdmin} from an executive` : ''}`
+-                + ` (policy §4). ${data.approvedCount} recorded.`}
+-          </p>
++                + `. ${data.approvedCount} recorded.`}
++            </p>
++          )}
+           {data.approvals.length > 0 && (
+           <table className="table">
+             <thead><tr><th>Approver</th><th>Decision</th><th>Comment</th><th>When</th></tr></thead>
+             <tbody>
+               {data.approvals.map((a, i) => (
+                 <tr key={i}>
+-                  <td>{a.approver} <span className="muted small">({a.approver_role})</span></td>
++                  <td>{personName(a.approver)} <span className="muted small">({a.approver_role})</span></td>
+                   <td><StatusBadge status={a.decision} /></td>
+                   <td>{a.comment || <span className="muted">—</span>}</td>
+                   <td className="dim nowrap">{fmtDate(a.created_at)}</td>
+@@ -372,7 +372,7 @@ export function DocumentDetail({ id, onClose, onChanged }) {
+                   <td className="dim">{f.filename}</td>
+                   <td className="num dim">{fmtKB(f.size)}</td>
+                   <td>{f.note || <span className="muted">—</span>}</td>
+-                  <td>{f.uploaded_by_name || <span className="muted">—</span>}</td>
++                  <td>{personName(f.uploaded_by_name) || <span className="muted">—</span>}</td>
+                   <td className="dim nowrap">{fmtDate(f.uploaded_at)}</td>
+                   <td className="row-actions">
+                     <a className="btn small" href={`/api/documents/${data.id}/file?version=${f.version}&download=1`} download
+@@ -485,7 +485,7 @@ export default function Documents() {
+             {(data || []).map((d) => (
+               <tr key={d.id} className={`clickable${d.status === 'void' ? ' voided' : ''}`} onClick={() => setOpenId(d.id)}>
+                 <td className="strong nowrap">
+-                  {d.doc_number || <span className="muted">—</span>}
++                  {d.doc_number ? <span className="id">{d.doc_number}</span> : <span className="muted">—</span>}
+                   {d.revision_count > 0 && <> <Badge kind="muted">rev {d.revision_count + 1}</Badge></>}
+                   {d.converted_to_number && <> <Badge kind="ok">invoiced</Badge></>}
+                 </td>
+diff --git a/client/src/pages/Expenses.jsx b/client/src/pages/Expenses.jsx
+index 7a29621..a710bee 100644
+--- a/client/src/pages/Expenses.jsx
++++ b/client/src/pages/Expenses.jsx
+@@ -12,7 +12,7 @@ import {
+   useLoad, PageHeader, Modal, Field, SelectInput, StatusBadge, Badge, SourceBadge,
+   SOURCE_LABELS, SOURCE_OPTIONS, EmptyState, Menu, MenuLink, num,
+ } from '../components/ui.jsx';
+-import { fmtMoney, fmtDate, todayISO } from '../format.js';
++import { fmtMoney, fmtDate, todayISO, personName } from '../format.js';
+ import Attachments, { uploadDocument } from '../components/Attachments.jsx';
+ import { Collaboration } from '../components/hub.jsx';
+ 
+@@ -302,7 +302,7 @@ function ExpenseDetail({ expense, onClose, onChanged, onEdit }) {
+         <dt>Amount</dt>
+         <dd>{expense.amount === null ? <SourceBadge status="needs_number" /> : fmtMoney(expense.amount)}</dd>
+         <dt>Receipt ref</dt><dd>{expense.receipt_ref || '—'}</dd>
+-        <dt>Logged by</dt><dd>{expense.submitted_by_name}</dd>
++        <dt>Logged by</dt><dd>{personName(expense.submitted_by_name)}</dd>
+         {expense.status === 'approved' && (
+           <>
+             <dt>Paid</dt>
+@@ -474,13 +474,13 @@ export default function Expenses() {
+           <tbody>
+             {(rows || []).map((e) => (
+               <tr key={e.id} className="clickable" onClick={() => setOpenExpense(e)}>
+-                <td className="strong nowrap">{e.expense_number}</td>
++                <td className="strong nowrap"><span className="id">{e.expense_number}</span></td>
+                 <td className="dim nowrap">{fmtDate(e.date)}</td>
+                 <td>{e.vendor || <span className="dim">vendor TBC</span>}</td>
+                 <td className="dim">{e.category}{!!e.is_capital && ' · bought'}</td>
+                 <td className="num strong">{e.amount === null ? <SourceBadge status="needs_number" /> : fmtMoney(e.amount)}</td>
+                 <td className="dim" style={{ maxWidth: 320 }}>{e.purpose}</td>
+-                <td className="dim">{e.submitted_by_name}</td>
++                <td className="dim">{personName(e.submitted_by_name)}</td>
+                 <td>
+                   {e.status === 'approved'
+                     ? (e.paid_date ? <Badge kind="ok">paid</Badge> : <Badge kind="muted">logged</Badge>)
+diff --git a/client/src/pages/Inbox.jsx b/client/src/pages/Inbox.jsx
+index 1ae2fa7..bcb31c0 100644
+--- a/client/src/pages/Inbox.jsx
++++ b/client/src/pages/Inbox.jsx
+@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
+ import { api } from '../api.js';
+ import { useLoad, PageHeader, EmptyState, Icon } from '../components/ui.jsx';
+ import { timeAgo, MentionText } from '../components/hub.jsx';
++import { titleWithoutRole } from '../format.js';
+ 
+ const KIND = {
+   mention: { icon: 'at', label: 'Mention' },
+@@ -73,7 +74,7 @@ export default function Inbox() {
+                 onKeyDown={(e) => { if (e.key === 'Enter') open(i); }}>
+                 <span className={`inbox-icon ${i.kind}`}><Icon name={(KIND[i.kind] || KIND.event).icon} size={15} /></span>
+                 <div className="inbox-main">
+-                  <div className="inbox-title">{i.title}</div>
++                  <div className="inbox-title">{titleWithoutRole(i.title)}</div>
+                   {i.body && <div className="inbox-body"><MentionText text={i.body} /></div>}
+                   <div className="inbox-meta">{(KIND[i.kind] || KIND.event).label} · {timeAgo(i.created_at)}</div>
+                 </div>
+diff --git a/client/src/pages/Invoices.jsx b/client/src/pages/Invoices.jsx
+index acaffdf..5634694 100644
+--- a/client/src/pages/Invoices.jsx
++++ b/client/src/pages/Invoices.jsx
+@@ -129,9 +129,9 @@ function InvoiceDetail({ invoiceId, onClose, onChanged }) {
+     <Modal title={inv.invoice_number} onClose={onClose} size="lg">
+       <dl className="kv">
+         <dt>Status</dt>
+-        <dd><StatusBadge status={inv.status} /> {inv.overdue && <Badge kind="danger">OVERDUE</Badge>}</dd>
++        <dd><StatusBadge status={inv.status} /> {inv.overdue && <Badge kind="danger">overdue</Badge>}</dd>
+         <dt>Customer</dt><dd>{inv.customer}</dd>
+-        {inv.order_number && (<><dt>Order</dt><dd>{inv.order_number}</dd></>)}
++        {inv.order_number && (<><dt>Order</dt><dd><span className="id">{inv.order_number}</span></dd></>)}
+         <dt>Issued</dt><dd>{fmtDate(inv.issue_date)}</dd>
+         <dt>Due</dt><dd>{fmtDate(inv.due_date)}</dd>
+         <dt>Balance</dt><dd>{fmtMoney(balance)} of {fmtMoney(inv.total)}</dd>
+@@ -263,8 +263,8 @@ export default function Invoices() {
+           <tbody>
+             {(data || []).map((i) => (
+               <tr key={i.id} className="clickable" onClick={() => setOpenId(i.id)}>
+-                <td className="strong nowrap">{i.invoice_number}</td>
+-                <td className="dim nowrap">{i.order_number || '—'}</td>
++                <td className="strong nowrap"><span className="id">{i.invoice_number}</span></td>
++                <td className="dim nowrap">{i.order_number ? <span className="id">{i.order_number}</span> : '—'}</td>
+                 <td>{i.customer}</td>
+                 <td className="dim nowrap">{fmtDate(i.issue_date)}</td>
+                 <td className={`nowrap ${i.overdue ? 'strong' : 'dim'}`} style={i.overdue ? { color: 'var(--danger-ink)' } : {}}>
+diff --git a/client/src/pages/Notify.jsx b/client/src/pages/Notify.jsx
+index bd3126e..51f7e43 100644
+--- a/client/src/pages/Notify.jsx
++++ b/client/src/pages/Notify.jsx
+@@ -260,7 +260,7 @@ export default function Notify() {
+   return (
+     <>
+       <PageHeader
+-        title="Notify"
++        title="Notifications"
+         sub="Who hears about what. Nothing waits for an approval — the people who asked get an email when it happens."
+         actions={canEdit && <button className="btn primary" onClick={() => setEditing({})}>Add a person</button>}
+       />
+diff --git a/client/src/pages/Quotes.jsx b/client/src/pages/Quotes.jsx
+index fe163f4..e9ef597 100644
+--- a/client/src/pages/Quotes.jsx
++++ b/client/src/pages/Quotes.jsx
+@@ -11,7 +11,7 @@ import { useLoad, PageHeader, Modal, Field, SearchBox, Badge, EmptyState, useUrl
+ import { DocumentDetail } from './Documents.jsx';
+ import EmailDocument from '../components/EmailDocument.jsx';
+ import { WinLoss } from '../components/SalesInsights.jsx';
+-import { fmtDate, fmtMoney, todayISO } from '../format.js';
++import { fmtDate, fmtMoney, todayISO, personName } from '../format.js';
+ 
+ const QuoteBuilder = lazy(() => import('../components/QuoteBuilder.jsx'));
+ 
+@@ -185,8 +185,8 @@ export default function Quotes() {
+               return (
+                 <tr key={x.id} className={x.state === 'void' ? 'voided' : ''}>
+                   <td>
+-                    <div className="strong">{x.doc_number || <span className="dim">not yet issued</span>}</div>
+-                    <div className="cell-sub">{x.title}{x.created_by_name ? ` · ${x.created_by_name}` : ''}</div>
++                    <div className="strong">{x.doc_number ? <span className="id">{x.doc_number}</span> : <span className="dim">not yet issued</span>}</div>
++                    <div className="cell-sub">{x.title}{x.created_by_name ? ` · ${personName(x.created_by_name)}` : ''}</div>
+                   </td>
+                   <td>{x.customer || <span className="dim">—</span>}</td>
+                   <td className="num strong">{fmtMoney(x.amount)}</td>
+diff --git a/client/src/pages/Samples.jsx b/client/src/pages/Samples.jsx
+index 9cebf9d..066b326 100644
+--- a/client/src/pages/Samples.jsx
++++ b/client/src/pages/Samples.jsx
+@@ -5,7 +5,7 @@ import { useAuth } from '../auth.jsx';
+ import { useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, StatusBadge, Badge, EmptyState, num, useUrlSearch, useOpenParam } from '../components/ui.jsx';
+ import { Collaboration } from '../components/hub.jsx';
+ import { prepareFile, toBase64 } from '../components/Attachments.jsx';
+-import { fmtMoney, fmtDate, todayISO } from '../format.js';
++import { fmtMoney, fmtDate, todayISO, personName } from '../format.js';
+ 
+ // Samples program: request → approve → pull → ship → follow up → close.
+ // The API enforces every rule; this screen only mirrors them in hints.
+@@ -293,8 +293,8 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
+         <dt>Contact</dt>
+         <dd>{sample.contact_name ? `${sample.contact_name}${sample.contact_email ? ` · ${sample.contact_email}` : ''}` : '—'}</dd>
+         <dt>Site</dt><dd>{sample.site_code}</dd>
+-        <dt>Requested</dt><dd>{fmtDate(sample.created_at)} by {sample.created_by_name || '—'}</dd>
+-        {sample.approved_at && <><dt>Approved</dt><dd>{fmtDate(sample.approved_at)} by {sample.approved_by_name || 'auto-approval'}</dd></>}
++        <dt>Requested</dt><dd>{fmtDate(sample.created_at)} by {personName(sample.created_by_name) || '—'}</dd>
++        {sample.approved_at && <><dt>Approved</dt><dd>{fmtDate(sample.approved_at)} by {personName(sample.approved_by_name) || 'auto-approval'}</dd></>}
+         <dt>Evaluating</dt><dd style={{ fontWeight: 400 }}>{sample.purpose || '—'}</dd>
+         {sample.notes && <><dt>Notes</dt><dd style={{ fontWeight: 400 }}>{sample.notes}</dd></>}
+       </dl>
+@@ -304,7 +304,7 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
+       )}
+ 
+       {sample.status === 'rejected' && (
+-        <div className="banner error">Request declined{sample.approved_by_name ? ` by ${sample.approved_by_name}` : ''}: {sample.decline_reason}</div>
++        <div className="banner error">Request declined{sample.approved_by_name ? ` by ${personName(sample.approved_by_name)}` : ''}: {sample.decline_reason}</div>
+       )}
+ 
+       {error && <div className="form-error">{error}</div>}
+@@ -330,7 +330,7 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
+       {sample.lot_no && (
+         <dl className="kv">
+           <dt>Lot</dt><dd>{sample.lot_no}</dd>
+-          <dt>Pulled</dt><dd>{fmtDate(sample.pulled_at)} by {sample.pulled_by_name}{sample.warehouse_name ? ` · from ${sample.warehouse_name}` : ''}</dd>
++          <dt>Pulled</dt><dd>{fmtDate(sample.pulled_at)} by {personName(sample.pulled_by_name)}{sample.warehouse_name ? ` · from ${sample.warehouse_name}` : ''}</dd>
+           <dt>Material value</dt>
+           <dd>{fmtMoney((sample.unit_value || 0) * (sample.mineral_unit === 'bag' ? sample.quantity_lb / 50 : sample.quantity_lb / 2204.62))}
+             <span className="dim"> at {fmtMoney(sample.unit_value)}/{sample.mineral_unit}</span></dd>
+@@ -342,7 +342,7 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
+             <li key={d.id}>
+               <div className="who">
+                 <div className="t"><a href={`/api/samples/${sample.id}/documents/${d.id}`} target="_blank" rel="noreferrer">{d.filename}</a></div>
+-                <div className="s">{Math.max(1, Math.round(d.size / 1024))} KB · {d.uploaded_by_name}</div>
++                <div className="s">{Math.max(1, Math.round(d.size / 1024))} KB · {personName(d.uploaded_by_name)}</div>
+               </div>
+               <span>
+                 <Badge kind={d.doc_type === 'coa' ? 'ok' : 'muted'}>{DOC_LABELS[d.doc_type] || d.doc_type}</Badge>{' '}
+@@ -411,7 +411,7 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
+ 
+       {(sample.status === 'shipped' || sample.status === 'closed') && (
+         <dl className="kv">
+-          <dt>Shipped</dt><dd>{fmtDate(sample.shipped_at)} by {sample.shipped_by_name} {sample.carrier ? `· ${sample.carrier}` : ''}</dd>
++          <dt>Shipped</dt><dd>{fmtDate(sample.shipped_at)} by {personName(sample.shipped_by_name)} {sample.carrier ? `· ${sample.carrier}` : ''}</dd>
+           {sample.ship_to && <><dt>Ship to</dt><dd style={{ fontWeight: 400 }}>{sample.ship_to}</dd></>}
+           <dt>Tracking</dt><dd style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5 }}>{sample.tracking_number}</dd>
+           {sample.status === 'shipped' && <><dt>Next follow-up</dt><dd>{sample.next_followup_at ? fmtDate(sample.next_followup_at) : 'none scheduled'}</dd></>}
+@@ -462,7 +462,7 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
+               {sample.followups.map((f) => (
+                 <li key={f.id}>
+                   <div className="who">
+-                    <div className="t">{fmtDate(f.date)} · {f.created_by_name || '—'}</div>
++                    <div className="t">{fmtDate(f.date)} · {personName(f.created_by_name) || '—'}</div>
+                     <div className="s">{f.summary}</div>
+                   </div>
+                   <Badge kind="muted">{f.method}</Badge>
+@@ -488,7 +488,7 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
+               {sample.outcome === 'rejected' && sample.rejection_reason && <Badge kind="muted">{REJECTION_LABELS[sample.rejection_reason] || sample.rejection_reason}</Badge>}{' '}
+               {sample.order_number && <span className="dim">order {sample.order_number}</span>}
+             </dd>
+-            <dt>Closed</dt><dd>{fmtDate(sample.closed_at)} by {sample.closed_by_name}</dd>
++            <dt>Closed</dt><dd>{fmtDate(sample.closed_at)} by {personName(sample.closed_by_name)}</dd>
+             {sample.outcome_notes && <><dt>Notes</dt><dd style={{ fontWeight: 400 }}>{sample.outcome_notes}</dd></>}
+           </dl>
+         </>
+@@ -574,7 +574,7 @@ export default function Samples() {
+   const { data: orders } = useLoad(() => api('/orders'));
+ 
+   const overdueCount = (samples || []).filter((s) => s.overdue).length;
+-  const owners = [...new Map((samples || []).filter((s) => s.created_by).map((s) => [s.created_by, s.created_by_name])).entries()];
++  const owners = [...new Map((samples || []).filter((s) => s.created_by).map((s) => [s.created_by, personName(s.created_by_name)])).entries()];
+ 
+   return (
+     <>
+@@ -616,13 +616,13 @@ export default function Samples() {
+           <tbody>
+             {(samples || []).map((s) => (
+               <tr key={s.id} className={`clickable ${s.overdue || s.stale ? 'row-overdue' : ''}`} onClick={() => setOpenId(s.id)}>
+-                <td className="strong nowrap">{s.sample_no}</td>
++                <td className="strong nowrap"><span className="id">{s.sample_no}</span></td>
+                 <td className="dim nowrap">{fmtDate(s.created_at)}</td>
+                 <td>{s.customer_name}</td>
+                 <td className="dim">{s.mineral_name}</td>
+                 <td className="dim">{SEGMENT_LABELS[s.segment] || s.segment}</td>
+                 <td className="num strong">{s.quantity_lb}</td>
+-                <td className="dim">{s.created_by_name || '—'}</td>
++                <td className="dim">{personName(s.created_by_name) || '—'}</td>
+                 <td className="dim nowrap">{s.status === 'shipped' && s.next_followup_at ? fmtDate(s.next_followup_at) : '—'}</td>
+                 <td>
+                   <StatusBadge status={s.status} /> <OverdueBadges sample={s} />
+diff --git a/client/src/pages/Setup.jsx b/client/src/pages/Setup.jsx
+index fd8f809..bc63bb8 100644
+--- a/client/src/pages/Setup.jsx
++++ b/client/src/pages/Setup.jsx
+@@ -22,35 +22,35 @@ const STATE_WORDS = { done: 'done', warn: 'needs a look', todo: 'to do' };
+ const HOW = {
+   mail: [
+     'At resend.com — the account the website already sends from — API Keys → Create API key, with Sending access.',
+-    'Settings → Notify → Mail service: paste it and press Save key.',
++    'Settings → Notifications → Mail service: paste it and press Save key.',
+     'Send yourself a test from the same card.',
+   ],
+   alerts: [
+-    'Settings → Notify → Add a person.',
++    'Settings → Notifications → Add a person.',
+     'Tick “A new lead arrives” for whoever follows up leads — and whatever else each person should hear about.',
+   ],
+   website: [
+     'Nothing to do by hand: the website checks in by itself each morning, and this ticks when it does.',
+     'Not ticked by the next morning? Open www.aragocorminerals.com/api/health — checks.internal says whether the website gets through.',
+-    'Once it ticks, the key on Settings → Notify is only for other form tools — Wix, Zapier and the like. If INTERNAL_LEADS_KEY is still set on Vercel from before, this then asks you to delete it and make a new key.',
++    'Once it ticks, the key on Settings → Notifications is only for other form tools — Wix, Zapier and the like. If INTERNAL_LEADS_KEY is still set on Vercel from before, this then asks you to delete it and make a new key.',
+   ],
+   // The website came in with the key, and the key has changed since.
+   website_key: [
+-    'Settings → Notify → The website form → Copy the key.',
++    'Settings → Notifications → The website form → Copy the key.',
+     'In Vercel (team ARProject), the project aragocor-buddy-finder → Settings → Environment Variables → INTERNAL_LEADS_KEY: paste it, as Sensitive, for Production only.',
+     'Deployments → the latest → ⋯ → Redeploy. This ticks when the website next comes in.',
+   ],
+   // Its morning check has stopped.
+   website_quiet: [
+     'Open www.aragocorminerals.com/api/health and read checks.internal.',
+-    '“refused”: the system does not trust the website’s Vercel signature — a renamed Vercel team or project needs WEBSITE_OIDC_ISSUER, WEBSITE_OIDC_AUDIENCE and WEBSITE_OIDC_SUBJECTS set (docs/OPERATIONS.md).',
++    '“refused”: the system does not trust the website’s Vercel signature — a renamed Vercel team or project needs WEBSITE_OIDC_ISSUER, WEBSITE_OIDC_AUDIENCE and WEBSITE_OIDC_SUBJECTS set.',
+     '“unreachable”, or nothing ticks the next morning either: Vercel → aragocor-buddy-finder → Logs, and Settings → Cron Jobs.',
+   ],
+   // Signed by Vercel, with the key from before still there.
+   website_old_key: [
+     'In Vercel (team ARProject), the project aragocor-buddy-finder → Settings → Environment Variables: delete INTERNAL_LEADS_KEY, from every environment.',
+     'Deployments → the latest → ⋯ → Redeploy.',
+-    'Settings → Notify → The website form → New key, so the old one — which any preview deployment could read — stops working. Give the new one to any other form tool that sends here.',
++    'Settings → Notifications → The website form → New key, so the old one — which any preview deployment could read — stops working. Give the new one to any other form tool that sends here.',
+   ],
+   analytics: [
+     'Marketing → Website analytics → Copy the script. No key file needed.',
+@@ -81,7 +81,7 @@ const HOW = {
+   ],
+   chat: [
+     'In the channel, add an incoming webhook (Slack: Apps → Incoming Webhooks; Google Chat: the space → Apps & integrations → Webhooks).',
+-    'Settings → Notify → Team chat: paste it, press Connect, then Send a test.',
++    'Settings → Notifications → Team chat: paste it, press Connect, then Send a test.',
+   ],
+   my_email: ['Your profile → Email → Save.'],
+ };
+@@ -123,7 +123,7 @@ function Step({ item, open, canConfirm, onConfirm, busy }) {
+             {item.state === 'done' ? 'Undo' : 'Confirm'}
+           </button>
+         )}
+-        {showLink && item.state !== 'done' && <Link className="btn small" to={item.link}>{item.link_label}</Link>}
++        {showLink && item.state !== 'done' && <Link className="btn small" to={item.link}>{String(item.link_label).replace('Settings → Notify', 'Settings → Notifications')}</Link>}
+       </div>
+     </li>
+   );
+@@ -154,7 +154,7 @@ export default function Setup() {
+   return (
+     <>
+       <PageHeader
+-        title="Setup"
++        title="Launch checklist"
+         sub="Everything the system needs connected — each step ticks itself as it is done"
+         actions={<button className="btn" onClick={() => { setOverride(null); reload(); }}>Check again</button>}
+       />
+@@ -182,7 +182,7 @@ export default function Setup() {
+               </section>
+             );
+           })}
+-          <p className="form-note">What runs by itself and when, and what to do if something stops: docs/OPERATIONS.md in the system’s code.</p>
++          <p className="form-note">What runs by itself and when, and what to do if something stops: ask whoever looks after the system.</p>
+         </>
+       )}
+     </>
+diff --git a/client/src/pages/Tasks.jsx b/client/src/pages/Tasks.jsx
+index 35d79ab..a3042e7 100644
+--- a/client/src/pages/Tasks.jsx
++++ b/client/src/pages/Tasks.jsx
+@@ -7,7 +7,7 @@ import { api } from '../api.js';
+ import { useAuth } from '../auth.jsx';
+ import { useLoad, PageHeader, Modal, Field, EmptyState, SearchBox, useUrlSearch } from '../components/ui.jsx';
+ import { usePeople, TaskLine, DueBadge, Discussion, recordLink, timeAgo } from '../components/hub.jsx';
+-import { fmtDate } from '../format.js';
++import { fmtDate, personName } from '../format.js';
+ 
+ const TABS = [
+   { key: 'mine', label: 'Mine' },
+@@ -51,7 +51,7 @@ function TaskForm({ initial, onClose, onSaved }) {
+         <div className="form-grid">
+           <Field label="For">
+             <select className="input" value={form.assignee_id} onChange={(e) => set('assignee_id', Number(e.target.value))}>
+-              {people.map((p) => <option key={p.id} value={p.id}>{p.id === user.id ? `me (${p.full_name})` : p.full_name}</option>)}
++              {people.map((p) => <option key={p.id} value={p.id}>{p.id === user.id ? `me (${personName(p.full_name)})` : personName(p.full_name)}</option>)}
+             </select>
+           </Field>
+           <Field label="Due" hint="Optional — it shows in their Needs you and morning email">
+@@ -103,12 +103,12 @@ function TaskDetail({ id, onClose, onChanged }) {
+     <Modal title={t.title} onClose={onClose} size="lg">
+       <div className="company-head">
+         <DueBadge task={t} />
+-        <span className="dim">for {t.assignee_name || '—'}</span>
+-        <span className="dim">· asked by {t.created_by_name} {timeAgo(t.created_at)}</span>
++        <span className="dim">for {personName(t.assignee_name) || '—'}</span>
++        <span className="dim">· asked by {personName(t.created_by_name)} {timeAgo(t.created_at)}</span>
+         {t.entity_label && <>· <Link to={recordLink(t.entity_type, t.entity_id, t.entity_doc_type)} onClick={onClose}>{t.entity_label}</Link></>}
+       </div>
+       {t.notes && <p className="rich-text">{t.notes}</p>}
+-      {t.done_at && <p className="dim">Done {fmtDate(t.done_at)}{t.done_by_name ? ` by ${t.done_by_name}` : ''}.</p>}
++      {t.done_at && <p className="dim">Done {fmtDate(t.done_at)}{t.done_by_name ? ` by ${personName(t.done_by_name)}` : ''}.</p>}
+       {err && <div className="form-error">{err}</div>}
+       {mayChange && (
+         <div className="field-row" style={{ margin: '8px 0 4px' }}>
+diff --git a/client/src/pages/Team.jsx b/client/src/pages/Team.jsx
+index ca6570f..fca8c68 100644
+--- a/client/src/pages/Team.jsx
++++ b/client/src/pages/Team.jsx
+@@ -8,6 +8,7 @@ import { api } from '../api.js';
+ import { useAuth } from '../auth.jsx';
+ import { useLoad, PageHeader, EmptyState } from '../components/ui.jsx';
+ import { usePeople, MentionInput, MentionText, Discussion, Avatar, timeAgo } from '../components/hub.jsx';
++import { personName } from '../format.js';
+ 
+ function Post({ post, open, onToggle, onRemoved, highlight }) {
+   const { user, can } = useAuth();
+@@ -25,7 +26,7 @@ function Post({ post, open, onToggle, onRemoved, highlight }) {
+       <Avatar name={post.author_name} size={34} />
+       <div className="post-body">
+         <div className="thread-head">
+-          <strong>{post.author_name}</strong>
++          <strong>{personName(post.author_name)}</strong>
+           <span className="dim">{timeAgo(post.created_at)}{post.edited_at ? ' · edited' : ''}</span>
+           {(post.author_id === user.id || can('manager')) && <span className="thread-actions"><button className="link-btn" onClick={remove}>remove</button></span>}
+         </div>
+@@ -107,7 +108,7 @@ export default function Team() {
+                   <li key={p.id}>
+                     <Avatar name={p.full_name} size={30} />
+                     <div>
+-                      <div className="strong">{p.full_name} <span className="dim">@{p.username}</span></div>
++                      <div className="strong">{personName(p.full_name)} <span className="dim">@{p.username}</span></div>
+                       <div className="cell-sub">
+                         {[p.title, p.email && <a key="e" href={`mailto:${p.email}`}>{p.email}</a>, p.phone && <a key="p" href={`tel:${p.phone.replace(/[^\d+]/g, '')}`}>{p.phone}</a>]
+                           .filter(Boolean).reduce((acc, x, i) => (i ? [...acc, ' · ', x] : [x]), [])}
+diff --git a/client/src/pages/Website.jsx b/client/src/pages/Website.jsx
+index 19ede96..87ba6b5 100644
+--- a/client/src/pages/Website.jsx
++++ b/client/src/pages/Website.jsx
+@@ -12,14 +12,14 @@ import { useLoad, PageHeader, PageTabs, MARKETING_TABS, Modal, Field, EmptyState
+ import { toBase64 } from '../components/Attachments.jsx';
+ import { ColumnChart } from '../components/Charts.jsx';
+ import { analyticsScript } from '../analyticsScript.js';
+-import { fmtCount, fmtCountShort, fmtDate, fmtMonth, monthLabel, prevMonth, todayISO } from '../format.js';
++import { fmtCount, fmtCountShort, fmtDate, fmtMonth, monthLabel, prevMonth, todayISO, personName } from '../format.js';
+ 
+ // What the vault takes for an exported report, by file extension.
+ const FORMATS = { pdf: 'pdf', csv: 'csv', xlsx: 'xlsx', png: 'png', jpg: 'jpg', jpeg: 'jpg', webp: 'webp' };
+ const MAX_BYTES = 25 * 1024 * 1024; // the vault's limit
+ 
+ const lastChanged = (row) =>
+-  row.updated_by_name ? `Last changed ${fmtDate(row.updated_at)} by ${row.updated_by_name}` : row.updated_at ? `Pulled from Google Analytics ${fmtDate(row.updated_at)}` : undefined;
++  row.updated_by_name ? `Last changed ${fmtDate(row.updated_at)} by ${personName(row.updated_by_name)}` : row.updated_at ? `Pulled from Google Analytics ${fmtDate(row.updated_at)}` : undefined;
+ 
+ const dayLabel = (iso) => `${Number(iso.slice(8, 10))} ${monthLabel(iso)}`;
+ const hoursSince = (ts) => (Date.now() - new Date(`${String(ts).replace(' ', 'T')}Z`).getTime()) / 36e5;
+diff --git a/client/src/styles.css b/client/src/styles.css
+index 8969b9d..28c2c94 100644
+--- a/client/src/styles.css
++++ b/client/src/styles.css
+@@ -1,41 +1,71 @@
+ /* ---- AragoCor Minerals design tokens ----------------------------------------
+-   Derived from the aragocorminerals.com design system (colors_and_type.css):
+-   ink #0E3540 · tide #526A70 · shore #7C97A0 · sand #D7C59C · bone #F7F4ED ·
+-   leaf #49613C, with Source Serif 4 headings, Geist body, JetBrains Mono data. */
++   Design direction v2 (design/SPEC.md). The palette, the serif and the teal
++   sidebar stay; how they are used changes. One working typeface (Geist); the
++   serif (Source Serif 4) only names pages, records and documents; JetBrains
++   Mono only for record numbers (.id). Calm by default: red only for what is
++   late and yours to act on, and no tinted rows. */
+ :root {
+-  --bg: #f7f4ed;              /* bone */
+-  --surface: #ffffff;         /* paper */
+-  --border: #c7cbc6;
+-  --border-strong: #a9b0ac;
+-  --ink: #0e3540;
+-  --ink-2: #526a70;           /* tide */
+-  --ink-3: #627178;
+-  --accent: #0e3540;          /* actions carry the brand ink */
++  /* colour */
++  --ink: #0e3540;             /* text, primary buttons, sidebar — 13.1:1 on white */
++  --ink-2: #4a5f65;           /* secondary text, table headers, labels — 6.74:1 */
++  --ink-3: #5a6970;           /* muted text, hints, placeholders — 5.18:1 on bone */
++  --bg: #f7f4ed;              /* page ground (bone) */
++  --surface: #ffffff;         /* cards, inputs, modals */
++  --surface-2: #faf8f3;       /* table header row, quiet fills */
++  --hover: #f3f0e7;           /* row hover */
++  --border: #dddfd9;          /* card and table rules (decorative) */
++  --border-strong: #8a948f;   /* input and button outlines — 3.13:1 on white */
++  --link: #0b6a85;            /* links, selected tab, focus ring, chart primary */
++  --sand: #d7c59c;            /* active-nav marker, highlights — 7.71 on ink */
++  --sidebar: #0e3540;         /* sidebar, phone top bar */
++  --sidebar-ink: #c9d6d9;     /* nav text — 8.8:1 */
++  --sidebar-muted: #8fa9b0;   /* nav section labels — 5.29:1 */
++  /* status tones, ink on tint */
++  --muted-ink: #5d6b70;  --muted-bg: #eff1ee;    /* neutral: draft, closed, logged, requested */
++  --info-ink: #23606e;   --info-bg: #e5eff1;     /* sampling, issued, shipped, active */
++  --ok-ink: #3f5a33;     --ok-bg: #e8f0e1;       /* paid, customer, accepted, done */
++  --warn-ink: #7c5c13;   --warn-bg: #f6eeda;     /* partial, due soon, needs a number, paused */
++  --danger-ink: #b42318; --danger-bg: #fbebe8;   /* overdue, rejected, late & yours */
++  /* chart series: converted / shipped / requested */
++  --chart-1: #0e3540;
++  --chart-2: #0b6a85;
++  --chart-3: #4f8ea0;
++  --chart: var(--chart-2);
++  --chart-hover: var(--chart-3);
++  /* earlier names, kept so every rule and inline style that uses them resolves */
++  --accent: var(--ink);
+   --accent-hover: #17454f;
+-  --accent-soft: #e9eeef;
+-  --sand: #d7c59c;
+-  --sidebar: #0e3540;
+-  --sidebar-hover: #17454f;
+-  --sidebar-ink: #9fb6bc;
+-  --sidebar-ink-strong: #f7f4ed;
+-  --chart: #0e87a8;           /* brand teal stepped into the data-color band */
+-  --chart-hover: #2b9bb8;
+-  --ok-ink: #49613c;          /* leaf */
+-  --ok-bg: #eaf0e3;
+-  --warn-ink: #7c5c13;        /* sand, darkened for text */
+-  --warn-bg: #f6eeda;
+-  --danger-ink: #b42318;
+-  --danger-bg: #fbebe8;
+-  --info-ink: #23606e;        /* tide, darkened */
+-  --info-bg: #e5eff1;
+-  --muted-ink: #5d6b70;
+-  --muted-bg: #eceeeb;
+-  --font-serif: 'Source Serif 4', Georgia, 'Times New Roman', serif;
+-  --font-sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+-  --font-mono: 'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
+-  --radius: 10px;
+-  --shadow: 0 1px 2px rgba(14, 53, 64, 0.06), 0 2px 8px rgba(14, 53, 64, 0.06);
+-  --shadow-lg: 0 12px 32px rgba(14, 53, 64, 0.14), 0 24px 64px rgba(14, 53, 64, 0.12);
++  --accent-soft: #e9eff0;
++  --sidebar-hover: rgba(255, 255, 255, 0.06);
++  --sidebar-active: rgba(255, 255, 255, 0.08);
++  --sidebar-ink-strong: #ffffff;
++
++  /* type */
++  --font-sans: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif;
++  --font-serif: 'Source Serif 4', Georgia, serif;
++  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
++  --text-xs: 12px;  --lh-xs: 16px;    /* badges, captions */
++  --text-sm: 13px;  --lh-sm: 18px;    /* secondary lines, table headers, hints */
++  --text-md: 14px;  --lh-md: 20px;    /* body, cells, inputs, buttons */
++  --text-lg: 16px;  --lh-lg: 22px;    /* key facts */
++  --text-title: 15px; --lh-title: 20px; /* card and section titles, Geist 600 */
++  --text-xl: 20px;  --lh-xl: 26px;    /* serif: section and modal titles */
++  --text-2xl: 26px; --lh-2xl: 32px;   /* serif: page and record titles (22/28 on phones) */
++  --text-kpi: 26px; --lh-kpi: 30px;   /* Geist 600, tabular */
++
++  /* space (4-pt) */
++  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px;
++  --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px;
++
++  /* shape */
++  --radius-sm: 6px;
++  --radius-md: 10px;
++  --radius-lg: 14px;
++  --radius-pill: 999px;
++  --radius: var(--radius-md);
++  --control-h: 36px;          /* buttons and inputs; 40px on touch */
++  --shadow: none;             /* cards sit flat on the page */
++  --shadow-lg: 0 12px 32px rgba(14, 53, 64, 0.14), 0 24px 64px rgba(14, 53, 64, 0.12); /* popovers, modals */
+ }
+ 
+ * { box-sizing: border-box; }
+@@ -43,13 +73,26 @@ html, body, #root { height: 100%; }
+ body {
+   margin: 0;
+   font-family: var(--font-sans);
+-  font-size: 13.5px;
++  font-size: var(--text-md);
++  line-height: var(--lh-md);
+   color: var(--ink);
+   background: var(--bg);
+   -webkit-font-smoothing: antialiased;
+ }
+-h1, h2, h3 { margin: 0; font-weight: 650; }
+-a { color: var(--accent); text-decoration: none; }
++h1, h2, h3 { margin: 0; font-weight: 600; }
++a { color: var(--link); text-decoration: none; text-underline-offset: 2px; }
++a:hover { text-decoration: underline; }
++/* Links in running text are underlined; links that are controls are not. */
++p a:not(.btn), .banner a:not(.btn), .welcome-tip a, .guide-steps a, .guide-rules a, .help-dl dd a,
++.form-note a, .setup-how a, .policy-note a, .ads-setup a, .ga-steps a { text-decoration: underline; }
++.btn:hover, .nav a:hover, .tabs a:hover, .stat-link:hover, .task-list a:hover, .sidebar-me:hover,
++.menu-item:hover, .help-toc a:hover, .asset-preview:hover, .skip-link:hover { text-decoration: none; }
++/* Record numbers — INV-2026-0004, SMP-CA-STK-01-0005, EXP-…, QTE-… — and nothing else in mono. */
++.id { font-family: var(--font-mono); font-size: 13px; font-weight: 500; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
++.sr-only {
++  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
++  clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
++}
+ 
+ /* ---- app shell -------------------------------------------------------------- */
+ .shell { display: flex; min-height: 100vh; }
+@@ -57,70 +100,77 @@ a { color: var(--accent); text-decoration: none; }
+   width: 232px; flex-shrink: 0; background: var(--sidebar); color: var(--sidebar-ink);
+   display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; overflow-y: auto;
+ }
+-.brand { padding: 20px 16px 14px; }
+-.brand-logo { display: block; width: 176px; max-width: 100%; height: auto; }
++.brand { padding: 20px 20px 8px; }
++.brand-logo { display: block; height: 28px; width: auto; max-width: 100%; }
++/* "Internal system": Geist, sentence case — no letter-spaced capitals. */
+ .brand-sub {
+-  font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.24em;
+-  color: var(--sidebar-ink); margin-top: 8px; text-transform: uppercase;
++  font-family: var(--font-sans); font-size: var(--text-xs); line-height: var(--lh-xs); font-weight: 500;
++  letter-spacing: 0; color: var(--sidebar-muted); margin-top: 6px; text-transform: lowercase;
+ }
+-.nav { flex: 1; padding: 4px 10px 16px; display: flex; flex-direction: column; }
++.brand-sub::first-letter { text-transform: uppercase; }
++.nav { flex: 1; padding: 8px 12px 16px; display: flex; flex-direction: column; }
++/* The only capitals in the app: the sidebar's section labels. */
+ .nav-section {
+-  margin-top: 14px; padding: 0 8px; font-family: var(--font-mono); font-size: 10px;
+-  font-weight: 500; letter-spacing: 0.14em; text-transform: uppercase; color: #6d8891;
++  margin: 20px 0 4px; padding: 0 12px; font-family: var(--font-sans); font-size: 11px; line-height: 16px;
++  font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--sidebar-muted);
+ }
+ .nav a, .nav-toggle {
+-  display: flex; align-items: center; gap: 10px; padding: 7px 10px; margin-top: 2px;
+-  border-radius: 7px; color: var(--sidebar-ink); font-weight: 500; font-size: 13px;
++  display: flex; align-items: center; gap: 12px; min-height: 36px; padding: 0 12px; margin-top: 2px;
++  border-radius: 8px; color: var(--sidebar-ink); font-weight: 500; font-size: var(--text-md); line-height: var(--lh-md);
+   transition: background-color 0.15s, color 0.15s;
+ }
+-.nav a:hover, .nav-toggle:hover { background: var(--sidebar-hover); color: var(--sidebar-ink-strong); }
+-.nav a.active, .nav-toggle.active { background: var(--sidebar-hover); color: #fff; box-shadow: inset 3px 0 0 var(--sand); }
++.nav a:hover, .nav-toggle:hover { background: var(--sidebar-hover); color: #fff; }
++.nav a.active, .nav-toggle.active { background: var(--sidebar-active); color: #fff; box-shadow: inset 3px 0 0 var(--sand); }
+ .nav a.active .icon, .nav-toggle.active .icon { color: var(--sand); }
+-.nav .icon { color: #7c97a0; }
++.nav .icon { width: 18px; height: 18px; flex: none; color: var(--sidebar-muted); }
+ /* Domains & links, Help and Settings: below a rule at the foot of the menu,
+    out of the way of the daily pages. */
+-.nav-foot { margin-top: auto; padding-top: 14px; }
+-.nav-foot::before { content: ''; display: block; height: 1px; margin: 0 8px 8px; background: #1d4a56; }
++.nav-foot { margin-top: auto; padding-top: 16px; }
++.nav-foot::before { content: ''; display: block; height: 1px; margin: 0 12px 8px; background: rgba(255, 255, 255, 0.1); }
+ .nav-toggle { width: 100%; border: none; background: none; font-family: inherit; text-align: left; cursor: pointer; }
+-.nav-toggle .icon:last-child { margin-left: auto; transition: transform 0.15s; }
++.nav-toggle .icon:last-child { width: 14px; height: 14px; margin-left: auto; transition: transform 0.15s; }
+ .nav-toggle[aria-expanded='true'] .icon:last-child { transform: rotate(180deg); }
+-.nav .nav-sub a { padding-left: 22px; }
+-.sidebar-user { border-top: 1px solid #1d4a56; padding: 12px 14px; display: flex; align-items: center; gap: 10px; }
++.nav .nav-sub a { padding-left: 24px; }
++.sidebar-user { border-top: 1px solid rgba(255, 255, 255, 0.1); padding: 12px 16px; display: flex; align-items: center; gap: 8px; }
+ .avatar {
+-  width: 30px; height: 30px; border-radius: 50%; background: var(--sand); color: var(--ink);
+-  display: grid; place-items: center; font-size: 12px; font-weight: 700; flex-shrink: 0;
++  width: 32px; height: 32px; border-radius: 50%; background: var(--sand); color: var(--ink);
++  display: grid; place-items: center; font-size: 13px; font-weight: 600; flex-shrink: 0;
+ }
+ .sidebar-user .who { flex: 1; min-width: 0; }
+-.sidebar-user .who .name { color: var(--sidebar-ink-strong); font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+-.sidebar-user .who .role { font-size: 11px; color: var(--sidebar-ink); text-transform: capitalize; }
++.sidebar-user .who .name { color: #fff; font-size: var(--text-md); line-height: var(--lh-md); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
++.sidebar-user .who .role { font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--sidebar-muted); text-transform: capitalize; }
+ .icon-btn {
+-  background: none; border: none; color: var(--sidebar-ink); cursor: pointer; padding: 5px;
+-  border-radius: 6px; display: grid; place-items: center;
++  background: none; border: none; color: var(--sidebar-ink); cursor: pointer; padding: 6px;
++  border-radius: var(--radius-sm); display: grid; place-items: center;
+ }
+-.icon-btn:hover { background: var(--sidebar-hover); color: #fff; }
++.icon-btn:hover { background: var(--sidebar-active); color: #fff; }
+ 
+-.main { flex: 1; min-width: 0; padding: 22px 26px 40px; }
++.main { flex: 1; min-width: 0; padding: 24px 32px 48px; }
+ /* Past this width, lines and tables get too long to follow. */
+ .main-inner { max-width: 1480px; margin: 0 auto; }
+ 
+ /* ---- page chrome ------------------------------------------------------------ */
+-.page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
+-.page-header h1 { font-family: var(--font-serif); font-size: 21px; font-weight: 600; letter-spacing: 0.01em; }
+-.page-header .sub { color: var(--ink-3); font-size: 12.5px; margin-top: 3px; }
+-.page-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+-
+-.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+-.card-title { padding: 13px 16px 0; font-size: 13.5px; font-weight: 650; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+-.card-title .hint { font-size: 12px; color: var(--ink-3); font-weight: 400; }
+-.card-body { padding: 14px 16px 16px; }
+-
+-.banner { padding: 11px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 13px; line-height: 1.5; }
+-.banner.error { background: var(--danger-bg); color: var(--danger-ink); border: 1px solid #f0c9c2; border-left: 4px solid var(--danger-ink); }
+-.banner.warn { background: var(--warn-bg); color: var(--warn-ink); border: 1px solid #e4d3a8; border-left: 4px solid #b08d45; }
++/* Left: the serif title and a one-line description. Right: the "?" (How this
++   page works), secondary buttons, then the one primary button. */
++.page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 24px; margin-bottom: 20px; flex-wrap: wrap; }
++.page-header h1 { font-family: var(--font-serif); font-size: var(--text-2xl); line-height: var(--lh-2xl); font-weight: 600; letter-spacing: -0.005em; }
++.page-header > :first-child { flex: 1 1 240px; min-width: 0; }
++.page-header .sub { color: var(--ink-2); font-size: var(--text-md); line-height: var(--lh-md); margin-top: 4px; }
++.page-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
++
++.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow); }
++/* Card and section titles: Geist 15/600, sentence case. */
++.card-title { padding: 20px 20px 0; font-size: var(--text-title); line-height: var(--lh-title); font-weight: 600; color: var(--ink); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
++.card-title .hint { font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ink-3); font-weight: 400; }
++.card-body { padding: 16px 20px 20px; }
++
++.banner { padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-size: var(--text-md); line-height: var(--lh-md); }
++.banner.error { background: var(--danger-bg); color: var(--danger-ink); border: 1px solid #f1c7c1; }
++.banner.warn { background: var(--warn-bg); color: var(--warn-ink); border: 1px solid #ead9b1; }
+ .banner .btn { margin-left: 4px; vertical-align: middle; }
+ 
+ /* ---- tables ----------------------------------------------------------------- */
+-.table-wrap { overflow-x: auto; border-radius: var(--radius); }
++.table-wrap { overflow-x: auto; border-radius: var(--radius-md); }
+ /* A table wider than its card scrolls sideways; a soft shadow at the edge
+    says there is more to see, and disappears once you reach the end. */
+ .card.table-wrap {
+@@ -131,187 +181,233 @@ a { color: var(--accent); text-decoration: none; }
+     radial-gradient(farthest-side at 100% 50%, rgba(14, 53, 64, 0.18), rgba(14, 53, 64, 0)) right / 10px 100% no-repeat scroll,
+     var(--surface);
+ }
+-table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
++table.table { width: 100%; border-collapse: collapse; font-size: var(--text-md); line-height: var(--lh-md); font-variant-numeric: tabular-nums; }
++/* Header row: 40px, Geist 13/500, sentence case, on the quiet fill. */
+ .table th {
+-  text-align: left; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.08em;
+-  text-transform: uppercase; color: var(--ink-2); font-weight: 500; padding: 10px 12px;
+-  border-bottom: 1px solid var(--border); white-space: nowrap; background: #faf8f3;
+-}
+-.table td { padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
++  height: 40px; padding: 0 12px; text-align: left; vertical-align: middle;
++  font-family: var(--font-sans); font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: 500;
++  letter-spacing: 0; text-transform: none; color: var(--ink-2);
++  border-bottom: 1px solid var(--border); white-space: nowrap; background: var(--surface-2);
++}
++.table td { padding: 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
++/* Rows sit 16px in from the card's edges; 24px between columns. */
++.table th:first-child, .table td:first-child { padding-left: 16px; }
++.table th:last-child, .table td:last-child { padding-right: 16px; }
+ .table tbody tr:last-child td { border-bottom: none; }
+ .table tbody tr.clickable { cursor: pointer; }
+-.table tbody tr:hover > td { background: #f9f7f2; }
+-.table tbody tr.clickable:hover > td { background: #f3f0e7; }
++.table tbody tr:hover > td { background: var(--surface-2); }
++.table tbody tr.clickable:hover > td { background: var(--hover); }
+ .table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+ .table .strong { font-weight: 600; }
+ .table .dim { color: var(--ink-3); }
++/* The first cell names the record: ink, semibold, underlined when its row is hovered. */
++.table tbody tr.clickable:hover > td:first-child .strong,
++.table tbody tr.clickable:hover > td.strong:first-child,
++.table tbody tr.clickable:hover > td:first-child > .id { text-decoration: underline; text-underline-offset: 3px; }
+ .table td.row-actions { text-align: right; white-space: nowrap; }
+-.table tfoot td { font-weight: 650; border-top: 1px solid var(--border-strong); border-bottom: none; background: #faf8f3; }
+-.empty { padding: 28px; text-align: center; color: var(--ink-3); }
++/* Row actions stay quiet: text buttons with no outline. The ghost ones — Delete,
++   Edit, Discuss… — show when the row is hovered or focused on a desktop, and
++   are always there on touch screens. */
++.table td.row-actions .btn { border-color: transparent; background: transparent; color: var(--link); font-weight: 500; }
++.table td.row-actions .btn:hover { background: var(--hover); }
++.table td.row-actions .btn.ghost { color: var(--ink-3); }
++.table td.row-actions .btn.ghost:hover { color: var(--ink); }
++.table td.row-actions .btn.danger { color: var(--danger-ink); }
++@media (hover: hover) and (pointer: fine) {
++  .table tbody td.row-actions .btn.ghost { opacity: 0; transition: opacity 0.15s, background-color 0.15s, color 0.15s; }
++  .table tbody tr:hover td.row-actions .btn.ghost,
++  .table tbody tr:focus-within td.row-actions .btn.ghost { opacity: 1; }
++}
++.table tfoot td { font-weight: 600; border-top: 1px solid var(--border-strong); border-bottom: none; background: var(--surface-2); }
++.empty { padding: 32px; text-align: center; color: var(--ink-3); }
+ 
+ /* ---- badges ----------------------------------------------------------------- */
+-.badge {
+-  display: inline-flex; align-items: center; gap: 5px; padding: 2.5px 8px; border-radius: 999px;
+-  font-family: var(--font-mono); font-size: 10.5px; font-weight: 500; letter-spacing: 0.03em; white-space: nowrap;
+-}
+-.badge.ok { background: var(--ok-bg); color: var(--ok-ink); }
+-.badge.warn { background: var(--warn-bg); color: var(--warn-ink); }
+-.badge.danger { background: var(--danger-bg); color: var(--danger-ink); }
+-.badge.info { background: var(--info-bg); color: var(--info-ink); }
+-.badge.muted { background: var(--muted-bg); color: var(--muted-ink); }
+-.badge.accent { background: var(--accent-soft); color: var(--accent-hover); }
++/* A 22px pill: a 6px dot in the tone's colour, then the label, Geist 12/500 in
++   sentence case — never capitals, never mono. */
++.badge, .score-chip {
++  display: inline-block; vertical-align: middle; height: 22px; padding: 0 8px 0 20px; border-radius: var(--radius-pill);
++  font-family: var(--font-sans); font-size: var(--text-xs); line-height: 22px; font-weight: 500;
++  letter-spacing: 0; text-transform: none; white-space: nowrap; font-variant-numeric: tabular-nums;
++  color: var(--muted-ink);
++  background: radial-gradient(circle closest-side, currentColor 94%, transparent) 8px 50% / 6px 6px no-repeat var(--muted-bg);
++}
++.badge::first-letter { text-transform: uppercase; }
++.badge.ok { color: var(--ok-ink); background-color: var(--ok-bg); }
++.badge.warn { color: var(--warn-ink); background-color: var(--warn-bg); }
++.badge.danger { color: var(--danger-ink); background-color: var(--danger-bg); }
++.badge.info { color: var(--info-ink); background-color: var(--info-bg); }
++.badge.muted { color: var(--muted-ink); background-color: var(--muted-bg); }
++.badge.accent { color: var(--ink); background-color: var(--accent-soft); }
+ 
+ /* ---- buttons ---------------------------------------------------------------- */
++/* 36px tall (40px on touch), 14/500, radius 8. Primary: ink fill, one per view.
++   Secondary: white with the strong outline. Ghost: no border, link colour.
++   Danger: white with danger text and border. */
+ .btn {
+-  display: inline-flex; align-items: center; gap: 7px; padding: 7px 13px; border-radius: 8px;
+-  border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink);
+-  font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit; line-height: 1.25;
+-  min-height: 34px; transition: background-color 0.15s, border-color 0.15s, color 0.15s;
++  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--control-h); padding: 7px 14px;
++  border-radius: 8px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink);
++  font-family: inherit; font-size: var(--text-md); line-height: var(--lh-md); font-weight: 500; cursor: pointer;
++  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+ }
+-.btn:hover { background: #f2f0e9; }
+-.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 1px 2px rgba(14, 53, 64, 0.25); }
++.btn:hover { background: var(--hover); }
++.btn.primary { background: var(--ink); border-color: var(--ink); color: #fff; }
+ .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+-.btn.danger { background: var(--surface); border-color: #ecc4bf; color: var(--danger-ink); }
++.btn.danger { background: var(--surface); border-color: var(--danger-ink); color: var(--danger-ink); }
+ .btn.danger:hover { background: var(--danger-bg); }
+-.btn.small { padding: 4px 9px; font-size: 12px; border-radius: 7px; min-height: 28px; }
+-.btn.ghost { border-color: transparent; background: transparent; color: var(--ink-2); }
+-.btn.ghost:hover { background: var(--muted-bg); }
+-.btn:disabled { opacity: 0.55; cursor: not-allowed; }
++.btn.small { min-height: 30px; padding: 5px 10px; gap: 6px; font-size: var(--text-sm); line-height: var(--lh-sm); border-radius: var(--radius-sm); }
++.btn.ghost { border-color: transparent; background: transparent; color: var(--link); }
++.btn.ghost:hover { background: var(--hover); }
++.btn:disabled { opacity: 0.5; cursor: not-allowed; }
++/* A square button holding only an icon, like the page header's "?". */
++.btn.icon-only { width: var(--control-h); padding: 0; flex: none; }
+ 
+ /* ---- forms ------------------------------------------------------------------ */
+-.field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+-.field > label { font-size: 12px; font-weight: 650; color: var(--ink-2); }
+-.field .hint { font-size: 11.5px; color: var(--ink-3); }
++.field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
++.field > label { font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: 500; color: var(--ink-2); }
++.field .hint { font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ink-3); }
+ .input, select.input, textarea.input {
+-  width: 100%; padding: 7.5px 10px; border: 1px solid var(--border-strong); border-radius: 8px;
+-  font-size: 13px; font-family: inherit; color: var(--ink); background: var(--surface); min-height: 34px;
+-}
+-.input:focus { outline: 2px solid rgba(14, 53, 64, 0.3); outline-offset: 0; border-color: var(--accent); }
+-textarea.input { resize: vertical; min-height: 58px; }
+-.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
++  width: 100%; min-height: var(--control-h); padding: 7px 12px; border: 1px solid var(--border-strong); border-radius: 8px;
++  font-size: var(--text-md); line-height: var(--lh-md); font-family: inherit; color: var(--ink); background: var(--surface);
++}
++.input::placeholder { color: var(--ink-3); opacity: 1; }
++/* Focus: a 2px ring in the link colour (the border plus a 1px outline). */
++.input:focus { outline: 1px solid var(--link); outline-offset: 0; border-color: var(--link); }
++textarea.input { resize: vertical; min-height: 60px; }
++.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+ .form-grid .full { grid-column: 1 / -1; }
+-.form-error { color: var(--danger-ink); font-size: 12.5px; margin: 2px 0 10px; }
+-.form-ok { color: var(--ok-ink, #1d6b3a); font-size: 12.5px; margin: 2px 0 10px; }
++.form-error { color: var(--danger-ink); font-size: var(--text-sm); line-height: var(--lh-sm); margin: 2px 0 12px; }
++.form-ok { color: var(--ok-ink); font-size: var(--text-sm); line-height: var(--lh-sm); margin: 2px 0 12px; }
+ .searchbox { position: relative; }
+-.searchbox .input { padding-left: 30px; width: 220px; }
+-.searchbox .icon { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: var(--ink-3); }
++.searchbox .input { padding-left: 32px; width: 280px; max-width: 320px; }
++.searchbox .icon { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--ink-3); }
+ 
+ /* ---- modal ------------------------------------------------------------------ */
+ .overlay {
+   position: fixed; inset: 0; background: rgba(14, 53, 64, 0.45); display: grid;
+   place-items: center; padding: 24px; z-index: 40; overflow-y: auto;
+ }
+-.modal { background: var(--surface); border-radius: 12px; box-shadow: var(--shadow-lg); width: 100%; max-width: 540px; max-height: calc(100vh - 48px); display: flex; flex-direction: column; overflow: hidden; }
++.modal { background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); width: 100%; max-width: 540px; max-height: calc(100vh - 48px); display: flex; flex-direction: column; overflow: hidden; }
+ .modal.lg { max-width: 780px; }
+-.modal-head { display: flex; align-items: center; justify-content: space-between; padding: 15px 18px 12px; border-bottom: 1px solid var(--border); }
+-.modal-head h2 { font-family: var(--font-serif); font-size: 16.5px; font-weight: 600; }
++.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--border); }
++.modal-head h2 { font-family: var(--font-serif); font-size: var(--text-xl); line-height: var(--lh-xl); font-weight: 600; }
+ .modal-head .icon-btn { color: var(--ink-3); }
+-.modal-head .icon-btn:hover { background: var(--muted-bg); color: var(--ink); }
+-.modal-body { padding: 16px 18px 4px; overflow-y: auto; }
+-.modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px 16px; border-top: 1px solid var(--border); }
++.modal-head .icon-btn:hover { background: var(--hover); color: var(--ink); }
++.modal-body { padding: 20px 20px 4px; overflow-y: auto; }
++.modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid var(--border); }
+ .modal-body form > .modal-foot:last-child { position: sticky; bottom: 0; z-index: 1; background: var(--surface); }
+ .modal-body form > .modal-foot:last-child::before {
+-  content: ''; position: absolute; inset: -8px -18px 0; z-index: -1;
++  content: ''; position: absolute; inset: -8px -20px 0; z-index: -1;
+   background: var(--surface); border-top: 1px solid var(--border);
+ }
+ 
+ /* ---- dashboard -------------------------------------------------------------- */
+-.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 12px; margin-bottom: 14px; }
++.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
+ .stat-grid.kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+-.stat { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 13px 15px; }
+-.stat .label { font-size: 12px; color: var(--ink-2); font-weight: 550; }
+-.stat .value { font-family: var(--font-mono); font-size: 20px; font-weight: 500; margin-top: 5px; letter-spacing: -0.01em; }
+-.stat .sub { font-size: 11.5px; color: var(--ink-3); margin-top: 3px; }
+-.stat.alert { border-color: #f0c9c4; }
++.stat { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow); padding: 20px; }
++.stat .label { font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ink-2); font-weight: 500; }
++/* KPI figures: Geist 26/30, 600, tabular — not monospace. */
++.stat .value { font-family: var(--font-sans); font-size: var(--text-kpi); line-height: var(--lh-kpi); font-weight: 600; margin-top: 8px; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
++.stat .sub { font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ink-3); margin-top: 4px; }
++.stat.alert { border-color: #efc4be; }
+ .stat.alert .value { color: var(--danger-ink); }
+ /* Headline tiles open the page behind them. */
+-.stat-link { display: block; color: inherit; transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s; }
+-.stat-link:hover { border-color: var(--border-strong); box-shadow: 0 4px 14px rgba(14, 53, 64, 0.1); transform: translateY(-1px); }
++.stat-link { display: block; color: inherit; transition: border-color 0.15s, background-color 0.15s; }
++.stat-link:hover { border-color: var(--border-strong); }
+ .stat-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+ .stat-icon {
+-  display: grid; place-items: center; flex: none; width: 28px; height: 28px; margin: -3px -3px 0 0;
+-  border-radius: 8px; background: var(--info-bg); color: var(--info-ink);
++  display: grid; place-items: center; flex: none; width: 28px; height: 28px; margin: -4px -4px 0 0;
++  border-radius: 8px; background: var(--surface-2); color: var(--ink-3);
+ }
+ .stat.alert .stat-icon { background: var(--danger-bg); color: var(--danger-ink); }
+-.kpis .value { font-size: 22px; }
++.kpis .value { font-size: var(--text-kpi); }
+ /* Two columns that stack independently, so a short list never leaves a tall
+    empty card beside a chart. The tracks are minmax(0, …): a chart's SVG would
+    otherwise hold its column open at its first-drawn width, which pushed the
+    page wider than a phone; at 0 the chart's ResizeObserver redraws it to fit. */
+-.dash-columns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+-.dash-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
++.dash-columns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
++.dash-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+ .card-title-main { display: inline-flex; align-items: center; gap: 8px; }
+ .card-title-main .icon { color: var(--ink-3); }
+-.card-link { font-size: 12px; font-weight: 600; white-space: nowrap; }
++.card-link { font-size: var(--text-sm); font-weight: 500; white-space: nowrap; }
+ /* A chart leads with what it says, so the bars are there to back it up. */
+-.chart-headline { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; margin: -2px 0 6px; }
+-.chart-headline .big { font-family: var(--font-mono); font-size: 22px; font-weight: 500; letter-spacing: -0.01em; }
+-.chart-headline .note { font-size: 12.5px; color: var(--ink-2); }
++.chart-headline { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; margin: -2px 0 8px; }
++.chart-headline .big { font-family: var(--font-sans); font-size: var(--text-xl); line-height: var(--lh-xl); font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
++.chart-headline .note { font-size: var(--text-sm); color: var(--ink-2); }
+ .chart-wrap { position: relative; }
+ .chart-tip {
+-  position: absolute; background: var(--ink); color: var(--bg); font-size: 12px; padding: 7px 10px;
++  position: absolute; background: var(--ink); color: var(--bg); font-size: var(--text-xs); padding: 8px 12px;
+   border-radius: 8px; pointer-events: none; box-shadow: var(--shadow-lg); white-space: nowrap;
+   transform: translate(-50%, calc(-100% - 10px)); z-index: 5;
+ }
+-.chart-tip .v { font-family: var(--font-mono); font-weight: 500; font-size: 13px; }
++.chart-tip .v { font-family: var(--font-sans); font-weight: 600; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+ .chart-tip .l { color: var(--sidebar-ink); }
+ .mini-list { list-style: none; margin: 0; padding: 0; }
+-.mini-list li { display: flex; justify-content: space-between; gap: 10px; padding: 7.5px 0; border-bottom: 1px solid var(--border); font-size: 12.5px; align-items: center; }
++.mini-list li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: var(--text-md); align-items: center; }
+ .mini-list li:last-child { border-bottom: none; }
+ .mini-list .who { min-width: 0; }
+ .mini-list .who .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+-.mini-list .who .s { color: var(--ink-3); font-size: 11.5px; margin-top: 1px; }
++.mini-list .who .s { color: var(--ink-3); font-size: var(--text-sm); line-height: var(--lh-sm); margin-top: 2px; }
+ .mini-list .num { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
+ 
+ /* ---- tabs ------------------------------------------------------------------- */
+-/* A long row of tabs slides sideways on a phone rather than pushing the page wider. */
+-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 14px; overflow-x: auto; scrollbar-width: none; }
++/* Underline tabs; the selected one in the link colour. A long row slides
++   sideways on a phone rather than pushing the page wider. */
++.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; overflow-x: auto; scrollbar-width: none; }
+ .tabs::-webkit-scrollbar { display: none; }
+ .tabs button, .tabs a { flex: none; white-space: nowrap; }
+ .tabs button, .tabs a {
+-  border: none; background: none; padding: 8px 14px 9px; font-size: 13px; font-weight: 600;
++  border: none; background: none; padding: 10px 12px; font-size: var(--text-md); line-height: var(--lh-md); font-weight: 500;
+   color: var(--ink-2); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; font-family: inherit;
+ }
+ .tabs button:hover, .tabs a:hover { color: var(--ink); }
+-.tabs button.active, .tabs a.active { color: var(--accent); border-bottom-color: var(--accent); }
++.tabs button.active, .tabs a.active { color: var(--link); border-bottom-color: var(--link); font-weight: 600; }
+ 
+ /* ---- login ------------------------------------------------------------------ */
+ .login-page { min-height: 100vh; display: grid; place-items: center; background: var(--sidebar); padding: 20px; }
+ .login-card {
+-  background: var(--surface); border-radius: 14px; box-shadow: var(--shadow-lg); overflow: hidden;
+-  width: 100%; max-width: 390px; padding: 0 32px 28px; border-top: 4px solid var(--sand);
++  background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); overflow: hidden;
++  width: 100%; max-width: 400px; padding: 0 32px 32px; border-top: 4px solid var(--sand);
+ }
+ /* The logo is only legible on a dark ground (Settings → Brand), so the card
+    opens with a band of ink — a shade off the page, so the card still reads. */
+-.login-brand { text-align: center; margin: 0 -32px 24px; padding: 28px 32px 20px; background: var(--sidebar-hover); }
+-.login-brand .brand-logo { width: 230px; max-width: 100%; height: auto; margin: 0 auto 10px; }
++.login-brand { text-align: center; margin: 0 -32px 24px; padding: 32px 32px 24px; background: var(--accent-hover); }
++.login-brand .brand-logo { width: 230px; max-width: 100%; height: auto; margin: 0 auto 12px; }
+ .login-brand .brand-sub {
+-  font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.26em;
+-  text-transform: uppercase; color: var(--sidebar-ink);
++  font-family: var(--font-sans); font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: 500;
++  letter-spacing: 0; color: var(--sidebar-ink); margin-top: 0;
+ }
+ 
+ /* ---- misc ------------------------------------------------------------------- */
+ .splash { min-height: 100vh; display: grid; place-items: center; color: var(--ink-3); }
+ .muted { color: var(--ink-3); }
+-.small { font-size: 12.5px; }
+-.filters-row { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
++.small { font-size: var(--text-sm); line-height: var(--lh-sm); }
++.filters-row { display: flex; gap: 8px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }
+ .filters-row .input { width: auto; }
+ .line-items-table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+-.line-items-table th { text-align: left; font-family: var(--font-mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-3); font-weight: 500; padding: 4px 6px 6px; }
+-.line-items-table td { padding: 3px 6px 3px 0; }
+-.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; font-size: 13px; margin-bottom: 12px; }
+-.kv dt { color: var(--ink-3); }
+-.kv dd { margin: 0; font-weight: 550; }
+-.section-label { font-family: var(--font-mono); font-size: 10.5px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-3); margin: 16px 0 8px; }
+-.total-row { display: flex; justify-content: flex-end; gap: 24px; font-size: 14px; padding: 10px 6px 2px; font-weight: 650; }
++.line-items-table th { text-align: left; font-family: var(--font-sans); font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--ink-2); padding: 0 8px 6px 0; }
++.line-items-table td { padding: 4px 8px 4px 0; }
++/* A grade code (ARG-B) shows in full in its select (not on a phone, where the
++   row is already wider than the sheet). */
++@media (min-width: 921px) {
++  .line-items-table select.input { min-width: 104px; }
++}
++.line-items-table + .btn { margin-bottom: 16px; }
++.kv { display: grid; grid-template-columns: auto 1fr; gap: 8px 20px; font-size: var(--text-md); line-height: var(--lh-md); margin-bottom: 16px; font-variant-numeric: tabular-nums; }
++.kv dt { color: var(--ink-2); }
++.kv dd { margin: 0; font-weight: 500; }
++/* Section titles inside a page or modal: Geist 15/600 in sentence case (they
++   were letter-spaced mono capitals). */
++.section-label { font-family: var(--font-sans); font-size: var(--text-title); line-height: var(--lh-title); font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ink); margin: 24px 0 8px; }
++.total-row { display: flex; justify-content: flex-end; gap: 24px; font-size: var(--text-lg); line-height: var(--lh-lg); padding: 12px 8px 4px; font-weight: 600; font-variant-numeric: tabular-nums; }
+ 
+ /* ---- samples ---------------------------------------------------------------- */
+-.stepper { display: flex; gap: 0; margin: 2px 0 12px; }
+-.stepper .step { flex: 1; position: relative; text-align: center; padding-top: 14px; }
++.stepper { display: flex; gap: 0; margin: 4px 0 16px; }
++.stepper .step { flex: 1; position: relative; text-align: center; padding-top: 16px; }
+ .stepper .step span {
+-  font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em;
+-  text-transform: uppercase; color: var(--ink-3);
++  display: block; font-family: var(--font-sans); font-size: var(--text-xs); line-height: var(--lh-xs);
++  letter-spacing: 0; text-transform: none; color: var(--ink-3);
+ }
++.stepper .step span::first-letter { text-transform: uppercase; }
+ .stepper .step i {
+   position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+   width: 10px; height: 10px; border-radius: 50%; background: var(--surface);
+@@ -322,48 +418,47 @@ textarea.input { resize: vertical; min-height: 58px; }
+   height: 2px; background: var(--border);
+ }
+ .stepper .step:first-child::before { display: none; }
+-.stepper .step.done i, .stepper .step.current i { background: var(--accent); border-color: var(--accent); }
+-.stepper .step.done::before, .stepper .step.current::before { background: var(--accent); }
++.stepper .step.done i, .stepper .step.current i { background: var(--ink); border-color: var(--ink); }
++.stepper .step.done::before, .stepper .step.current::before { background: var(--ink); }
+ .stepper .step.done span, .stepper .step.current span { color: var(--ink); }
+-.stepper .step.current span { font-weight: 700; }
++.stepper .step.current span { font-weight: 600; }
+ .stepper .step.rejected i { background: var(--danger-ink); border-color: var(--danger-ink); }
+ .stepper .step.rejected::before { background: var(--danger-ink); }
+-.stepper .step.rejected span { color: var(--danger-ink); font-weight: 700; }
+-.table tbody tr.row-overdue td { background: var(--danger-bg); }
+-.table tbody tr.row-overdue.clickable:hover td { background: #f6ded9; }
+-.table tbody tr.row-overdue td:first-child { box-shadow: inset 3px 0 0 var(--danger-ink); }
++.stepper .step.rejected span { color: var(--danger-ink); font-weight: 600; }
++/* Overdue rows are no longer tinted: the lateness is a danger badge in the
++   status cell. The row-overdue class stays in the markup. */
+ 
+ /* ---- budgets & meters ------------------------------------------------------- */
+-.budget-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px 18px; }
+-.budget-head { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; font-weight: 650; margin-bottom: 6px; gap: 6px; }
+-.meter { height: 8px; border-radius: 99px; background: #e6e9e4; overflow: hidden; }
++.budget-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px 20px; }
++.budget-head { display: flex; justify-content: space-between; align-items: center; font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: 600; margin-bottom: 8px; gap: 8px; }
++.meter { height: 8px; border-radius: 99px; background: var(--muted-bg); overflow: hidden; }
+ .meter i { display: block; height: 100%; border-radius: 99px; background: var(--chart); }
+ .meter.warn { background: var(--warn-bg); }
+ .meter.warn i { background: #b08d45; }
+ .meter.over { background: var(--danger-bg); }
+ .meter.over i { background: var(--danger-ink); }
+-.budget-nums { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; margin-top: 5px; color: var(--ink-2); flex-wrap: wrap; }
+-.policy-note { margin-bottom: 12px; font-size: 12.5px; color: var(--ink-2); }
+-.policy-note summary { cursor: pointer; font-weight: 650; color: var(--ink-2); }
++.budget-nums { display: flex; justify-content: space-between; gap: 8px; font-size: var(--text-xs); line-height: var(--lh-xs); margin-top: 6px; color: var(--ink-2); flex-wrap: wrap; font-variant-numeric: tabular-nums; }
++.policy-note { margin-bottom: 12px; font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ink-2); }
++.policy-note summary { cursor: pointer; font-weight: 600; color: var(--ink-2); }
+ .policy-note ul, .policy-note ol { margin: 8px 0 0; padding-left: 20px; line-height: 1.7; }
+ 
+ /* ---- menus ------------------------------------------------------------------ */
+ .menu { position: relative; }
+ .menu > summary { list-style: none; }
+ .menu > summary::-webkit-details-marker { display: none; }
+-.menu[open] > summary { background: #f2f0e9; }
++.menu[open] > summary { background: var(--hover); }
+ .menu-panel {
+   position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; width: 310px; padding: 6px;
+-  background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-lg);
++  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-lg);
+ }
+-.menu-item { display: block; padding: 8px 10px; border-radius: 7px; color: var(--ink); }
+-.menu-item:hover { background: var(--accent-soft); }
+-.menu-item .t { display: block; font-weight: 600; }
+-.menu-item .s { display: block; margin-top: 1px; font-size: 11.5px; line-height: 1.4; color: var(--ink-3); }
++.menu-item { display: block; padding: 8px 12px; border-radius: var(--radius-sm); color: var(--ink); }
++.menu-item:hover { background: var(--hover); }
++.menu-item .t { display: block; font-weight: 500; }
++.menu-item .s { display: block; margin-top: 2px; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--ink-3); }
+ 
+ /* ---- keyboard focus --------------------------------------------------------- */
+ /* Anyone moving through the app with the keyboard can always see where they are. */
+-:focus-visible { outline: 2px solid var(--chart); outline-offset: 2px; }
++:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+ .sidebar :focus-visible, .topbar :focus-visible { outline-color: var(--sand); }
+ @media (prefers-reduced-motion: reduce) {
+   *, *::before, *::after { transition: none !important; }
+@@ -382,11 +477,11 @@ textarea.input { resize: vertical; min-height: 58px; }
+   .shell { flex-direction: column; }
+   .topbar {
+     display: flex; align-items: center; gap: 8px; position: sticky; top: 0; z-index: 25;
+-    height: 54px; padding: 0 10px; background: var(--sidebar); box-shadow: 0 1px 3px rgba(14, 53, 64, 0.25);
++    height: 56px; padding: 0 8px; background: var(--sidebar);
+   }
+   .topbar-menu {
+-    display: grid; place-items: center; width: 42px; height: 42px; border: none; border-radius: 9px;
+-    background: transparent; color: var(--sidebar-ink-strong); cursor: pointer;
++    display: grid; place-items: center; width: 44px; height: 44px; border: none; border-radius: 10px;
++    background: transparent; color: #fff; cursor: pointer;
+   }
+   .topbar-menu:hover { background: var(--sidebar-hover); }
+   .topbar-logo { height: 28px; width: auto; }
+@@ -395,27 +490,35 @@ textarea.input { resize: vertical; min-height: 58px; }
+     transform: translateX(-100%); transition: transform 0.2s ease;
+   }
+   .sidebar.open { transform: translateX(0); box-shadow: var(--shadow-lg); }
+-  .brand { position: relative; padding-right: 52px; }
+-  .sidebar-close { display: grid; position: absolute; top: 14px; right: 10px; width: 38px; height: 38px; }
++  .brand { position: relative; padding-right: 56px; }
++  .sidebar-close { display: grid; position: absolute; top: 12px; right: 8px; width: 40px; height: 40px; }
+   .scrim { display: block; position: fixed; inset: 0; z-index: 29; background: rgba(14, 53, 64, 0.5); }
+-  .nav a, .nav-toggle { padding: 10px; }
+-  .main { padding: 16px 14px 32px; }
++  /* The drawer: 40px rows for thumbs, and still room for the name at its foot. */
++  .brand { padding-top: 16px; }
++  .nav-section { margin-top: 16px; }
++  .nav a, .nav-toggle { min-height: 40px; }
++  .main { padding: 16px 16px 32px; }
+   .form-grid { grid-template-columns: 1fr; }
+   /* One column: each card takes its place from its `order` (Dashboard.jsx). */
+   .dash-columns { display: flex; flex-direction: column; align-items: stretch; }
+   .dash-col { display: contents; }
+   .stat-grid.kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+-  .page-header h1 { font-size: 20px; }
+-  /* 16px text stops phones zooming in on a field; bigger buttons for thumbs. */
+-  .input, select.input, textarea.input { font-size: 16px; }
++  .stat { padding: 16px; }
++  .page-header h1 { font-size: 22px; line-height: 28px; }
++  /* 16px text stops phones zooming in on a field; 40px controls for thumbs. */
++  .input, select.input, textarea.input { font-size: 16px; min-height: 40px; }
+   .btn { min-height: 40px; }
+-  .btn.small { min-height: 34px; padding: 6px 11px; }
++  .btn.small { min-height: 36px; padding: 8px 12px; }
++  .btn.icon-only { width: 40px; }
++  /* A page's own search takes a full row under its buttons. */
++  .page-actions .searchbox { flex: 1 1 100%; order: 1; }
++  .page-actions .searchbox .input { width: 100%; max-width: none; }
+   .menu[open] { flex-basis: 100%; }
+-  .menu-panel { position: static; width: auto; margin-top: 6px; box-shadow: var(--shadow); }
++  .menu-panel { position: static; width: auto; margin-top: 6px; box-shadow: none; }
+   /* Forms open as a sheet from the bottom of the screen, buttons full width. */
+   .overlay { padding: 0; place-items: end stretch; }
+   .modal, .modal.lg { max-width: none; max-height: 94vh; max-height: 94dvh; border-radius: 16px 16px 0 0; }
+-  .modal-body { padding: 14px 16px 4px; }
++  .modal-body { padding: 16px 16px 4px; }
+   .modal-body form > .modal-foot:last-child::before { inset: -8px -16px 0; }
+   .modal-foot { flex-wrap: wrap; }
+   .modal-foot .btn { flex: 1 1 auto; justify-content: center; white-space: nowrap; }
+@@ -423,23 +526,24 @@ textarea.input { resize: vertical; min-height: 58px; }
+ 
+ /* ---- document generation (Documents module) -------------------------------- */
+ .doc-meta {
+-  display: flex; flex-wrap: wrap; gap: 18px 28px;
+-  padding: 12px 14px; margin-bottom: 4px;
+-  background: #faf8f3; border: 1px solid var(--border); border-radius: var(--radius);
++  display: flex; flex-wrap: wrap; gap: 16px 32px;
++  padding: 12px 16px; margin-bottom: 4px;
++  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md);
+ }
+-.doc-meta > div { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+-.doc-meta .muted { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-3); }
++.doc-meta > div { display: flex; flex-direction: column; gap: 2px; font-size: var(--text-md); }
++/* The field names in the strip: small labels, not capitals. */
++.doc-meta .muted { font-size: var(--text-xs); line-height: var(--lh-xs); font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--ink-2); }
+ /* Tall enough to read the letterhead and the first table rows without scrolling. */
+ .doc-preview {
+   width: 100%; height: 520px; margin-top: 8px;
+-  border: 1px solid var(--border); border-radius: var(--radius); background: #fff;
++  border: 1px solid var(--border); border-radius: var(--radius-md); background: #fff;
+ }
+ .doc-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+ 
+ /* ---- Settings → Brand ------------------------------------------------------ */
+-.card.pad { padding: 16px 18px; margin-bottom: 14px; }
+-.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-top: 10px; }
+-.swatch { display: flex; gap: 10px; align-items: flex-start; }
++.card.pad { padding: 20px; margin-bottom: 16px; }
++.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-top: 12px; }
++.swatch { display: flex; gap: 12px; align-items: flex-start; }
+ .swatch-chip {
+   width: 56px; height: 56px; flex: none; border-radius: 8px;
+   border: 1px solid var(--border); position: relative;
+@@ -448,81 +552,83 @@ textarea.input { resize: vertical; min-height: 58px; }
+    read as nine interchangeable colours. */
+ .swatch-accent {
+   position: absolute; bottom: 4px; left: 0; right: 0; text-align: center;
+-  font-size: 8px; letter-spacing: 0.08em; text-transform: uppercase;
++  font-size: 11px; line-height: 14px; font-weight: 500; letter-spacing: 0; text-transform: none;
+ }
++.swatch-accent::first-letter { text-transform: uppercase; }
+ .swatch-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+-.swatch-meta code { font-size: 12px; font-weight: 600; }
+-.swatch-meta .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11px; color: var(--ink-3); }
++.swatch-meta code { font-size: var(--text-xs); font-weight: 600; }
++.swatch-meta .mono { font-family: var(--font-sans); font-size: var(--text-xs); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+ /* The mark needs a dark ground — previewing it on anything else would be a lie. */
+ .logo-preview {
+-  padding: 22px; border-radius: var(--radius); margin: 8px 0 14px;
++  padding: 24px; border-radius: var(--radius-md); margin: 8px 0 16px;
+   display: flex; align-items: center; justify-content: center;
+ }
+ .footer-sample {
+-  font-size: 12px; padding: 8px 10px; background: #faf8f3;
+-  border: 1px solid var(--border); border-radius: 6px; margin: 4px 0 0;
++  font-size: var(--text-xs); padding: 8px 12px; background: var(--surface-2);
++  border: 1px solid var(--border); border-radius: var(--radius-sm); margin: 4px 0 0;
+ }
+ .color-row { display: flex; gap: 8px; align-items: center; }
+-.color-input { width: 38px; height: 32px; padding: 2px; border: 1px solid var(--border); border-radius: 6px; background: none; }
+-.input.mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
++.color-input { width: 40px; height: 36px; padding: 2px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: none; }
++.input.mono { font-family: var(--font-sans); font-variant-numeric: tabular-nums; }
+ 
+ /* ---- document register ------------------------------------------------------ */
+ .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+-.filters .search { flex: 1 1 220px; min-width: 180px; }
++.filters .search { flex: 1 1 220px; min-width: 180px; max-width: 320px; }
+ .filters .select, .filters .input { flex: 0 1 160px; min-width: 130px; }
+-.btn.small.danger { color: var(--danger-ink); border-color: #ecc4bf; }
++.btn.small.danger { color: var(--danger-ink); border-color: var(--danger-ink); }
+ /* A voided document stays in the register — it must not read as a live one. */
+ .table tbody tr.voided td { color: var(--ink-3); }
+ .table tbody tr.voided td.strong { text-decoration: line-through; }
+ 
+ /* ---- asset locker ------------------------------------------------------------ */
+-.locker-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 20px 0 10px; }
+-.locker-head h2 { font-family: var(--font-serif); font-size: 16px; font-weight: 600; display: flex; align-items: baseline; gap: 8px; }
+-.locker-head .count { font-family: var(--font-mono); font-size: 12px; font-weight: 500; color: var(--ink-3); }
+-.table .cell-sub { font-size: 11.5px; color: var(--ink-3); margin-top: 2px; }
++/* A page's own sections: serif 20/26, with a quiet count or line beside. */
++.locker-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 24px 0 12px; }
++.locker-head h2 { font-family: var(--font-serif); font-size: var(--text-xl); line-height: var(--lh-xl); font-weight: 600; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
++.locker-head .count { font-family: var(--font-sans); font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: 400; color: var(--ink-3); font-variant-numeric: tabular-nums; }
++.table .cell-sub { font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ink-3); margin-top: 2px; }
+ .locker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+ .locker-links { list-style: none; margin: 0; padding: 0; }
+-.locker-links li { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--border); }
++.locker-links li { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+ .locker-links li:first-child { padding-top: 0; }
+ .locker-links li:last-child { border-bottom: none; padding-bottom: 0; }
+ .locker-links .body { min-width: 0; flex: 1; }
+-.locker-links a.title { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; font-weight: 600; }
++.locker-links a.title { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-weight: 600; }
+ .locker-links a.title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ .locker-links a.title:hover span { text-decoration: underline; }
+ .locker-links a.title .icon { flex: none; color: var(--ink-3); }
+-.locker-links .meta { font-size: 11.5px; color: var(--ink-3); margin-top: 2px; overflow-wrap: anywhere; }
+-.locker-links .notes { font-size: 12px; color: var(--ink-2); margin-top: 3px; overflow-wrap: anywhere; }
++.locker-links .meta { font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--ink-3); margin-top: 2px; overflow-wrap: anywhere; }
++.locker-links .notes { font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ink-2); margin-top: 4px; overflow-wrap: anywhere; }
+ .locker-links .actions { display: flex; flex: none; }
+-.form-note { font-size: 12px; color: var(--ink-3); margin: 0 0 10px; }
++.form-note { font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ink-3); margin: 0 0 12px; }
+ 
+ /* ---- Leads & customers ------------------------------------------------------ */
+-.tabs .count { font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); margin-left: 4px; font-weight: 500; }
+-.late-text { color: var(--danger-ink) !important; font-weight: 600; }
+-.company-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 13px; }
+-.company-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 4px 0 12px; font-size: 13px; }
++.tabs .count { font-family: var(--font-sans); font-size: var(--text-xs); color: var(--ink-3); margin-left: 4px; font-weight: 500; font-variant-numeric: tabular-nums; }
++.late-text { color: var(--danger-ink) !important; font-weight: 500; }
++.company-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; font-size: var(--text-md); }
++.company-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 4px 0 16px; font-size: var(--text-md); }
+ .note-form { margin-bottom: 12px; }
+ .timeline { list-style: none; margin: 0; padding: 0; }
+-.timeline li { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
++.timeline li { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+ .timeline li:last-child { border-bottom: none; }
+-.tl-icon { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); margin-top: 1px; }
+-.timeline li.form .tl-icon { background: var(--info-bg); color: var(--info-ink); }
+-.timeline li.system .tl-icon { background: var(--muted-bg); color: var(--muted-ink); }
++.tl-icon { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--border); margin-top: 1px; }
++.timeline li.form .tl-icon { background: var(--info-bg); color: var(--info-ink); border-color: transparent; }
++.timeline li.system .tl-icon { background: var(--muted-bg); color: var(--muted-ink); border-color: transparent; }
+ .tl-body { flex: 1; min-width: 0; }
+-.tl-head { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+-.tl-kind { font-weight: 650; }
++.tl-head { display: flex; align-items: center; gap: 8px; font-size: var(--text-sm); line-height: var(--lh-sm); }
++.tl-kind { font-weight: 600; }
+ .tl-remove { margin-left: auto; padding: 0 6px; min-height: 22px; }
+-.tl-text { white-space: pre-wrap; font-size: 13px; margin-top: 2px; line-height: 1.45; }
++.tl-text { white-space: pre-wrap; font-size: var(--text-md); line-height: var(--lh-md); margin-top: 2px; }
+ 
+-/* ---- Settings → Notify ------------------------------------------------------ */
+-.banner.ok { background: var(--ok-bg); color: var(--ok-ink); border: 1px solid #cfdcc4; border-left: 4px solid var(--ok-ink); }
++/* ---- Settings → Notifications ----------------------------------------------- */
++.banner.ok { background: var(--ok-bg); color: var(--ok-ink); border: 1px solid #cfdcc4; }
+ .notify-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+ .field-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+-.check { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; font-size: 13px; cursor: pointer; }
++.check { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; font-size: var(--text-md); cursor: pointer; }
+ .check input { margin-top: 3px; }
+-.check-groups { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; }
+-.check-group-name { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-3); margin: 8px 0 2px; }
++.check-groups { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 20px; }
++.check-group-name { font-family: var(--font-sans); font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ink-2); margin: 12px 0 4px; }
+ .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+-.chip { font-size: 11.5px; padding: 2px 8px; border-radius: 99px; background: var(--muted-bg); color: var(--muted-ink); }
++.chip { font-size: var(--text-xs); line-height: var(--lh-xs); padding: 2px 8px; border-radius: 99px; background: var(--muted-bg); color: var(--muted-ink); }
+ @media (max-width: 920px) {
+   .notify-grid, .check-groups { grid-template-columns: 1fr; }
+ }
+@@ -530,69 +636,68 @@ textarea.input { resize: vertical; min-height: 58px; }
+ /* ---- marketing -------------------------------------------------------------- */
+ /* A tile's change against the month before. The color says better or worse;
+    the arrow and sign say which way, for anyone who cannot tell the two apart. */
+-.delta { font-weight: 600; }
++.delta { font-weight: 500; }
+ .delta.ok { color: var(--ok-ink); }
+ .delta.danger { color: var(--danger-ink); }
+-.delta.muted { color: var(--ink-3); font-weight: 500; }
++.delta.muted { color: var(--ink-3); font-weight: 400; }
+ .stat .meter { margin-top: 8px; }
+-.table .meter { margin-top: 5px; max-width: 140px; }
++.table .meter { margin-top: 6px; max-width: 140px; }
+ .nowrap, .report-links { white-space: nowrap; }
+-.report-links a + a { margin-left: 10px; }
++.report-links a + a { margin-left: 12px; }
+ 
+ /* ---- learning the system: page guides, Help, "Needs you" ------------------ */
+-.btn.help-btn { color: var(--ink-3); gap: 5px; }
++.btn.help-btn { color: var(--ink-2); gap: 6px; }
+ .btn.help-btn:hover { color: var(--ink); }
+-.guide-summary { margin: 0 0 10px; color: var(--ink-2); line-height: 1.5; }
+-.guide-steps, .guide-rules { margin: 0 0 6px; padding-left: 20px; line-height: 1.55; }
++.guide-summary { margin: 0 0 12px; color: var(--ink-2); line-height: 1.5; }
++.guide-steps, .guide-rules { margin: 0 0 8px; padding-left: 20px; line-height: 1.55; }
+ .guide-steps li, .guide-rules li { margin-bottom: 6px; }
+ .guide-rules li::marker { color: var(--ink-3); }
+-.help-head { margin: 22px 0 10px; }
+-.help-head h2 { font-family: var(--font-serif); font-size: 17px; font-weight: 600; }
++.help-head { margin: 24px 0 12px; }
++.help-head h2 { font-family: var(--font-serif); font-size: var(--text-xl); line-height: var(--lh-xl); font-weight: 600; }
+ .help-roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+-.help-role.mine { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset, var(--shadow); }
+-.help-toc { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+-.help-toc a { font-size: 12.5px; padding: 4px 10px; border-radius: 99px; background: var(--surface); border: 1px solid var(--border); color: var(--ink-2); }
+-.help-toc a:hover { border-color: var(--accent); color: var(--accent); }
+-.help-guides { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; margin-bottom: 6px; }
++.help-role.mine { border-color: var(--link); box-shadow: 0 0 0 1px var(--link) inset; }
++.help-toc { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
++.help-toc a { font-size: var(--text-sm); line-height: var(--lh-sm); padding: 4px 12px; border-radius: 99px; background: var(--surface); border: 1px solid var(--border); color: var(--ink-2); }
++.help-toc a:hover { border-color: var(--link); color: var(--link); }
++.help-guides { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; margin-bottom: 8px; }
+ .help-guide { scroll-margin-top: 16px; }
+-.help-dl { display: grid; grid-template-columns: minmax(150px, 220px) 1fr; gap: 10px 18px; margin: 0; font-size: 13px; line-height: 1.5; }
+-.help-dl dt { font-weight: 650; }
++.help-dl { display: grid; grid-template-columns: minmax(150px, 220px) 1fr; gap: 12px 20px; margin: 0; font-size: var(--text-md); line-height: 1.5; }
++.help-dl dt { font-weight: 600; }
+ .help-dl dd { margin: 0; color: var(--ink-2); }
+ #fixes, #glossary { scroll-margin-top: 16px; }
+ 
+-.needs-you { margin-bottom: 14px; }
+-.welcome-tip { display: flex; align-items: center; gap: 10px; padding: 9px 10px 9px 12px; margin-bottom: 12px; border-radius: 8px; background: var(--info-bg); color: var(--info-ink); font-size: 12.5px; }
++.needs-you { margin-bottom: 16px; }
++.welcome-tip { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 12px; margin-bottom: 12px; border-radius: 8px; background: var(--info-bg); color: var(--info-ink); font-size: var(--text-sm); line-height: var(--lh-sm); }
+ .welcome-tip > span { flex: 1; }
+ .welcome-tip .btn { color: var(--info-ink); }
+-.all-clear { display: flex; align-items: center; gap: 7px; margin: 2px 0 4px; color: var(--ok-ink); font-weight: 550; }
++.all-clear { display: flex; align-items: center; gap: 8px; margin: 2px 0 4px; color: var(--ok-ink); font-weight: 500; }
+ .task-list { list-style: none; margin: 0; padding: 0; }
+ .task-list li { border-bottom: 1px solid var(--border); }
+ .task-list li:last-child { border-bottom: none; }
+-.task-list a { display: flex; align-items: center; gap: 12px; padding: 9px 4px; color: var(--ink); border-radius: 6px; }
+-.task-list a:hover { background: #f5f3ec; }
++.task-list a { display: flex; align-items: center; gap: 12px; padding: 12px 4px; color: var(--ink); border-radius: var(--radius-sm); }
++.task-list a:hover { background: var(--hover); }
+ .task-list a > .icon { color: var(--ink-3); flex: none; }
+-.task-count { font-family: var(--font-mono); font-size: 16px; font-weight: 500; min-width: 26px; text-align: right; color: var(--accent); }
++.task-count { font-family: var(--font-sans); font-size: var(--text-lg); line-height: var(--lh-lg); font-weight: 600; font-variant-numeric: tabular-nums; min-width: 24px; text-align: right; color: var(--ink); }
+ .task-list a.late .task-count { color: var(--danger-ink); }
+ .task-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+-.task-label { font-weight: 600; }
+-.task-detail { font-size: 12px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+-.quick-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12.5px; }
++.task-label { font-weight: 500; }
++.task-detail { font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.quick-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); font-size: var(--text-sm); }
+ @media (max-width: 920px) {
+   .help-guides { grid-template-columns: 1fr; }
+   .help-dl { grid-template-columns: 1fr; gap: 2px 0; }
+   .help-dl dd { margin-bottom: 8px; }
+-  .btn.help-btn { padding-left: 0; }
+ }
+ 
+ /* Marketing → Website: the Google Analytics card and the top-pages list. */
+ .ga-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 8px 24px; align-items: start; }
+ .ga-inline { display: flex; gap: 8px; align-items: center; }
+-.ga-status { display: flex; flex-direction: column; gap: 6px; font-size: 13px; padding-top: 22px; }
++.ga-status { display: flex; flex-direction: column; gap: 6px; font-size: var(--text-md); padding-top: 22px; }
+ .ga-status .btn { align-self: flex-start; margin-top: 4px; }
+-.top-pages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+-.top-pages li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "path num" "bar bar"; gap: 2px 10px; font-size: 12.5px; }
+-.top-pages .path { grid-area: path; font-family: var(--font-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+-.top-pages .num { grid-area: num; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
++.top-pages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
++.top-pages li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "path num" "bar bar"; gap: 2px 12px; font-size: var(--text-sm); }
++.top-pages .path { grid-area: path; font-family: var(--font-sans); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.top-pages .num { grid-area: num; font-family: var(--font-sans); font-variant-numeric: tabular-nums; }
+ .top-pages .bar { grid-area: bar; height: 4px; border-radius: 2px; background: var(--chart); opacity: 0.75; }
+ @media (max-width: 640px) {
+   .ga-row { grid-template-columns: 1fr; }
+@@ -600,158 +705,159 @@ textarea.input { resize: vertical; min-height: 58px; }
+ }
+ 
+ /* ---- assets: files on shelves ------------------------------------------------ */
+-.asset-shelf { margin-bottom: 18px; }
+-.asset-shelf h3 { font-family: var(--font-serif); font-size: 14.5px; font-weight: 600; margin: 0 0 8px; display: flex; align-items: baseline; gap: 8px; }
+-.asset-shelf h3 .count { font-family: var(--font-mono); font-size: 12px; font-weight: 500; color: var(--ink-3); }
++.asset-shelf { margin-bottom: 20px; }
++.asset-shelf h3 { font-family: var(--font-sans); font-size: var(--text-title); line-height: var(--lh-title); font-weight: 600; margin: 0 0 8px; display: flex; align-items: baseline; gap: 8px; }
++.asset-shelf h3 .count { font-family: var(--font-sans); font-size: var(--text-sm); font-weight: 400; color: var(--ink-3); }
+ .asset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+-.asset { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
++.asset { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow); display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+ .asset-preview { display: flex; align-items: center; justify-content: center; height: 120px; background: repeating-conic-gradient(var(--bg) 0% 25%, var(--surface) 0% 50%) 0 0 / 16px 16px; border-bottom: 1px solid var(--border); }
+ .asset-preview img { max-width: 100%; max-height: 100%; object-fit: contain; }
+-.asset-ext { font-family: var(--font-mono); font-size: 13px; font-weight: 600; color: var(--ink-2); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; padding: 6px 10px; }
+-.asset-body { padding: 10px 12px 6px; min-width: 0; }
++.asset-ext { font-family: var(--font-sans); font-size: var(--text-sm); font-weight: 600; color: var(--ink-2); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 6px 12px; }
++.asset-body { padding: 12px 12px 8px; min-width: 0; }
+ .asset-title { font-weight: 600; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ .asset-title:hover { text-decoration: underline; }
+-.asset-body .meta { font-size: 11.5px; color: var(--ink-3); margin-top: 2px; }
+-.asset-body .notes { font-size: 12px; color: var(--ink-2); margin-top: 4px; overflow-wrap: anywhere; }
+-.asset-body .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+-.asset-body .tags span { font-size: 11px; color: var(--ink-2); background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; }
++.asset-body .meta { font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--ink-3); margin-top: 2px; }
++.asset-body .notes { font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ink-2); margin-top: 4px; overflow-wrap: anywhere; }
++.asset-body .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
++.asset-body .tags span { font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--ink-2); background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; }
+ .asset-actions { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 8px 8px; margin-top: auto; }
+ 
+ /* ---- search everything ------------------------------------------------------- */
+-.main-top { margin-bottom: 16px; }
++.main-top { margin-bottom: 20px; }
+ .gsearch { position: relative; max-width: 560px; display: flex; align-items: center; }
+ .gsearch > .icon { position: absolute; left: 12px; color: var(--ink-3); pointer-events: none; }
+-.gsearch .input { padding-left: 34px; padding-right: 36px; height: 38px; background: var(--surface); box-shadow: var(--shadow); }
+-.gsearch-key { position: absolute; right: 10px; font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px; background: var(--bg); pointer-events: none; }
++.gsearch .input { padding-left: 36px; padding-right: 40px; height: var(--control-h); background: var(--surface); }
++.gsearch-key { position: absolute; right: 10px; font-family: var(--font-sans); font-size: var(--text-xs); line-height: 16px; color: var(--ink-3); border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; background: var(--surface-2); pointer-events: none; }
+ .gsearch.open .gsearch-key { display: none; }
+-.gsearch-results { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 30; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: 0 12px 32px rgba(14, 53, 64, 0.16); max-height: min(70vh, 520px); overflow: auto; padding: 6px; }
+-.gsearch-note { padding: 12px 10px; color: var(--ink-3); font-size: 13px; }
++.gsearch-results { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 30; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); max-height: min(70vh, 520px); overflow: auto; padding: 6px; }
++.gsearch-note { padding: 12px; color: var(--ink-3); font-size: var(--text-md); }
+ .gsearch-group + .gsearch-group { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 4px; }
+-.gsearch-label { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); padding: 6px 10px 2px; font-weight: 600; }
+-.gsearch-item { display: flex; flex-direction: column; align-items: flex-start; width: 100%; text-align: left; background: none; border: 0; border-radius: 6px; padding: 7px 10px; cursor: pointer; font: inherit; color: inherit; }
+-.gsearch-item.active, .gsearch-item:hover { background: var(--bg); }
+-.gsearch-item .t { font-weight: 600; font-size: 13.5px; }
+-.gsearch-item .s { font-size: 12px; color: var(--ink-3); }
++.gsearch-label { font-size: var(--text-xs); line-height: var(--lh-xs); letter-spacing: 0; text-transform: none; color: var(--ink-3); padding: 8px 12px 2px; font-weight: 600; }
++.gsearch-item { display: flex; flex-direction: column; align-items: flex-start; width: 100%; text-align: left; background: none; border: 0; border-radius: var(--radius-sm); padding: 8px 12px; cursor: pointer; font: inherit; color: inherit; }
++.gsearch-item.active, .gsearch-item:hover { background: var(--hover); }
++.gsearch-item .t { font-weight: 500; font-size: var(--text-md); }
++.gsearch-item .s { font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ink-3); }
+ 
+ /* ---- what's happening --------------------------------------------------------- */
+ .feed { list-style: none; margin: 0; padding: 0; }
+-.feed li { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13px; line-height: 1.4; }
++.feed li { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: var(--text-md); line-height: var(--lh-md); }
+ .feed li:first-child { padding-top: 0; }
+ .feed li:last-child { border-bottom: none; padding-bottom: 0; }
+-.feed .when { color: var(--ink-3); font-size: 12px; white-space: nowrap; padding-top: 1px; }
++.feed .when { color: var(--ink-3); font-size: var(--text-sm); white-space: nowrap; font-variant-numeric: tabular-nums; }
+ .feed .what { min-width: 0; overflow-wrap: anywhere; }
+-.feed .what a { font-weight: 600; }
++.feed .what a { font-weight: 600; color: var(--ink); }
+ .feed .by { color: var(--ink-3); }
+ 
+-.ga-steps { margin: 0 0 12px; padding-left: 20px; font-size: 13px; color: var(--ink-2); line-height: 1.6; }
++.ga-steps { margin: 0 0 12px; padding-left: 20px; font-size: var(--text-md); color: var(--ink-2); line-height: 1.6; }
+ .ga-upload { margin-bottom: 12px; cursor: pointer; }
+-.ga-script { margin-bottom: 14px; }
+-.ga-script h3 { font-family: var(--font-serif); font-size: 15px; font-weight: 600; margin: 0 0 6px; }
++.ga-script { margin-bottom: 16px; }
++.ga-script h3 { font-family: var(--font-sans); font-size: var(--text-title); line-height: var(--lh-title); font-weight: 600; margin: 0 0 8px; }
+ .ga-script .ads-script { margin-bottom: 6px; }
+ .ga-keyfile p { margin: 8px 0 0; line-height: 1.5; }
+ .ga-keyfile .ga-upload { margin: 0 0 4px; }
+-.link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; }
++.link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--link); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+ .dim { color: var(--ink-3); }
+ 
+ /* ---- leads: the score, the board ---------------------------------------------- */
+-.score-chip { display: inline-flex; align-items: center; padding: 2.5px 8px; border-radius: 999px; font-family: var(--font-mono); font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; white-space: nowrap; vertical-align: middle; }
+-.score-chip.hot { background: #fbe3d6; color: #9a3412; }
+-.score-chip.warm { background: var(--warn-bg); color: var(--warn-ink); }
+-.score-chip.cool { background: var(--muted-bg); color: var(--muted-ink); }
++/* The score is a pill like a badge (the shared rule above), in its band's tone. */
++.score-chip.hot { color: #9a3412; background-color: #fbe3d6; }
++.score-chip.warm { color: var(--warn-ink); background-color: var(--warn-bg); }
++.score-chip.cool { color: var(--muted-ink); background-color: var(--muted-bg); }
+ .score-why ul { list-style: none; padding-left: 0; }
+-.score-points { display: inline-block; min-width: 34px; font-family: var(--font-mono); font-weight: 600; color: var(--ok-ink); }
++.score-points { display: inline-block; min-width: 36px; font-family: var(--font-sans); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ok-ink); }
+ .score-points.minus { color: var(--danger-ink); }
+-.list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
++.list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
+ .seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; background: var(--surface); }
+-.seg button { border: 0; background: none; padding: 7px 14px; font: inherit; font-size: 13px; font-weight: 550; color: var(--ink-2); cursor: pointer; }
++.seg button { border: 0; background: none; min-height: 34px; padding: 0 14px; font: inherit; font-size: var(--text-md); font-weight: 500; color: var(--ink-2); cursor: pointer; }
+ .seg button + button { border-left: 1px solid var(--border-strong); }
+-.seg button.active { background: var(--accent); color: #fff; }
++.seg button.active { background: var(--ink); color: #fff; }
+ .board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(250px, 1fr); gap: 12px; overflow-x: auto; padding-bottom: 6px; align-items: start; }
+-.board-col { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; }
+-.board-col header { display: flex; align-items: baseline; gap: 8px; padding: 10px 12px 8px; border-bottom: 1px solid var(--border); }
+-.board-title { font-family: var(--font-serif); font-weight: 600; font-size: 14.5px; }
+-.board-col .count { font-family: var(--font-mono); font-size: 12px; color: var(--ink-3); }
+-.board-value { margin-left: auto; font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-2); }
+-.board-cards { display: flex; flex-direction: column; gap: 8px; padding: 10px; max-height: 70vh; overflow-y: auto; }
+-.board-card { display: flex; flex-direction: column; gap: 4px; width: 100%; text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); padding: 9px 11px; font: inherit; color: inherit; cursor: pointer; }
++.board-col { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); min-width: 0; }
++.board-col header { display: flex; align-items: baseline; gap: 8px; padding: 12px 12px 8px; border-bottom: 1px solid var(--border); }
++.board-title { font-family: var(--font-sans); font-weight: 600; font-size: var(--text-title); line-height: var(--lh-title); }
++.board-col .count { font-family: var(--font-sans); font-size: var(--text-sm); color: var(--ink-3); font-variant-numeric: tabular-nums; }
++.board-value { margin-left: auto; font-family: var(--font-sans); font-size: var(--text-sm); color: var(--ink-2); font-variant-numeric: tabular-nums; }
++.board-cards { display: flex; flex-direction: column; gap: 8px; padding: 12px; max-height: 70vh; overflow-y: auto; }
++.board-card { display: flex; flex-direction: column; gap: 4px; width: 100%; text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); padding: 12px; font: inherit; color: inherit; cursor: pointer; }
+ .board-card:hover { border-color: var(--border-strong); }
+-.board-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
++.board-card:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+ .board-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+-.board-card-top strong { font-size: 13.5px; overflow-wrap: anywhere; }
+-.board-line { font-size: 12.5px; color: var(--ink-2); }
+-.board-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11.5px; color: var(--ink-3); }
+-.board-empty { font-size: 12px; color: var(--ink-3); padding: 6px 2px; }
+-
+-/* ---- setup ------------------------------------------------------------------------- */
+-.setup-progress { display: flex; align-items: center; gap: 14px; margin: 4px 0 14px; }
+-.setup-count { font-size: 14px; white-space: nowrap; }
+-.setup-count strong { font-family: var(--font-mono); font-size: 20px; }
++.board-card-top strong { font-size: var(--text-md); font-weight: 600; overflow-wrap: anywhere; }
++.board-line { font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ink-2); }
++.board-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--ink-3); }
++.board-empty { font-size: var(--text-sm); color: var(--ink-3); padding: 6px 2px; }
++
++/* ---- setup (the launch checklist) --------------------------------------------------- */
++.setup-progress { display: flex; align-items: center; gap: 16px; margin: 4px 0 16px; }
++.setup-count { font-size: var(--text-md); white-space: nowrap; }
++.setup-count strong { font-family: var(--font-sans); font-size: var(--text-xl); font-weight: 600; font-variant-numeric: tabular-nums; }
+ .setup-progress .meter { flex: 1; max-width: 420px; }
+ .setup-group { margin-bottom: 4px; }
+ .setup-list { list-style: none; margin: 0; padding: 0; }
+-.setup-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 14px; padding: 14px 16px; border-bottom: 1px solid var(--border); align-items: start; }
++.setup-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 16px; padding: 16px 20px; border-bottom: 1px solid var(--border); align-items: start; }
+ .setup-item:last-child { border-bottom: 0; }
+ .setup-mark { width: 22px; height: 22px; flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; border: 2px solid var(--border-strong); margin-top: 1px; box-sizing: border-box; }
+ .setup-mark.done { background: var(--ok-ink); border-color: var(--ok-ink); color: #fff; }
+ .setup-mark.warn { background: var(--warn-bg); border-color: #b08d45; color: var(--warn-ink); }
+-.setup-title { font-weight: 650; }
++.setup-title { font-weight: 600; }
+ .setup-item.done .setup-title { color: var(--ink-2); }
+-.setup-detail { font-size: 13px; color: var(--ink-2); margin-top: 2px; overflow-wrap: anywhere; }
++.setup-detail { font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ink-2); margin-top: 2px; overflow-wrap: anywhere; }
+ .setup-item.warn .setup-detail { color: var(--warn-ink); }
+-.setup-how { margin-top: 6px; font-size: 13px; color: var(--ink-2); }
+-.setup-how summary { cursor: pointer; font-weight: 600; color: var(--accent); }
++.setup-how { margin-top: 8px; font-size: var(--text-sm); color: var(--ink-2); }
++.setup-how summary { cursor: pointer; font-weight: 500; color: var(--link); }
+ .setup-how ol { margin: 6px 0 0; padding-left: 20px; line-height: 1.6; }
+-.setup-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
++.setup-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+ @media (max-width: 640px) {
+   .setup-item { grid-template-columns: auto minmax(0, 1fr); }
+   .setup-actions { grid-column: 2; justify-content: flex-start; }
+ }
+ 
+ /* ---- on your phone ------------------------------------------------------------------ */
+-.install-card { max-width: 560px; margin-top: 14px; }
++.install-card { max-width: 560px; margin-top: 16px; }
+ .install-card .btn.primary { margin-bottom: 12px; }
+ 
+ /* ---- nightly backups -------------------------------------------------------------- */
+-.nightly-backups { margin-top: 14px; }
++.nightly-backups { margin-top: 16px; }
+ .nightly-backups .table { margin-top: 4px; }
+ 
+ /* ---- what turns into business ------------------------------------------------- */
+-.win-loss { margin-bottom: 14px; }
+-.win-loss .stat-grid { margin-bottom: 10px; }
++.win-loss { margin-bottom: 16px; }
++.win-loss .stat-grid { margin-bottom: 12px; }
+ .win-loss .stat { box-shadow: none; }
+ .three-up { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+ .reason-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+-.reason-bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label num" "bar bar" "ex ex"; gap: 2px 10px; font-size: 13px; }
++.reason-bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label num" "bar bar" "ex ex"; gap: 2px 12px; font-size: var(--text-md); }
+ .reason-label { grid-area: label; font-weight: 600; }
+-.reason-num { grid-area: num; font-family: var(--font-mono); }
++.reason-num { grid-area: num; font-family: var(--font-sans); font-weight: 500; font-variant-numeric: tabular-nums; }
+ .reason-bar { grid-area: bar; height: 5px; border-radius: 3px; background: var(--muted-bg); overflow: hidden; }
+ .reason-bar i { display: block; height: 100%; background: var(--chart); }
+-.reason-example { grid-area: ex; font-size: 11.5px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.reason-example { grid-area: ex; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ .conv-bar { display: inline-block; width: 60px; height: 5px; border-radius: 3px; background: var(--muted-bg); overflow: hidden; margin-right: 8px; vertical-align: middle; }
+ .conv-bar i { display: block; height: 100%; background: var(--ok-ink); }
+ 
+-/* ---- Google Ads, connected ---------------------------------------------------- */
+-.ads-connection { margin-bottom: 14px; }
+-.ads-conn { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 10px 22px; font-size: 13px; align-items: start; }
+-.ads-conn .label { font-size: 12px; color: var(--ink-2); font-weight: 550; margin-bottom: 2px; }
++/* ---- Google Ads: the connection card ------------------------------------------ */
++.ads-connection { margin-bottom: 16px; }
++.ads-conn { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 12px 24px; font-size: var(--text-md); align-items: start; }
++.ads-conn .label { font-size: var(--text-sm); color: var(--ink-2); font-weight: 500; margin-bottom: 2px; }
+ .ads-conn-actions { align-self: center; }
+ .ads-setup { margin: 0; padding-left: 22px; }
+-.ads-setup > li { margin-bottom: 18px; }
+-.ads-setup > li::marker { font-weight: 650; color: var(--ink-3); }
+-.ads-setup h3 { font-family: var(--font-serif); font-size: 15px; font-weight: 600; margin: 0 0 6px; }
+-.ads-setup p { margin: 0 0 10px; font-size: 13px; color: var(--ink-2); line-height: 1.55; }
++.ads-setup > li { margin-bottom: 20px; }
++.ads-setup > li::marker { font-weight: 600; color: var(--ink-3); }
++.ads-setup h3 { font-family: var(--font-sans); font-size: var(--text-title); line-height: var(--lh-title); font-weight: 600; margin: 0 0 8px; }
++.ads-setup p { margin: 0 0 12px; font-size: var(--text-md); color: var(--ink-2); line-height: 1.55; }
+ .ads-names { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0 16px; }
+-.ads-tips { margin: 10px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--ink-2); line-height: 1.6; }
+-.ads-script-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 12.5px; }
+-textarea.input.ads-script { font-family: var(--font-mono); font-size: 11.5px; line-height: 1.45; white-space: pre; overflow: auto; resize: vertical; }
+-.ads-checks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12.5px; }
+-.ads-checks .label { font-size: 12px; color: var(--ink-2); font-weight: 550; }
++.ads-tips { margin: 12px 0 0; padding-left: 18px; font-size: var(--text-sm); color: var(--ink-2); line-height: 1.6; }
++.ads-script-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 8px; font-size: var(--text-sm); }
++/* A script to paste into Google Ads: code, so it stays in mono. */
++textarea.input.ads-script { font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.45; white-space: pre; overflow: auto; resize: vertical; }
++.ads-checks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); font-size: var(--text-sm); }
++.ads-checks .label { font-size: var(--text-sm); color: var(--ink-2); font-weight: 500; }
+ .ads-checks span.ok, .ads-checks span.bad { display: inline-flex; align-items: center; gap: 4px; }
+ .ads-checks span.ok { color: var(--ok-ink); }
+ .ads-checks span.bad { color: var(--danger-ink); font-weight: 600; }
+ p.ads-checks { display: block; color: var(--warn-ink); }
+-.ads-insights { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 6px; }
+-.ads-insights li { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border-radius: 8px; font-size: 13px; line-height: 1.45; background: var(--info-bg); color: var(--info-ink); }
++.ads-insights { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 8px; }
++.ads-insights li { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border-radius: 8px; font-size: var(--text-md); line-height: 1.45; background: var(--info-bg); color: var(--info-ink); }
+ .ads-insights li .icon { flex: none; margin-top: 2px; }
+ .ads-insights li.warn { background: var(--warn-bg); color: var(--warn-ink); }
+ .ads-insights li.ok { background: var(--ok-bg); color: var(--ok-ink); }
+@@ -761,75 +867,75 @@ p.ads-checks { display: block; color: var(--warn-ink); }
+ .mail-setup { display: grid; gap: 8px; margin-bottom: 12px; }
+ 
+ /* ---- the team hub ------------------------------------------------------------ */
+-.nav-badge { margin-left: auto; min-width: 19px; height: 19px; padding: 0 6px; border-radius: 999px; background: #e7f1f4; color: var(--accent); font: 600 11px/19px var(--font-mono); text-align: center; }
++.nav-badge { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--info-bg); color: var(--ink); font: 600 12px/20px var(--font-sans); font-variant-numeric: tabular-nums; text-align: center; }
+ .nav-badge.due { background: var(--danger-bg); color: var(--danger-ink); }
+-.sidebar-me { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; color: inherit; border-radius: 8px; padding: 2px 4px; margin: -2px -4px; }
+-.sidebar-me:hover { background: rgba(255, 255, 255, 0.06); }
+-.avatar-sm { display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: 50%; background: #dcebef; color: var(--accent); font-weight: 650; font-family: var(--font-mono); }
++.sidebar-me { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; color: inherit; border-radius: 8px; padding: 2px 4px; margin: -2px -4px; }
++.sidebar-me:hover { background: var(--sidebar-hover); }
++.avatar-sm { display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: 50%; background: var(--info-bg); color: var(--ink); font-weight: 600; font-family: var(--font-sans); }
+ .rich-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+-.mention { background: #e7f1f4; color: var(--accent); border-radius: 4px; padding: 0 3px; font-weight: 600; }
++.mention { background: var(--info-bg); color: var(--link); border-radius: 4px; padding: 0 3px; font-weight: 500; }
+ .mention-box { position: relative; }
+ .mention-box textarea.input { resize: vertical; min-height: 44px; }
+-.mention-menu { position: absolute; left: 0; top: calc(100% + 4px); z-index: 40; min-width: 240px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: 0 10px 28px rgba(14, 53, 64, 0.16); padding: 4px; }
+-.mention-menu button { display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: 0; border-radius: 6px; padding: 6px 8px; font: inherit; font-size: 13px; color: inherit; cursor: pointer; text-align: left; }
+-.mention-menu button.active, .mention-menu button:hover { background: var(--bg); }
+-.small-note { font-size: 11.5px; }
+-.section-label .count { color: var(--ink-3); font-family: var(--font-mono); font-size: 11px; }
++.mention-menu { position: absolute; left: 0; top: calc(100% + 4px); z-index: 40; min-width: 240px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); padding: 4px; }
++.mention-menu button { display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: 0; border-radius: var(--radius-sm); padding: 6px 8px; font: inherit; font-size: var(--text-md); color: inherit; cursor: pointer; text-align: left; }
++.mention-menu button.active, .mention-menu button:hover { background: var(--hover); }
++.small-note { font-size: var(--text-xs); }
++.section-label .count { color: var(--ink-3); font-family: var(--font-sans); font-size: var(--text-sm); font-weight: 400; }
+ 
+ .collaboration { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 4px; display: grid; gap: 4px; }
+-.discussion { margin: 6px 0 12px; }
+-.thread { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+-.thread li { display: flex; gap: 10px; align-items: flex-start; }
++.discussion { margin: 8px 0 12px; }
++.thread { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 12px; }
++.thread li { display: flex; gap: 12px; align-items: flex-start; }
+ .thread-body { min-width: 0; flex: 1; }
+-.thread-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+-.thread-actions { margin-left: auto; display: inline-flex; gap: 10px; font-size: 12px; }
+-.thread-text { font-size: 13.5px; line-height: 1.5; margin-top: 2px; }
+-.thread-edit { display: grid; gap: 6px; margin-top: 4px; }
+-.thread-compose { display: grid; gap: 6px; }
+-.discussion.compact .thread-text { font-size: 13px; }
++.thread-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: var(--text-sm); }
++.thread-actions { margin-left: auto; display: inline-flex; gap: 12px; font-size: var(--text-xs); }
++.thread-text { font-size: var(--text-md); line-height: 1.5; margin-top: 2px; }
++.thread-edit { display: grid; gap: 8px; margin-top: 4px; }
++.thread-compose { display: grid; gap: 8px; }
++.discussion.compact .thread-text { font-size: var(--text-sm); }
+ 
+ .todo-list { list-style: none; margin: 0; padding: 0; }
+-.task-line { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
++.task-line { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+ .task-line:last-child { border-bottom: none; }
+-.task-line input[type=checkbox] { width: 17px; height: 17px; flex: none; accent-color: var(--accent); }
++.task-line input[type=checkbox] { width: 17px; height: 17px; flex: none; accent-color: var(--ink); }
+ .task-main { min-width: 0; flex: 1; }
+ .task-title { font-weight: 600; text-decoration: none !important; color: var(--ink) !important; text-align: left; }
+ .task-title:hover { text-decoration: underline !important; }
+ .task-line.done .task-title { color: var(--ink-3) !important; text-decoration: line-through !important; }
+-.task-sub { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--ink-2); margin-top: 1px; }
+-.task-adder { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 6px; margin-top: 8px; }
++.task-sub { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ink-2); margin-top: 2px; }
++.task-adder { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 8px; margin-top: 8px; }
+ .task-adder .form-error { grid-column: 1 / -1; }
+ @media (max-width: 640px) { .task-adder { grid-template-columns: 1fr 1fr; } .task-adder .input:first-child { grid-column: 1 / -1; } }
+ 
+ .inbox-list { list-style: none; margin: 0; padding: 0; }
+-.inbox-list li { display: flex; gap: 12px; align-items: flex-start; padding: 12px 16px; border-bottom: 1px solid var(--border); cursor: pointer; }
++.inbox-list li { display: flex; gap: 12px; align-items: flex-start; padding: 12px 20px; border-bottom: 1px solid var(--border); cursor: pointer; }
+ .inbox-list li:last-child { border-bottom: none; }
+-.inbox-list li:hover { background: var(--bg); }
+-.inbox-list li.unread { background: #f3f9fa; }
+-.inbox-list li.unread .inbox-title { font-weight: 650; }
+-.inbox-icon { flex: none; width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; background: var(--bg); color: var(--ink-2); }
+-.inbox-icon.mention { background: #e7f1f4; color: var(--accent); }
+-.inbox-icon.task { background: #fdf3e2; color: #8a5a12; }
++.inbox-list li:hover { background: var(--hover); }
++.inbox-list li.unread { background: #f2f7f8; }
++.inbox-list li.unread .inbox-title { font-weight: 600; }
++.inbox-icon { flex: none; width: 32px; height: 32px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; background: var(--surface-2); color: var(--ink-2); }
++.inbox-icon.mention { background: var(--info-bg); color: var(--link); }
++.inbox-icon.task { background: var(--warn-bg); color: var(--warn-ink); }
+ .inbox-main { min-width: 0; flex: 1; }
+-.inbox-title { font-size: 13.5px; }
+-.inbox-body { font-size: 12.5px; color: var(--ink-2); margin-top: 2px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+-.inbox-meta { font-size: 11.5px; color: var(--ink-3); margin-top: 3px; }
+-.inbox-toggle { flex: none; font-size: 12px; }
++.inbox-title { font-size: var(--text-md); }
++.inbox-body { font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ink-2); margin-top: 2px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
++.inbox-meta { font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--ink-3); margin-top: 4px; }
++.inbox-toggle { flex: none; font-size: var(--text-xs); }
+ 
+ .post-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+-.post { display: flex; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--border); }
++.post { display: flex; gap: 12px; padding: 16px 0; border-bottom: 1px solid var(--border); }
+ .post:first-child { padding-top: 0; }
+ .post:last-child { border-bottom: none; }
+-.post.highlight { background: #f3f9fa; border-radius: 8px; padding-left: 8px; padding-right: 8px; }
++.post.highlight { background: #f2f7f8; border-radius: 8px; padding-left: 8px; padding-right: 8px; }
+ .post-body { min-width: 0; flex: 1; }
+-.post-text { font-size: 14px; line-height: 1.55; margin: 4px 0 6px; }
+-.people-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+-.people-list li { display: flex; gap: 10px; align-items: flex-start; }
+-.check-row { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; margin: 8px 0; }
+-.check-row input { margin-top: 3px; accent-color: var(--accent); }
+-.card.card-body { padding: 14px 16px 16px; }
++.post-text { font-size: var(--text-md); line-height: 1.55; margin: 4px 0 8px; }
++.people-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
++.people-list li { display: flex; gap: 12px; align-items: flex-start; }
++.check-row { display: flex; gap: 8px; align-items: flex-start; font-size: var(--text-md); margin: 8px 0; }
++.check-row input { margin-top: 3px; accent-color: var(--ink); }
++.card.card-body { padding: 20px; }
+ 
+ .mention-box.grow { flex: 1 1 240px; min-width: 0; }
+ 
+-.chat-events { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 20px; margin: 10px 0; }
+-.chat-events .check-row { margin: 4px 0; font-size: 13px; }
++.chat-events { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 20px; margin: 12px 0; }
++.chat-events .check-row { margin: 4px 0; font-size: var(--text-sm); }

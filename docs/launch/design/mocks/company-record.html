@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Western Landscape Supply — AragoCor</title>
+<!-- AragoCor internal system — design v2 mock (static). Tokens and components: design/SPEC.md.
+     Demo data from the seed (worker/seed-demo.sql) as the API returns it to donald on 29 Sep 2026. -->
+<style>
+/* AragoCor internal system — design v2 tokens and components (design/SPEC.md).
+   Inlined into every mock by build.py; fonts load from ./assets/fonts. */
+
+@font-face { font-family: "Geist"; src: url("assets/fonts/Geist-Variable.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
+@font-face { font-family: "Source Serif 4"; src: url("assets/fonts/SourceSerif4Variable-Roman.woff2") format("woff2"); font-weight: 200 900; font-style: normal; font-display: block; }
+@font-face { font-family: "JetBrains Mono"; src: url("assets/fonts/JetBrainsMono-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: block; }
+@font-face { font-family: "JetBrains Mono"; src: url("assets/fonts/JetBrainsMono-Medium.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: block; }
+
+:root {
+  /* colour */
+  --ink: #0E3540;
+  --ink-2: #4A5F65;
+  --ink-3: #5A6970;
+  --bg: #F7F4ED;
+  --surface: #FFFFFF;
+  --surface-2: #FAF8F3;
+  --hover: #F3F0E7;
+  --border: #DDDFD9;
+  --border-strong: #8A948F;
+  --link: #0B6A85;
+  --sand: #D7C59C;
+  --sidebar: #0E3540;
+  --sidebar-ink: #C9D6D9;
+  --sidebar-muted: #8FA9B0;
+  --neutral-fg: #5D6B70; --neutral-bg: #EFF1EE;
+  --info-fg: #23606E;    --info-bg: #E5EFF1;
+  --ok-fg: #3F5A33;      --ok-bg: #E8F0E1;
+  --warn-fg: #7C5C13;    --warn-bg: #F6EEDA;
+  --danger-fg: #B42318;  --danger-bg: #FBEBE8;
+  --chart-1: #0E3540; --chart-2: #0B6A85; --chart-3: #4F8EA0;
+
+  /* type */
+  --font-sans: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "Source Serif 4", Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  /* space, shape */
+  --r-sm: 6px; --r-md: 10px; --r-lg: 14px; --r-pill: 999px;
+  --shadow-lg: 0 16px 40px rgba(14, 53, 64, .16), 0 2px 8px rgba(14, 53, 64, .08);
+  --sidebar-w: 240px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 400 14px/20px var(--font-sans);
+  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+h1, h2, h3, h4, p { margin: 0; }
+a { color: var(--link); text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
+button { font: inherit; color: inherit; }
+svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+svg.i-18 { width: 18px; height: 18px; }
+svg.i-14 { width: 14px; height: 14px; }
+svg.i-20 { width: 20px; height: 20px; }
+.tabular, .num, table { font-variant-numeric: tabular-nums; }
+.id { font-family: var(--font-mono); font-size: 0.93em; font-weight: 400; letter-spacing: 0; white-space: nowrap; }
+.muted { color: var(--ink-3); }
+.ink-2 { color: var(--ink-2); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* type scale */
+.t-xs { font-size: 12px; line-height: 16px; }
+.t-sm { font-size: 13px; line-height: 18px; }
+.t-md { font-size: 14px; line-height: 20px; }
+.t-lg { font-size: 16px; line-height: 22px; }
+.t-xl { font: 600 20px/26px var(--font-serif); }
+.t-2xl { font: 600 26px/32px var(--font-serif); letter-spacing: -0.005em; }
+.t-kpi { font: 600 26px/30px var(--font-sans); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+
+/* ------------------------------------------------------------ app shell */
+.app { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); min-height: 100vh; }
+.sb-col { background: var(--sidebar); }
+.sidebar {
+  background: var(--sidebar); color: var(--sidebar-ink);
+  position: sticky; top: 0; height: 100vh; overflow: hidden;
+  display: flex; flex-direction: column; padding: 20px 12px 12px;
+}
+.sb-logo { display: flex; align-items: center; height: 28px; padding: 0 8px; margin-bottom: 18px; }
+.sb-logo img { height: 28px; width: auto; display: block; }
+.sb-search {
+  display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px 0 12px; margin-bottom: 8px;
+  border-radius: 8px; background: rgba(255, 255, 255, .07); color: var(--sidebar-muted);
+  font-size: 14px; border: 1px solid rgba(255, 255, 255, .06);
+}
+.sb-search kbd { margin-left: auto; font: 500 11px/16px var(--font-sans); color: var(--sidebar-muted); border: 1px solid rgba(255,255,255,.18); border-radius: 4px; padding: 0 5px; }
+.sb-section { margin: 18px 12px 6px; font: 600 11px/16px var(--font-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--sidebar-muted); }
+.sb-nav { display: flex; flex-direction: column; gap: 2px; }
+.sb-item {
+  position: relative; display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px;
+  border-radius: 8px; color: var(--sidebar-ink); text-decoration: none; font: 500 14px/20px var(--font-sans);
+}
+.sb-item svg.i { width: 18px; height: 18px; opacity: .92; }
+.sb-item:hover, .sb-item.is-hover { background: rgba(255, 255, 255, .05); color: #FFFFFF; }
+.sb-item.is-active { background: rgba(255, 255, 255, .08); color: #FFFFFF; }
+.sb-item.is-active::before { content: ""; position: absolute; left: -12px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--sand); }
+.sb-count { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--r-pill); background: rgba(255,255,255,.12); color: #fff; font: 600 12px/20px var(--font-sans); text-align: center; }
+.sb-foot { margin-top: auto; }
+.sb-rule { height: 1px; background: rgba(255, 255, 255, .1); margin: 10px 4px; }
+.sb-user { display: flex; align-items: center; gap: 10px; padding: 8px 8px 4px; }
+.avatar { width: 32px; height: 32px; border-radius: 50%; flex: none; display: grid; place-items: center; background: var(--sand); color: var(--ink); font: 600 13px/1 var(--font-sans); }
+.avatar-sm { width: 24px; height: 24px; font-size: 11px; }
+.sb-user .who { min-width: 0; line-height: 18px; }
+.sb-user .name { color: #fff; font-weight: 500; }
+.sb-user .role { color: var(--sidebar-muted); font-size: 12px; line-height: 16px; }
+.sb-user .acts { margin-left: auto; display: flex; gap: 2px; }
+.sb-icon-btn { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; color: var(--sidebar-muted); }
+
+.main { min-width: 0; padding: 28px 32px 56px; }
+
+/* ------------------------------------------------------------ page header */
+.page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
+.page-title { font: 600 26px/32px var(--font-serif); letter-spacing: -0.005em; color: var(--ink); }
+.page-desc { margin-top: 4px; color: var(--ink-2); font-size: 14px; line-height: 20px; }
+.page-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.back { display: inline-flex; align-items: center; gap: 6px; color: var(--link); font-size: 14px; line-height: 20px; text-decoration: none; margin-bottom: 10px; }
+.back:hover { text-decoration: underline; }
+.toolbar { display: flex; align-items: center; gap: 12px; margin-top: 20px; }
+.toolbar .result-count { margin-left: auto; color: var(--ink-2); font-size: 13px; line-height: 18px; }
+
+/* ------------------------------------------------------------ buttons */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid transparent;
+  font: 500 14px/20px var(--font-sans); white-space: nowrap; cursor: pointer; text-decoration: none;
+}
+.btn svg.i { width: 16px; height: 16px; }
+.btn-primary { background: var(--ink); color: #FFFFFF; }
+.btn-primary:hover, .btn-primary.is-hover { background: #164552; }
+.btn-secondary { background: var(--surface); color: var(--ink); border-color: var(--border-strong); }
+.btn-secondary:hover, .btn-secondary.is-hover { background: var(--hover); }
+.btn-ghost { background: transparent; color: var(--link); padding: 0 10px; }
+.btn-ghost:hover, .btn-ghost.is-hover { background: rgba(11, 106, 133, .07); }
+.btn-danger { background: var(--surface); color: var(--danger-fg); border-color: var(--danger-fg); }
+.btn-danger-fill { background: var(--danger-fg); color: #FFFFFF; }
+.btn:focus-visible, .btn.is-focus { outline: 2px solid var(--link); outline-offset: 2px; }
+.btn[disabled], .btn.is-disabled { opacity: .45; cursor: not-allowed; }
+.btn-sm { height: 32px; padding: 0 12px; font-size: 13px; }
+.btn-block { width: 100%; }
+.touch .btn { height: 40px; }
+.touch .input, .touch .select { height: 40px; }
+.touch .search svg.i { top: 12px; }
+.btn-icon { width: 36px; padding: 0; }
+.help-btn { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink-2); display: inline-grid; place-items: center; font: 600 15px/1 var(--font-sans); }
+
+/* ------------------------------------------------------------ inputs */
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field > label, .label { font: 500 13px/18px var(--font-sans); color: var(--ink); }
+.field .hint { font-size: 13px; line-height: 18px; color: var(--ink-3); }
+.input, .select, .textarea {
+  width: 100%; height: 36px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 8px;
+  background: var(--surface); color: var(--ink); font: 400 14px/20px var(--font-sans);
+  display: flex; align-items: center;
+}
+.textarea { height: auto; min-height: 72px; padding: 8px 12px; align-items: flex-start; }
+.input.is-placeholder, .select.is-placeholder, .textarea.is-placeholder { color: var(--ink-3); }
+.input.is-focus, .select.is-focus, .textarea.is-focus { border-color: var(--link); box-shadow: 0 0 0 1px var(--link); }
+.input.is-readonly { background: var(--surface-2); border-color: var(--border); }
+.select { justify-content: space-between; gap: 8px; padding-right: 10px; }
+.select::after {
+  content: ""; width: 16px; height: 16px; flex: none; margin-left: auto;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234A5F65' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+}
+.input-affix { display: flex; align-items: center; gap: 8px; }
+.input .affix { color: var(--ink-3); }
+.search { position: relative; max-width: 320px; flex: 1; }
+.search .input { padding-left: 36px; }
+.search svg.i { position: absolute; left: 12px; top: 10px; color: var(--ink-3); }
+
+/* ------------------------------------------------------------ badges */
+.badge {
+  display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px 0 8px;
+  border-radius: var(--r-pill); font: 500 12px/16px var(--font-sans); white-space: nowrap; vertical-align: middle;
+}
+.badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+.badge.neutral { color: var(--neutral-fg); background: var(--neutral-bg); }
+.badge.info { color: var(--info-fg); background: var(--info-bg); }
+.badge.ok { color: var(--ok-fg); background: var(--ok-bg); }
+.badge.warn { color: var(--warn-fg); background: var(--warn-bg); }
+.badge.danger { color: var(--danger-fg); background: var(--danger-bg); }
+
+/* ------------------------------------------------------------ cards */
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 20px; }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; min-height: 24px; }
+.card-title { font: 600 15px/22px var(--font-sans); color: var(--ink); display: flex; align-items: center; gap: 8px; }
+.card-title .count { font: 400 13px/18px var(--font-sans); color: var(--ink-3); }
+.card-flush { padding: 0; overflow: hidden; }
+.card-flush > .card-head { padding: 16px 20px 0; margin-bottom: 12px; }
+.empty { color: var(--ink-2); font-size: 14px; line-height: 20px; }
+.empty .btn { margin-top: 10px; }
+.stack { display: flex; flex-direction: column; gap: 16px; }
+.divider { height: 1px; background: var(--border); margin: 16px 0; }
+
+/* ------------------------------------------------------------ tabs */
+.tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--border); margin-top: 16px; }
+.tab { padding: 10px 0 11px; margin-bottom: -1px; border-bottom: 2px solid transparent; font: 500 14px/20px var(--font-sans); color: var(--ink-2); white-space: nowrap; }
+.tab.is-active { color: var(--ink); border-bottom-color: var(--link); }
+.tab .n { margin-left: 6px; font: 400 12px/16px var(--font-sans); color: var(--ink-3); }
+.seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: 9px; background: #ECE8DE; }
+.seg span { height: 32px; padding: 0 12px; display: inline-flex; align-items: center; border-radius: 7px; font: 500 14px/20px var(--font-sans); color: var(--ink-2); }
+.seg span.is-active { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(14, 53, 64, .12), 0 0 0 1px rgba(14, 53, 64, .06); }
+
+/* ------------------------------------------------------------ tables */
+.table { width: 100%; border-collapse: separate; border-spacing: 0; }
+.table th {
+  height: 40px; padding: 0 16px; background: var(--surface-2); text-align: left; vertical-align: middle;
+  font: 500 13px/18px var(--font-sans); color: var(--ink-2); border-bottom: 1px solid var(--border); white-space: nowrap;
+}
+.table td { padding: 12px 16px; font-size: 14px; line-height: 20px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.table tr:last-child td { border-bottom: 0; }
+.table tr.is-hover td { background: var(--hover); }
+.table .num { text-align: right; }
+.rec { font-weight: 600; color: var(--ink); text-decoration: none; }
+.rec:hover, .rec.is-hover { text-decoration: underline; }
+.rec + .sub, .sub { display: block; font-size: 13px; line-height: 18px; color: var(--ink-3); margin-top: 2px; }
+.row-menu { width: 32px; height: 32px; border-radius: 8px; display: inline-grid; place-items: center; color: var(--ink-3); }
+.cell-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* related records on a record page: one row per record */
+.rel-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+.rel-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto 32px; gap: 4px 16px; padding: 14px 20px; border-bottom: 1px solid var(--border); align-items: start; }
+.rel-list li:last-child { border-bottom: 0; }
+.rel-list .l1 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rel-list .l2 { grid-column: 1 / 2; color: var(--ink-2); font-size: 13px; line-height: 18px; }
+.rel-list .l3 { grid-column: 1 / 2; color: var(--ink); font-size: 14px; line-height: 20px; margin-top: 2px; }
+.rel-list .side { grid-row: 1 / span 2; grid-column: 2; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.rel-list .side .note { font-size: 13px; line-height: 18px; color: var(--ink-2); }
+.rel-list .menu { grid-row: 1; grid-column: 3; }
+.quoteblock { margin-top: 6px; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); color: var(--ink); font-size: 13px; line-height: 19px; white-space: pre-line; }
+
+/* key facts */
+.facts { display: flex; flex-wrap: wrap; gap: 8px 32px; }
+.fact .k { font: 500 13px/18px var(--font-sans); color: var(--ink-2); }
+.fact .v { font: 400 14px/20px var(--font-sans); color: var(--ink); margin-top: 2px; display: flex; align-items: center; gap: 6px; }
+
+/* ------------------------------------------------------------ timeline */
+.timeline { list-style: none; margin: 0; padding: 0; }
+.timeline li { position: relative; display: grid; grid-template-columns: 28px 1fr; gap: 12px; padding-bottom: 18px; }
+.timeline li:not(:last-child)::after { content: ""; position: absolute; left: 13.5px; top: 30px; bottom: 4px; width: 1px; background: var(--border); }
+.tl-icon { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); border: 1px solid var(--border); color: var(--ink-2); }
+.tl-icon svg.i { width: 14px; height: 14px; }
+.tl-meta { font-size: 13px; line-height: 18px; color: var(--ink-2); }
+.tl-meta b { color: var(--ink); font-weight: 600; }
+.tl-body { margin-top: 3px; font-size: 14px; line-height: 20px; color: var(--ink); white-space: pre-line; }
+
+/* ------------------------------------------------------------ phone */
+.phone { background: var(--bg); min-height: 100vh; }
+.topbar { position: sticky; top: 0; z-index: 5; height: 56px; background: var(--sidebar); display: flex; align-items: center; justify-content: space-between; padding: 0 8px; }
+.topbar img { height: 24px; display: block; }
+.topbar .tb-btn { width: 40px; height: 40px; display: grid; place-items: center; color: var(--sidebar-ink); border-radius: 10px; }
+.topbar .tb-btn svg.i { width: 22px; height: 22px; }
+.phone .main { padding: 20px 16px 104px; }
+.phone .page-title { font-size: 22px; line-height: 28px; }
+.sticky-cta { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; padding: 12px 16px 20px; background: rgba(247, 244, 237, .94); border-top: 1px solid var(--border); backdrop-filter: blur(8px); }
+.m-card { display: block; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 14px 16px; color: inherit; text-decoration: none; }
+.m-card + .m-card { margin-top: 10px; }
+.m-card .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.m-card .name { font: 600 16px/22px var(--font-sans); color: var(--ink); }
+.m-card .line { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; font-size: 14px; line-height: 20px; color: var(--ink); }
+.m-card .line svg.i { margin-top: 2px; color: var(--ink-3); }
+.m-card .due-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 4px 0 0 22px; font-size: 13px; line-height: 18px; color: var(--ink-2); }
+.m-card .meta { margin-top: 8px; font-size: 13px; line-height: 18px; color: var(--ink-3); }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--r-pill); border: 1px solid var(--border-strong); background: var(--surface); font: 500 13px/18px var(--font-sans); color: var(--ink); white-space: nowrap; }
+.chip.is-on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.chip .n { color: var(--ink-3); font-weight: 400; }
+.chip.is-on .n { color: var(--sidebar-ink); }
+
+
+.rec-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 24px; align-items: start; margin-top: 4px; }
+.rec-head .title-row { display: flex; align-items: center; gap: 12px; }
+.rec-head .actions { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+.rec-head .actions .spacer { flex: 1; }
+.facts-card { margin-top: 20px; padding: 16px 20px; }
+.facts-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 24px; }
+.facts-grid .v .avatar { width: 20px; height: 20px; font-size: 10px; }
+.facts-note { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); color: var(--ink-2); font-size: 14px; line-height: 20px; }
+.score { display: inline-flex; align-items: center; gap: 6px; }
+.meter { width: 64px; height: 6px; border-radius: 99px; background: var(--neutral-bg); overflow: hidden; display: inline-block; }
+.meter i { display: block; height: 100%; background: var(--link); border-radius: 99px; }
+.contacts { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.person { display: grid; grid-template-columns: 36px 1fr; gap: 12px; }
+.person .avatar { width: 36px; height: 36px; background: var(--info-bg); color: var(--info-fg); }
+.person .nm { font-weight: 600; }
+.person .rl { color: var(--ink-3); font-size: 13px; line-height: 18px; }
+.person .ln { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--ink-2); }
+.person .ln svg.i { color: var(--ink-3); width: 14px; height: 14px; }
+.person .ln a { color: var(--link); }
+.addr-empty { border: 1px dashed var(--border-strong); border-radius: 8px; padding: 12px 14px; color: var(--ink-2); }
+.addr-empty .btn { margin-top: 8px; margin-left: -10px; }
+.sec-empty { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.sec-empty .empty { max-width: 460px; }
+.next-step .what { font: 600 16px/22px var(--font-sans); color: var(--ink); }
+.next-step .when { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--ink-2); }
+.next-step .when svg.i { color: var(--ink-3); }
+.next-step .who { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--ink-2); }
+.next-step .row { display: flex; gap: 8px; margin-top: 16px; }
+.composer { border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; }
+.composer .kinds { display: flex; gap: 4px; padding: 6px; border-bottom: 1px solid var(--border); background: var(--surface-2); }
+.composer .kinds span { height: 28px; padding: 0 10px; border-radius: 6px; display: inline-flex; align-items: center; gap: 6px; font: 500 13px/18px var(--font-sans); color: var(--ink-2); }
+.composer .kinds span.is-active { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--border); }
+.composer .kinds svg.i { width: 14px; height: 14px; }
+.composer .text { padding: 10px 12px; min-height: 64px; color: var(--ink-3); }
+.composer .foot { display: flex; align-items: center; gap: 8px; padding: 8px; border-top: 1px solid var(--border); }
+.composer .foot .date { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); color: var(--ink-2); font-size: 13px; }
+.composer .foot .date svg.i { width: 14px; height: 14px; }
+.composer .foot .btn { margin-left: auto; }
+.task-add { display: flex; gap: 8px; margin-top: 12px; }
+.task-add .input { flex: 1; }
+.task-add .select { width: auto; }
+.tl-day { font: 600 12px/16px var(--font-sans); color: var(--ink-3); margin: 18px 0 10px; }
+
+</style>
+</head>
+<body>
+<div class="app"><div class="sb-col"><aside class="sidebar" aria-label="Main menu">
+<div class="sb-logo"><img src="assets/aragocor-logo.png" alt="AragoCor Minerals"></div>
+<div class="sb-search"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.35-4.35"/></svg><span>Search everything</span><kbd>/</kbd></div>
+<nav class="sb-nav">
+<a class="sb-item" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z"/></svg><span>Dashboard</span></a>
+<a class="sb-item" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg><span>Inbox</span></a>
+<a class="sb-item" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>Tasks</span></a>
+<a class="sb-item" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>Team board</span></a>
+</nav>
+<div class="sb-section">Sales &amp; marketing</div>
+<nav class="sb-nav">
+<a class="sb-item is-active" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2M9.5 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM21 21v-2a4 4 0 0 0-3-3.87M15.5 3.13a4 4 0 0 1 0 7.75"/></svg><span>Leads &amp; customers</span></a>
+<a class="sb-item" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2h6M10 2v6.6L4 19a2 2 0 0 0 1.8 3h12.4a2 2 0 0 0 1.8-3L14 8.6V2M6.8 15h10.4"/></svg><span>Samples</span></a>
+<a class="sb-item" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h5M14 2v6h6M20 8v2.5M8 13h5M8 17h2M18.4 13.6a1.9 1.9 0 0 1 2.7 2.7L16 21.4l-3.5.9.9-3.5z"/></svg><span>Quotes</span></a>
+<a class="sb-item" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg><span>Documents</span></a>
+<a class="sb-item" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2v20l2.3-1.5L9.7 22l2.3-1.5 2.3 1.5 2.4-1.5L19 22V2l-2.3 1.5L14.3 2 12 3.5 9.7 2 7.3 3.5zM15 8.5h-4.5a1.75 1.75 0 0 0 0 3.5h3a1.75 1.75 0 0 1 0 3.5H9M12 7v1.5M12 15.5V17"/></svg><span>Invoices</span></a>
+<a class="sb-item" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l18-5v12L3 14v-3zM11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg><span>Marketing</span></a>
+</nav>
+<div class="sb-section">Spend</div>
+<nav class="sb-nav">
+<a class="sb-item" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg><span>Expenses &amp; budgets</span></a>
+</nav>
+<div class="sb-foot"><div class="sb-rule"></div><nav class="sb-nav">
+<a class="sb-item" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8M2 3h20v5H2zM10 12h4"/></svg><span>Assets</span></a>
+<a class="sb-item" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></svg><span>Help &amp; guides</span></a>
+<a class="sb-item" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></svg><span>Settings</span><span style="margin-left:auto;display:flex"><svg class="i i-14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></span></a>
+</nav><div class="sb-rule"></div>
+<div class="sb-user"><span class="avatar">D</span><div class="who"><div class="name">Donald</div><div class="role">Admin</div></div><div class="acts"><span class="sb-icon-btn" title="Change password"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15 8m0 0 3 3 4-4-3-3-4 4z"/></svg></span><span class="sb-icon-btn" title="Sign out"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span></div></div>
+</div></aside></div><main class="main">
+<a class="back" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>Leads &amp; customers<span class="muted">&nbsp;· Sampling</span></a>
+<div class="rec-layout">
+  <div class="rec-main">
+    <div class="rec-head">
+      <div class="title-row">
+        <h1 class="page-title">Western Landscape Supply</h1>
+        <span class="badge info">Sampling</span>
+        <span style="margin-left:auto"><span class="help-btn" title="How this page works">?</span></span>
+      </div>
+      <p class="page-desc">Wants pricing on 50 lb bags by the pallet for six yards in the Bay Area.</p>
+      <div class="actions">
+        <a class="btn btn-primary" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New quote</a>
+        <a class="btn btn-secondary" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2h6M10 2v6.6L4 19a2 2 0 0 0 1.8 3h12.4a2 2 0 0 0 1.8-3L14 8.6V2M6.8 15h10.4"/></svg>Request a sample</a>
+        <a class="btn btn-secondary" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>Log a call</a>
+        <a class="btn btn-secondary btn-icon" href="#" title="More: edit company, close as not a fit"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="stroke-width:3"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></a>
+      </div>
+    </div>
+
+    <section class="card facts-card" aria-label="Key facts">
+      <div class="facts-grid"><div class="fact"><div class="k">Owner</div><div class="v"><span class="avatar avatar-sm">A</span> Andrew</div></div><div class="fact"><div class="k">Source</div><div class="v">Website form</div></div><div class="fact"><div class="k">Segment</div><div class="v">Landscape / hardscape</div></div><div class="fact"><div class="k">Location</div><div class="v">USA — CA</div></div><div class="fact"><div class="k">Website</div><div class="v"><a href="#">westernls.example</a></div></div><div class="fact"><div class="k">Lead score</div><div class="v"><span class="score">60 · hot <span class="meter"><i style="width:60%"></i></span></span></div></div></div>
+      <p class="facts-note">Landscape/hardscape yards — prospective 50 lb bag channel. First contact 17 Sep 2026 through the website; last spoke 20 Sep.</p>
+    </section>
+
+    <div class="stack" style="margin-top:16px">
+      <section class="card">
+        <div class="card-head"><h2 class="card-title">Contacts &amp; billing address</h2>
+          <a class="btn btn-ghost btn-sm" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add a contact</a></div>
+        <div class="contacts">
+          <div class="person">
+            <span class="avatar">TB</span>
+            <div>
+              <div class="nm">Tom Berg</div>
+              <div class="rl">Main contact · no title on file</div>
+              <div class="ln"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM22 6l-10 7L2 6"/></svg><a href="#">purchasing@westernls.example</a></div>
+              <div class="ln"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg><span class="tabular">+1 415 555 0129</span></div>
+            </div>
+          </div>
+          <div>
+            <div class="label" style="margin-bottom:8px">Billing address</div>
+            <div class="addr-empty">None on file yet — an invoice needs one.
+              <div><a class="btn btn-ghost btn-sm" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add the address</a></div></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card card-flush">
+        <div class="card-head"><h2 class="card-title">Samples <span class="count">1</span></h2>
+          <a class="btn btn-ghost btn-sm" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Request a sample</a></div>
+        <ul class="rel-list">
+          <li>
+            <div class="l1"><a class="rec id" href="#" style="font-weight:500">SMP-CA-STK-01-0003</a><span class="badge neutral">Requested</span></div>
+            <div class="side"><span class="badge danger">Overdue · 2 days</span><span class="note">Waiting for your approval</span></div>
+            <span class="menu row-menu" title="Approve, decline, open"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="stroke-width:3"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span>
+            <div class="l2"><span class="tabular">200 lb</span> of Aragonite — 50 lb Bags (ARG-50) · requested 26 Sep 2026 by Andrew</div>
+            <div class="l3">Yard display pallet — four stores want to trial the 50 lb bag at retail</div>
+          </li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2 class="card-title">Quotes <span class="count">0</span></h2></div>
+        <div class="sec-empty"><p class="empty">No quotes yet. Pallet pricing is the next step — a quote made here is linked to this company.</p>
+          <a class="btn btn-secondary btn-sm" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New quote</a></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2 class="card-title">Invoices <span class="count">0</span></h2></div>
+        <p class="empty">None yet. Invoices appear here once an order is invoiced.</p>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2 class="card-title">Documents <span class="count">0</span></h2></div>
+        <div class="sec-empty"><p class="empty">Nothing filed yet. Quotes, data sheets and invoices issued to this company collect here, with any attachments.</p>
+          <a class="btn btn-secondary btn-sm" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l8.6-8.6a4 4 0 0 1 5.7 5.7l-8.6 8.6a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>Add a file</a></div>
+      </section>
+    </div>
+  </div>
+
+  <aside class="rec-side stack" aria-label="Next step, tasks and activity">
+    <section class="card next-step">
+      <div class="card-head"><h2 class="card-title">Next step</h2><a class="btn btn-ghost btn-sm" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></svg>Change</a></div>
+      <div class="what">Send pallet pricing and the bag TDS</div>
+      <div class="when"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></svg><span>Thu 1 Oct 2026 · in 2 days</span></div>
+      <div class="who"><span class="avatar avatar-sm">A</span><span>Andrew</span></div>
+      <div class="row"><a class="btn btn-secondary btn-sm" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Mark done</a></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2 class="card-title">Tasks <span class="count">0</span></h2></div>
+      <p class="empty">No open tasks for this company.</p>
+      <div class="task-add">
+        <div class="input is-placeholder">Add a task…</div>
+        <div class="select" style="width:112px">For me</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2 class="card-title">Activity</h2></div>
+      <div class="composer">
+        <div class="kinds"><span class="is-active"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>Call</span><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM22 6l-10 7L2 6"/></svg>Email</span><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2M9.5 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM21 21v-2a4 4 0 0 0-3-3.87M15.5 3.13a4 4 0 0 1 0 7.75"/></svg>Meeting</span><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Note</span></div>
+        <div class="text">What was said, what they need… @name brings a teammate in</div>
+        <div class="foot"><span class="date"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></svg>29 Sep 2026</span><a class="btn btn-secondary btn-sm" href="#">Log it</a></div>
+      </div>
+      <div class="tl-day">Today</div>
+      <ul class="timeline">
+        <li><span class="tl-icon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2h6M10 2v6.6L4 19a2 2 0 0 0 1.8 3h12.4a2 2 0 0 0 1.8-3L14 8.6V2M6.8 15h10.4"/></svg></span><div><div class="tl-meta"><b>Sample requested</b> · Andrew</div>
+          <div class="tl-body"><span class="id">SMP-CA-STK-01-0003</span>: 200 lb of Aragonite — 50 lb Bags</div></div></li>
+      </ul>
+      <div class="tl-day">20 Sep 2026</div>
+      <ul class="timeline">
+        <li><span class="tl-icon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg></span><div><div class="tl-meta"><b>Call</b> · Andrew</div>
+          <div class="tl-body">Spoke with Tom — six yards, wants a pallet to trial at two of them first. Sending pricing.</div></div></li>
+      </ul>
+      <div class="tl-day">17 Sep 2026</div>
+      <ul class="timeline">
+        <li><span class="tl-icon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></span><div><div class="tl-meta"><b>Website form</b> · Tom Berg</div>
+          <div class="quoteblock">Tom Berg &lt;purchasing@westernls.example&gt;, +1 415 555 0129
+Segment: Landscape / hardscape
+We run six landscape supply yards and are looking at aragonite for water-feature and reef-safe hardscape lines. Pallet pricing on 50 lb bags?</div></div></li>
+      </ul>
+    </section>
+  </aside>
+</div>
+</main></div>
+</body>
+</html>
