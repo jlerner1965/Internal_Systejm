@@ -1,0 +1,1800 @@
+diff --git a/client/src/brand/brand.config.ts b/client/src/brand/brand.config.ts
+index ad769ab..275279a 100644
+--- a/client/src/brand/brand.config.ts
++++ b/client/src/brand/brand.config.ts
+@@ -64,7 +64,8 @@ export const type = {
+     letterSpacing: -0.15,
+   },
+   body: {
+-    family: 'Inter',
++    family: 'Geist', // one sans across the app, the PDFs and (later) the website
++
+     fallback: 'Helvetica',
+     officeFallback: 'Calibri',
+     weight: 400,
+@@ -81,7 +82,7 @@ export const type = {
+     color: colors.shore,
+   },
+   data: {
+-    family: 'Inter',
++    family: 'Geist',
+     fallback: 'Helvetica',
+     officeFallback: 'Calibri',
+     size: 9.5,
+@@ -165,8 +166,8 @@ export const page = {
+   marginLeftPt: 54,   // 0.75in
+   marginRightPt: 54,
+   marginBottomPt: 36, // 0.5in
+-  headerBandPt: 79,   // 1.1in, flush to top edge, full bleed
+-  headerBandContinuationPt: 40, // 0.55in on pages 2+
++  headerBandPt: 56,   // flush to top edge, full bleed (design v2; was 79)
++  headerBandContinuationPt: 36, // on pages 2+ (design v2; was 40)
+   footerPt: 36,
+   slide: {
+     wide:  { w: 13.33, h: 7.5 },
+diff --git a/client/src/documents/primitives.tsx b/client/src/documents/primitives.tsx
+index 880e58a..f66750c 100644
+--- a/client/src/documents/primitives.tsx
++++ b/client/src/documents/primitives.tsx
+@@ -10,6 +10,19 @@
+  * version's letterhead rather than today's. With no brand supplied, the static
+  * config in brand.config.ts is used — which is what a template rendered outside
+  * the app gets.
++ *
++ * Design v2 (design/SPEC.md, "Customer documents"). The paperwork should read
++ * like a company's paperwork:
++ *   - Geist for everything a reader reads — labels, values, figures — and
++ *     Source Serif 4 for the document title only. No Times, Helvetica or
++ *     Courier once the faces are registered (see registerBrandFonts).
++ *   - Labels are readable: Geist 8.5pt/500 in ink-2, sentence case. No spaced
++ *     capitals.
++ *   - One date format, "2 Sep 2026" — the app's own fmtDate.
++ *   - A 56pt band on page 1 and a 36pt band on continuation pages, with the
++ *     seller's block under it.
++ *   - Tables: the header uses the same 8pt side padding and the same alignment
++ *     as the cells below it, and repeats on every page.
+  */
+ 
+ import React, { createContext, useContext } from 'react';
+@@ -22,6 +35,10 @@ import brandConfig, {
+   legalFooter as staticFooter, legalFooterInternal as staticFooterInternal,
+   page as staticPage,
+ } from '../brand/brand.config';
++// The same helper the app's screens (and so the emails' "2 Sep 2026") use.
++import { fmtDate } from '../format.js';
++
++export { fmtDate };
+ 
+ /* ----------------------------------------------------------------- fonts */
+ 
+@@ -33,42 +50,51 @@ import brandConfig, {
+  */
+ Font.registerHyphenationCallback((word) => [word]);
+ 
++/** The two document faces, by the names the stylesheet asks for. */
++export const FONT_SANS = 'Geist';
++export const FONT_SERIF = 'Source Serif 4';
++
+ let fontsRegistered = false;
+ 
+ /**
+- * Call once at app start. Fonts must be served from your own origin — react-pdf
+- * fetches them at render time. If a registration throws, templates fall back to
+- * the built-in Helvetica/Times-Roman/Courier and still render correctly, just
+- * less distinctively.
++ * Registers Geist (400/500/600) and Source Serif 4 (600, the title). Call it
++ * once before the first render — documents/render.js does, for the app.
++ *
++ * The files are served from the app's own origin, because react-pdf fetches
++ * them at render time. react-pdf reads static TTF or WOFF files, not WOFF2 and
++ * not variable fonts, so these live in client/public/fonts as:
++ *   Geist-Regular.ttf, Geist-Medium.ttf, Geist-SemiBold.ttf
++ *     (vercel/geist-font, fonts/Geist/ttf — Latin and Vietnamese)
++ *   SourceSerif4Subhead-SemiBold.ttf
++ *     (adobe-fonts/source-serif, the opsz-32 "Subhead" cut: the title is set
++ *     at 24pt, and a 24pt title is exactly what that cut is drawn for)
++ *
++ * A face that fails to load fails the render rather than falling back, so the
++ * files must ship with the build. Until this has been called the stylesheet
++ * names the PDF base-14 faces instead, so a template rendered without the files
++ * (the Node template tests, say) still renders — plainly, in Helvetica.
+  */
+ export function registerBrandFonts(basePath = '/fonts') {
+   if (fontsRegistered) return;
+-  try {
+-    Font.register({
+-      family: 'Source Serif 4',
+-      fonts: [
+-        { src: `${basePath}/SourceSerif4-SemiBold.ttf`, fontWeight: 600 },
+-        { src: `${basePath}/SourceSerif4-Regular.ttf`,  fontWeight: 400 },
+-      ],
+-    });
+-    Font.register({
+-      family: 'Inter',
+-      fonts: [
+-        { src: `${basePath}/Inter-Regular.ttf`,  fontWeight: 400 },
+-        { src: `${basePath}/Inter-Medium.ttf`,   fontWeight: 500 },
+-        { src: `${basePath}/Inter-SemiBold.ttf`, fontWeight: 600 },
+-      ],
+-    });
+-    Font.register({
+-      family: 'IBM Plex Mono',
+-      fonts: [{ src: `${basePath}/IBMPlexMono-Regular.ttf`, fontWeight: 400 }],
+-    });
+-    fontsRegistered = true;
+-  } catch (err) {
+-    console.warn('[brand] font registration failed, using PDF base fonts', err);
+-  }
++  Font.register({
++    family: FONT_SANS,
++    fonts: [
++      { src: `${basePath}/Geist-Regular.ttf`, fontWeight: 400 },
++      { src: `${basePath}/Geist-Medium.ttf`, fontWeight: 500 },
++      { src: `${basePath}/Geist-SemiBold.ttf`, fontWeight: 600 },
++    ],
++  });
++  Font.register({
++    family: FONT_SERIF,
++    fonts: [{ src: `${basePath}/SourceSerif4Subhead-SemiBold.ttf`, fontWeight: 600 }],
++  });
++  fontsRegistered = true;
++  styleCache = new WeakMap(); // styles built before this named the fallback faces
+ }
+ 
++const sans = () => (fontsRegistered ? FONT_SANS : 'Helvetica');
++const serif = () => (fontsRegistered ? FONT_SERIF : 'Times-Roman');
++
+ /* ----------------------------------------------------------------- brand */
+ 
+ /** The shape the styles need. The loader's payload satisfies it as-is. */
+@@ -100,14 +126,46 @@ const BrandContext = createContext<DocumentBrand>(STATIC_BRAND);
+ 
+ export const useBrand = (): DocumentBrand => useContext(BrandContext);
+ 
++/* ------------------------------------------------------------ type scale */
++
++/**
++ * The document type scale, in points. Sizes live here, not in brand.type:
++ * a brand version changes colours, contact details and the footer, but the
++ * reading sizes of the paperwork are the design, not the brand.
++ */
++export const DOC_TYPE = {
++  title: 24,        // Source Serif 4 600 — the document's name
++  heading: 11,      // Geist 600 — "How to pay", "Acceptance", data-sheet sections
++  value: 10,        // Geist — values, table cells, body text
++  label: 8.5,       // Geist 500, ink-2 — "Bill to", "Issued", "Due"…
++  seller: 9,        // Geist, ink-2 — the seller's block under the band
++  note: 9,          // Geist, ink-2 — "Amounts in US dollars", callouts, notes
++  footer: 8,        // Geist, ink-2
++  total: 14,        // Geist 600 — "Total due"
++  bandType: 8.5,    // Geist 600, sand — "Invoice"
++  bandNumber: 13,   // Geist 600, white — "INV-2026-0041"
++} as const;
++
++/** Cell side padding, the same for header and body cells. */
++export const CELL_PAD = 8;
++
++/** The space between the band and the first line of content, on every page. */
++const BAND_GAP = 24;
++
++/** Logo widths in the two bands (the raster tops out at brand.logo.maxWidthIn). */
++const CONT_LOGO_IN = 0.8;
++
+ /* ---------------------------------------------------------------- styles */
+ 
+-const heading = () => 'Times-Roman';
+-const body    = () => 'Helvetica';
+-const mono    = () => 'Courier';
++/**
++ * Secondary text: SPEC v2's --ink-2 (#4A5F65, 6.74:1 on white). A brand
++ * version may carry its own as colors.ink2; the brand's `tide` and `shore`
++ * are too faint for labels a customer has to read.
++ */
++const INK_2 = '#4A5F65';
+ 
+ /**
+- * The callout ground is `sand` laid over white — a tint, not a token, so it
++ * A tint of a brand colour laid over white — a rule or a callout ground that
+  * follows the palette instead of being pinned to one hex.
+  */
+ function tintOnWhite(hex: string, ratio: number): string {
+@@ -120,53 +178,125 @@ function tintOnWhite(hex: string, ratio: number): string {
+   return `#${mix(m[1])}${mix(m[2])}${mix(m[3])}`.toUpperCase();
+ }
+ 
++/** Figures that line up in columns (Geist's default figures are proportional). */
++const TABULAR = { fontFeatureSettings: ['tnum'] };
++
+ function makeStyles(b: DocumentBrand) {
+-  const { colors, type: t, page: pg, wordmarkLockup } = b;
++  const { colors, page: pg, wordmarkLockup } = b;
++  const ink2 = (colors as Record<string, string>).ink2 ?? INK_2;
++  const rule = tintOnWhite(colors.shore, 0.5);
++  const T = DOC_TYPE;
++
++  const band = {
++    position: 'absolute' as const,
++    top: 0,
++    left: 0,
++    right: 0,
++    backgroundColor: colors.ink,
++    paddingHorizontal: pg.marginLeftPt,
++    flexDirection: 'row' as const,
++    alignItems: 'center' as const,
++    justifyContent: 'space-between' as const,
++  };
++
+   return StyleSheet.create({
++    // Every page starts below the continuation band; page 1 adds the
++    // difference to its taller band as a spacer at the head of the flow.
+     page: {
+       backgroundColor: colors.paper,
++      paddingTop: pg.headerBandContinuationPt + BAND_GAP,
+       paddingBottom: pg.marginBottomPt + pg.footerPt,
+-      fontFamily: body(),
+-      fontSize: t.body.size,
++      paddingLeft: pg.marginLeftPt,
++      paddingRight: pg.marginRightPt,
++      fontFamily: sans(),
++      fontSize: T.value,
+       color: colors.ink,
+     },
+-    bandFirst: {
+-      height: pg.headerBandPt,
+-      backgroundColor: colors.ink,
+-      paddingHorizontal: pg.marginLeftPt,
+-      flexDirection: 'row',
+-      alignItems: 'center',
+-      justifyContent: 'space-between',
++    bandFirst: { ...band, height: pg.headerBandPt },
++    bandCont: { ...band, height: pg.headerBandContinuationPt },
++    firstPageSpacer: { height: Math.max(0, pg.headerBandPt - pg.headerBandContinuationPt) },
++    bandRight: { alignItems: 'flex-end' },
++    bandRowRight: { flexDirection: 'row', alignItems: 'center' },
++    bandType: { fontFamily: sans(), fontWeight: 600, fontSize: T.bandType, color: colors.sand },
++    bandNumber: {
++      fontFamily: sans(), fontWeight: 600, fontSize: T.bandNumber, color: colors.paper,
++      marginTop: 2, textAlign: 'right',
+     },
+-    bandCont: {
+-      height: pg.headerBandContinuationPt,
+-      backgroundColor: colors.ink,
+-      paddingHorizontal: pg.marginLeftPt,
+-      flexDirection: 'row',
+-      alignItems: 'center',
+-      justifyContent: 'space-between',
++    bandNumberCont: {
++      fontFamily: sans(), fontWeight: 600, fontSize: T.value, color: colors.paper, marginLeft: 8,
+     },
+-    eyebrow: {
+-      fontFamily: mono(),
+-      fontSize: t.eyebrow.size,
+-      letterSpacing: t.eyebrow.letterSpacing,
+-      color: colors.shore,
++
++    // Title on the left, the seller's block on the right.
++    titleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
++    h1: {
++      fontFamily: serif(), fontWeight: 600, fontSize: T.title, lineHeight: 1.15,
++      color: colors.ink, flex: 1, paddingRight: 24,
++    },
++    seller: { alignItems: 'flex-end', paddingTop: 2 },
++    sellerName: { fontFamily: sans(), fontWeight: 600, fontSize: T.seller, lineHeight: 1.4, color: ink2, textAlign: 'right' },
++    sellerLine: { fontFamily: sans(), fontSize: T.seller, lineHeight: 1.4, color: ink2, textAlign: 'right' },
++
++    h2: { fontFamily: sans(), fontWeight: 600, fontSize: T.heading, lineHeight: 1.3, color: colors.ink, marginBottom: 6 },
++    body: { fontFamily: sans(), fontSize: T.value, lineHeight: 1.45, color: colors.ink },
++    note: { fontFamily: sans(), fontSize: T.note, lineHeight: 1.45, color: ink2 },
++
++    // Labels and values.
++    label: { fontFamily: sans(), fontWeight: 500, fontSize: T.label, lineHeight: 1.3, color: ink2, marginBottom: 3 },
++    value: { fontFamily: sans(), fontSize: T.value, lineHeight: 1.4, color: colors.ink },
++    valueStrong: { fontFamily: sans(), fontWeight: 600, fontSize: T.value, lineHeight: 1.4, color: colors.ink },
++    metaRow: { flexDirection: 'row', marginTop: 20 },
++    metaCol: { flex: 1, paddingRight: 18 },
++    kvList: { width: 252 },
++    kvRow: { flexDirection: 'row', alignItems: 'flex-start', paddingVertical: 1.5 },
++    kvLabel: { fontFamily: sans(), fontWeight: 500, fontSize: T.label, lineHeight: 1.65, color: ink2, width: 86 },
++    kvValue: { fontFamily: sans(), fontSize: T.value, lineHeight: 1.4, color: colors.ink, flex: 1 },
++
++    rule: { borderBottomWidth: 0.5, borderBottomColor: rule, marginTop: 20, marginBottom: 16 },
++    topRule: { borderTopWidth: 0.5, borderTopColor: rule },
++    bulletMark: { fontFamily: sans(), fontSize: T.value, lineHeight: 1.45, color: ink2, width: 14 },
++
++    // Tables (the invoice and quote lines, the data-sheet properties).
++    tableHeadRow: { flexDirection: 'row', backgroundColor: colors.ink, paddingVertical: 6 },
++    tableHeadCell: {
++      fontFamily: sans(), fontWeight: 600, fontSize: T.label, lineHeight: 1.3, color: colors.paper,
++      paddingHorizontal: CELL_PAD,
++    },
++    tableRow: {
++      flexDirection: 'row', paddingVertical: 7,
++      borderBottomWidth: 0.5, borderBottomColor: rule,
+     },
+-    eyebrowOnDark: {
+-      fontFamily: mono(),
+-      fontSize: t.eyebrow.size,
+-      letterSpacing: t.eyebrow.letterSpacing,
+-      color: colors.sand,
++    tableCell: {
++      fontFamily: sans(), fontSize: T.value, lineHeight: 1.35, color: colors.ink,
++      paddingHorizontal: CELL_PAD,
+     },
+-    docNumber: {
+-      fontFamily: body(),
+-      fontSize: 10,
+-      color: colors.bone,
+-      marginTop: 3,
+-      textAlign: 'right',
++    tableCellNum: { ...TABULAR },
++    // An unreported figure is stated, not left blank for a reader to fill in.
++    tableCellAbsent: { color: ink2 },
++
++    // Under a line table: the currency note on the left, the totals on the right.
++    underTable: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginTop: 10 },
++    underTableNote: { flex: 1, paddingRight: 24, paddingTop: 4 },
++    totals: { width: 228 },
++    totalRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 3, paddingHorizontal: CELL_PAD },
++    totalLabel: { fontFamily: sans(), fontSize: T.value, lineHeight: 1.4, color: ink2 },
++    totalValue: { fontFamily: sans(), fontSize: T.value, lineHeight: 1.4, color: colors.ink, textAlign: 'right', ...TABULAR },
++    grandRow: {
++      flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end',
++      marginTop: 6, paddingTop: 8, paddingHorizontal: CELL_PAD,
++      borderTopWidth: 1, borderTopColor: colors.ink,
+     },
+-    body: { fontFamily: body(), fontSize: t.body.size, lineHeight: t.body.lineHeight, color: colors.ink },
+-    content: { paddingHorizontal: pg.marginLeftPt, paddingTop: 28 },
++    grandLabel: { fontFamily: sans(), fontWeight: 600, fontSize: T.total, lineHeight: 1.2, color: colors.ink },
++    grandValue: { fontFamily: sans(), fontWeight: 600, fontSize: T.total, lineHeight: 1.2, color: colors.ink, textAlign: 'right', ...TABULAR },
++
++    // A boxed block (How to pay).
++    box: { borderWidth: 0.75, borderColor: rule, borderRadius: 4, paddingVertical: 12, paddingHorizontal: 14, flexDirection: 'row' },
++    boxCol: { flex: 1, paddingRight: 14 },
++    boxHead: { fontFamily: sans(), fontWeight: 600, fontSize: T.label, lineHeight: 1.3, color: colors.ink, marginBottom: 5 },
++
++    calloutWrap: { flexDirection: 'row', marginTop: 16 },
++    calloutBar: { width: 2, backgroundColor: colors.aqua },
++    calloutBody: { flex: 1, backgroundColor: tintOnWhite(colors.sand, 0.275), paddingVertical: 9, paddingHorizontal: 12 },
++
+     footer: {
+       position: 'absolute',
+       bottom: pg.marginBottomPt,
+@@ -174,35 +304,23 @@ function makeStyles(b: DocumentBrand) {
+       right: pg.marginRightPt,
+       paddingTop: 6,
+       borderTopWidth: 0.5,
+-      borderTopColor: colors.shore,
++      borderTopColor: rule,
+       flexDirection: 'row',
+       justifyContent: 'space-between',
++      alignItems: 'flex-start',
+     },
+-    footerText: { fontFamily: body(), fontSize: 7.5, color: colors.shore },
+-    h1: { fontFamily: heading(), fontSize: 22, color: colors.ink, letterSpacing: t.heading.letterSpacing },
+-    h2: { fontFamily: heading(), fontSize: 13, color: colors.ink, marginBottom: 6 },
+-    rule: { borderBottomWidth: 0.5, borderBottomColor: colors.shore, marginTop: 24, marginBottom: 16 },
+-    calloutWrap: { flexDirection: 'row', marginVertical: 12 },
+-    calloutBar: { width: 3, backgroundColor: colors.aqua },
+-    calloutBody: { flex: 1, backgroundColor: tintOnWhite(colors.sand, 0.275), padding: 10 },
+-    tableHeadRow: { flexDirection: 'row', backgroundColor: colors.ink, paddingVertical: 6, paddingHorizontal: 8 },
+-    tableHeadCell: { fontFamily: body(), fontSize: 8, color: colors.bone, letterSpacing: 0.6 },
+-    tableRow: {
+-      flexDirection: 'row',
+-      paddingVertical: 7,
+-      paddingHorizontal: 8,
+-      borderBottomWidth: 0.5,
+-      borderBottomColor: colors.shore,
+-    },
+-    tableCell: { fontFamily: body(), fontSize: t.data.size, color: colors.ink },
+-    lockPrimary: { fontFamily: heading(), fontSize: 30, color: colors.bone, letterSpacing: wordmarkLockup.primary.letterSpacing },
+-    lockSecondary: { fontFamily: mono(), fontSize: 9, color: colors.sand, letterSpacing: wordmarkLockup.secondary.letterSpacing, marginTop: 5 },
++    footerText: { fontFamily: sans(), fontSize: DOC_TYPE.footer, lineHeight: 1.4, color: ink2, flex: 1, paddingRight: 12 },
++    footerRight: { fontFamily: sans(), fontSize: DOC_TYPE.footer, lineHeight: 1.4, color: ink2, textAlign: 'right' },
++
++    lockPrimary: { fontFamily: serif(), fontWeight: 600, fontSize: 30, color: colors.bone, letterSpacing: wordmarkLockup.primary.letterSpacing },
++    lockSecondary: { fontFamily: sans(), fontWeight: 600, fontSize: 9, color: colors.sand, letterSpacing: wordmarkLockup.secondary.letterSpacing, marginTop: 5 },
+     lockRule: { height: wordmarkLockup.rule.widthPt, backgroundColor: colors.aqua, width: 46, marginTop: 10 },
+   });
+ }
+ 
+-// One stylesheet per brand object, not per component render.
+-const styleCache = new WeakMap<DocumentBrand, ReturnType<typeof makeStyles>>();
++// One stylesheet per brand object, not per component render. Replaced when the
++// faces are registered, since the stylesheet names them.
++let styleCache = new WeakMap<DocumentBrand, ReturnType<typeof makeStyles>>();
+ 
+ export function useStyles() {
+   const brand = useBrand();
+@@ -214,6 +332,43 @@ export function useStyles() {
+   return s;
+ }
+ 
++/* ------------------------------------------------------------- formatting */
++
++/** "$3,000.00" — the currency's own symbol, grouped, always two decimals. */
++export function fmtMoney(n: number, currency = 'USD'): string {
++  try {
++    return new Intl.NumberFormat('en-US', {
++      style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2,
++    }).format(n ?? 0);
++  } catch {
++    return `${currency} ${(n ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
++  }
++}
++
++/** Printed once under a line table. */
++export function currencyNote(currency = 'USD'): string {
++  return currency === 'USD' ? 'Amounts in US dollars.' : `Amounts in ${currency}.`;
++}
++
++const qtyNum = (n: number) =>
++  n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
++
++// The unit as the business records it. The catalogue's unit for bulk grades is
++// "t" (the lines arrive as "tons"); what a "t" is — metric or short — is spelled
++// out once under the table (unitNote), not guessed at here.
++const UNIT_ABBR: Record<string, string> = { t: 't', ton: 't', tons: 't', tonne: 't', tonnes: 't' };
++const UNIT_PLURAL: Record<string, string> = {
++  bag: 'bags', sack: 'sacks', 'super sack': 'super sacks', pallet: 'pallets', drum: 'drums', unit: 'units',
++};
++
++/** "12 t", "40 bags" — the quantity and its unit in one cell. */
++export function fmtQtyUnit(n: number, unit?: string): string {
++  const u = String(unit ?? '').trim();
++  const key = u.toLowerCase();
++  const label = UNIT_ABBR[key] ?? (n !== 1 && UNIT_PLURAL[key] ? UNIT_PLURAL[key] : u);
++  return label ? `${qtyNum(n)} ${label}` : qtyNum(n);
++}
++
+ /* -------------------------------------------------------------- BrandMark */
+ 
+ const IN = 72; // pt per inch
+@@ -247,19 +402,56 @@ export function WordmarkLockup() {
+ /* -------------------------------------------------------------- DocHeader */
+ 
+ export interface DocHeaderProps {
+-  docType: string;      // "INVOICE", "QUOTATION", "TECHNICAL DATA SHEET"
++  docType: string;      // "Invoice", "Quotation", "Technical data sheet"
+   docNumber: string;    // "INV-2026-0041"
+ }
+ 
++/**
++ * The bands. Both sit out of the flow, at the top edge, full bleed:
++ *   - the 36pt continuation band is `fixed`, so it repeats on every page;
++ *   - page 1's 56pt band follows it in the tree, is not fixed, and so is drawn
++ *     once, over the continuation band, on the first page only.
++ * The page's top padding clears the short band; DocPage adds a spacer at the
++ * head of the flow for the difference on page 1.
++ */
+ export function DocHeader({ docType, docNumber }: DocHeaderProps) {
+   const s = useStyles();
+   return (
+-    <View style={s.bandFirst} fixed>
+-      <BrandMark />
+-      <View>
+-        <Text style={s.eyebrowOnDark}>{docType}</Text>
+-        <Text style={s.docNumber}>{docNumber}</Text>
++    <>
++      <View style={s.bandCont} fixed>
++        <BrandMark widthIn={CONT_LOGO_IN} />
++        <View style={s.bandRowRight}>
++          <Text style={s.bandType}>{docType}</Text>
++          <Text style={s.bandNumberCont}>{docNumber}</Text>
++        </View>
+       </View>
++      <View style={s.bandFirst}>
++        <BrandMark />
++        <View style={s.bandRight}>
++          <Text style={s.bandType}>{docType}</Text>
++          <Text style={s.bandNumber}>{docNumber}</Text>
++        </View>
++      </View>
++    </>
++  );
++}
++
++/* ------------------------------------------------------------ SellerBlock */
++
++/** Who the paperwork is from — under the band, right-aligned. */
++export function SellerBlock() {
++  const s = useStyles();
++  const { company } = useBrand();
++  const a = company.address;
++  const street = [a.line1, a.line2].filter(Boolean).join(' ');
++  const city = [a.city, [a.state, a.postal].filter(Boolean).join(' ')].filter(Boolean).join(', ');
++  return (
++    <View style={s.seller}>
++      <Text style={s.sellerName}>{company.legalName}</Text>
++      {street ? <Text style={s.sellerLine}>{street}</Text> : null}
++      {city ? <Text style={s.sellerLine}>{city}</Text> : null}
++      {company.phone ? <Text style={s.sellerLine}>{company.phone}</Text> : null}
++      {company.email ? <Text style={s.sellerLine}>{company.email}</Text> : null}
+     </View>
+   );
+ }
+@@ -273,10 +465,9 @@ export function DocFooter({ docNumber, legal }: { docNumber: string; legal?: str
+     <View style={s.footer} fixed>
+       <Text style={s.footerText}>{legal ?? brand.legalFooter}</Text>
+       <Text
+-        style={s.footerText}
+-        render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`}
++        style={s.footerRight}
++        render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages} · ${docNumber}`}
+       />
+-      <Text style={s.footerText}>{docNumber}</Text>
+     </View>
+   );
+ }
+@@ -286,17 +477,24 @@ export function DocFooter({ docNumber, legal }: { docNumber: string; legal?: str
+ export interface DocPageProps {
+   docType: string;
+   docNumber: string;
++  /** The document's name, set in the serif: "Invoice", or a product name. */
++  title: string;
+   legal?: string;
+   children: React.ReactNode;
+ }
+ 
+-export function DocPage({ docType, docNumber, legal, children }: DocPageProps) {
++export function DocPage({ docType, docNumber, title, legal, children }: DocPageProps) {
+   const s = useStyles();
+   const { page: pg } = useBrand();
+   return (
+     <Page size={pg.size} style={s.page}>
+       <DocHeader docType={docType} docNumber={docNumber} />
+-      <View style={s.content}>{children}</View>
++      <View style={s.firstPageSpacer} />
++      <View style={s.titleRow}>
++        <Text style={s.h1}>{title}</Text>
++        <SellerBlock />
++      </View>
++      {children}
+       <DocFooter docNumber={docNumber} legal={legal} />
+     </Page>
+   );
+@@ -304,22 +502,54 @@ export function DocPage({ docType, docNumber, legal, children }: DocPageProps) {
+ 
+ /* -------------------------------------------------------- content pieces */
+ 
+-export const Eyebrow = ({ children }: { children: React.ReactNode }) => <Text style={useStyles().eyebrow}>{children}</Text>;
+-export const H1      = ({ children }: { children: React.ReactNode }) => <Text style={useStyles().h1}>{children}</Text>;
+-export const H2      = ({ children }: { children: React.ReactNode }) => <Text style={useStyles().h2}>{children}</Text>;
+-export const Body    = ({ children }: { children: React.ReactNode }) => <Text style={useStyles().body}>{children}</Text>;
++export const H1   = ({ children }: { children: React.ReactNode }) => <Text style={useStyles().h1}>{children}</Text>;
++/** A section heading. Kept with the first 36pt of what follows it. */
++export const H2   = ({ children }: { children: React.ReactNode }) => <Text style={useStyles().h2} minPresenceAhead={36}>{children}</Text>;
++export const Body = ({ children }: { children: React.ReactNode }) => <Text style={useStyles().body}>{children}</Text>;
++export const Note = ({ children }: { children: React.ReactNode }) => <Text style={useStyles().note}>{children}</Text>;
++export const Label = ({ children }: { children: React.ReactNode }) => <Text style={useStyles().label}>{children}</Text>;
+ export const SectionRule = () => <View style={useStyles().rule} />;
+ 
++/** Kept for anything outside the three templates that still asks for one. */
++export const Eyebrow = Label;
++
+ export const Callout = ({ children }: { children: React.ReactNode }) => {
+   const s = useStyles();
+   return (
+-    <View style={s.calloutWrap}>
++    <View style={s.calloutWrap} wrap={false}>
+       <View style={s.calloutBar} />
+       <View style={s.calloutBody}>{children}</View>
+     </View>
+   );
+ };
+ 
++/** A labelled address: "Bill to", then the name (semibold) and its lines. */
++export function AddressBlock({ label, name, lines }: { label: string; name: string; lines: string[] }) {
++  const s = useStyles();
++  return (
++    <View>
++      <Text style={s.label}>{label}</Text>
++      <Text style={s.valueStrong}>{name}</Text>
++      {lines.filter(Boolean).map((l, i) => <Text key={i} style={s.value}>{l}</Text>)}
++    </View>
++  );
++}
++
++/** Label/value rows — the dates and terms beside an address. Empty values are left out. */
++export function KeyValues({ rows }: { rows: [string, React.ReactNode | undefined | null][] }) {
++  const s = useStyles();
++  return (
++    <View style={s.kvList}>
++      {rows.filter(([, v]) => v != null && v !== '').map(([k, v]) => (
++        <View key={k} style={s.kvRow}>
++          <Text style={s.kvLabel}>{k}</Text>
++          <Text style={s.kvValue}>{v}</Text>
++        </View>
++      ))}
++    </View>
++  );
++}
++
+ export interface Column {
+   key: string;
+   label: string;
+@@ -328,15 +558,22 @@ export interface Column {
+   numeric?: boolean;
+ }
+ 
++const alignOf = (c: Column) => c.align ?? (c.numeric ? 'right' : 'left');
++
++/**
++ * A line table. The header row is `fixed`, so a table that runs onto another
++ * page carries its header with it; a row never splits. Header cells take the
++ * same padding and alignment as the cells under them.
++ */
+ export function SpecTable<T extends Record<string, any>>({
+   columns, rows,
+ }: { columns: Column[]; rows: T[] }) {
+   const s = useStyles();
+   return (
+     <View>
+-      <View style={s.tableHeadRow}>
++      <View style={s.tableHeadRow} fixed>
+         {columns.map((c) => (
+-          <Text key={c.key} style={[s.tableHeadCell, { flex: c.width, textAlign: c.align ?? 'left' }]}>
++          <Text key={c.key} style={[s.tableHeadCell, { flex: c.width, textAlign: alignOf(c) }]}>
+             {c.label}
+           </Text>
+         ))}
+@@ -346,7 +583,7 @@ export function SpecTable<T extends Record<string, any>>({
+           {columns.map((c) => (
+             <Text
+               key={c.key}
+-              style={[s.tableCell, { flex: c.width, textAlign: c.align ?? (c.numeric ? 'right' : 'left') }]}
++              style={[s.tableCell, c.numeric ? s.tableCellNum : {}, { flex: c.width, textAlign: alignOf(c) }]}
+             >
+               {r[c.key]}
+             </Text>
+@@ -357,6 +594,39 @@ export function SpecTable<T extends Record<string, any>>({
+   );
+ }
+ 
++export interface TotalLine { label: string; amount: number }
++
++/**
++ * The currency note (and any unit note) under a line table, with the totals
++ * beside it. The block never splits across a page.
++ */
++export function TotalsBlock({
++  lines, grandLabel, grand, currency, notes = [],
++}: { lines: TotalLine[]; grandLabel: string; grand: number; currency: string; notes?: (string | undefined)[] }) {
++  const s = useStyles();
++  return (
++    <View style={s.underTable} wrap={false}>
++      <View style={s.underTableNote}>
++        {[currencyNote(currency), ...notes].filter(Boolean).map((n, i) => (
++          <Text key={i} style={s.note}>{n}</Text>
++        ))}
++      </View>
++      <View style={s.totals}>
++        {lines.map((l) => (
++          <View key={l.label} style={s.totalRow}>
++            <Text style={s.totalLabel}>{l.label}</Text>
++            <Text style={s.totalValue}>{fmtMoney(l.amount, currency)}</Text>
++          </View>
++        ))}
++        <View style={s.grandRow}>
++          <Text style={s.grandLabel}>{grandLabel}</Text>
++          <Text style={s.grandValue}>{fmtMoney(grand, currency)}</Text>
++        </View>
++      </View>
++    </View>
++  );
++}
++
+ /* ------------------------------------------------------------ doc wrapper */
+ 
+ /**
+diff --git a/client/src/documents/render.js b/client/src/documents/render.js
+index 8a5f054..a33c396 100644
+--- a/client/src/documents/render.js
++++ b/client/src/documents/render.js
+@@ -4,15 +4,19 @@
+ // and off a headless browser entirely — the PDF is built in the user's tab and
+ // uploaded as bytes.
+ //
+-// Fonts: registerBrandFonts() in primitives.tsx points at /fonts/*.ttf, which
+-// this deployment does not serve yet. react-pdf fetches font files lazily at
+-// render time, so registering faces that 404 fails the render rather than
+-// falling back. Until the font files are in place the templates use the PDF
+-// base-14 faces (Helvetica / Times-Roman / Courier), which is what
+-// primitives.tsx already names in its stylesheet — so nothing here calls
+-// registerBrandFonts.
++// Fonts: the documents are set in Geist, with the title in Source Serif 4
++// (design v2). registerBrandFonts() in primitives.tsx points react-pdf at the
++// static TTFs in client/public/fonts (served as /fonts/*.ttf). react-pdf
++// fetches a face the first time a render needs it, and a face that 404s fails
++// that render rather than falling back — so those files have to ship with the
++// build (the list is in primitives.tsx). Registering here, once, before any
++// render, is what switches the stylesheet from the PDF base-14 faces to the
++// brand's.
+ 
+ import { pdf } from '@react-pdf/renderer';
++import { registerBrandFonts } from './primitives';
++
++registerBrandFonts();
+ 
+ /** Render a react-pdf element to a Blob. */
+ export async function renderToBlob(element) {
+diff --git a/client/src/documents/tds-format.ts b/client/src/documents/tds-format.ts
+index 0bbf12a..d1af383 100644
+--- a/client/src/documents/tds-format.ts
++++ b/client/src/documents/tds-format.ts
+@@ -101,7 +101,10 @@ export interface TdsRevision {
+   revision: string;      // "A", "B", "2" — a sheet is revised, not reissued
+   date: string;
+   supersedes?: string;
++  /** Who drafted it — kept with the record, not printed. */
+   preparedBy?: string;
++  /** What the sheet prints as "Prepared by": a department ("AragoCor Technical"). */
++  department?: string;
+ }
+ 
+ /** A regulatory position. Held separately so an unproven one cannot read as proven. */
+diff --git a/client/src/documents/templates/Invoice.tsx b/client/src/documents/templates/Invoice.tsx
+index 0157c61..a54825c 100644
+--- a/client/src/documents/templates/Invoice.tsx
++++ b/client/src/documents/templates/Invoice.tsx
+@@ -4,30 +4,52 @@
+  * Reads the Sales module record and the brand it is handed. Renders nothing
+  * brand-specific of its own: pass the version a document was generated under
+  * and it reproduces that letterhead; pass nothing and it uses the static config.
++ *
++ * Design v2 (design/SPEC.md, "Customer documents"): the seller's block under
++ * the band; readable sentence-case labels; "2 Sep 2026" dates; quantity and
++ * unit in one right-aligned cell; a totals block that never splits; and the
++ * "How to pay" block, which an invoice cannot be issued without.
+  */
+ 
+-import React, { useMemo } from 'react';
+-import { View, Text, StyleSheet } from '@react-pdf/renderer';
++import React from 'react';
++import { View, Text } from '@react-pdf/renderer';
+ import {
+-  BrandedDocument, DocPage, Eyebrow, H1, H2, Body, SectionRule,
+-  SpecTable, Callout, Column, useBrand, useStyles,
+-  type DocumentBrand,
++  BrandedDocument, DocPage, H2, Note, Callout, SpecTable, TotalsBlock,
++  AddressBlock, KeyValues, Column, useBrand, useStyles,
++  fmtDate, fmtMoney, fmtQtyUnit,
++  type DocumentBrand, type TotalLine,
+ } from '../primitives';
+ 
+ /* ----------------------------------------------------------------- types */
+ 
+ export interface InvoiceLine {
+   description: string;
+-  grade?: string;        // AG-CAL, WT-CAL, GL-CAL, PL-CAL
++  grade?: string;        // ARG-B, ARG-50, ARG-SS…
+   quantity: number;
+-  unit: string;          // "tons", "50 lb bags"
++  unit: string;          // "tons" (catalogue unit "t"), "bag"
+   unitPrice: number;
+   amount: number;
+ }
+ 
++/**
++ * How to pay. Supplied with the invoice — the template fills nothing in.
++ * Until finance supplies the bank details they travel as bracketed
++ * placeholders ("[Bank name]"), so a draft shows the gap instead of hiding it,
++ * and paymentGaps() keeps the invoice from being issued.
++ */
++export interface PaymentDetails {
++  bank: string;
++  routing: string;
++  account: string;
++  /** Defaults to the brand's legal name. */
++  chequePayableTo?: string;
++  /** Defaults to the brand's address. */
++  remitTo?: string[];
++}
++
+ export interface InvoiceData {
+   docNumber: string;
+-  issueDate: string;
++  issueDate: string;             // ISO date; printed "2 Sep 2026"
+   dueDate: string;
+   terms: string;                 // "Net 30"
+   poNumber?: string;
+@@ -46,165 +68,160 @@ export interface InvoiceData {
+   taxNote?: string;              // e.g. export exemption basis
+   total: number;
+   currency: string;              // "USD"
+-  remittance: string[];          // payment instructions, line per row
++  payment?: PaymentDetails;      // the "How to pay" block
++  remittance: string[];          // any further payment lines, printed under it
++  /** What the unit abbreviation means, printed once under the table ("t = …"). */
++  unitNote?: string;
+   notes?: string;
+ }
+ 
+-/* ---------------------------------------------------------------- styles */
+-
+-function makeStyles(colors: DocumentBrand['colors']) {
+-  return StyleSheet.create({
+-    metaRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 },
+-    metaCol: { flex: 1, paddingRight: 18 },
+-    metaLabel: { fontFamily: 'Courier', fontSize: 7.5, letterSpacing: 0.9, color: colors.shore, marginBottom: 3 },
+-    metaValue: { fontFamily: 'Helvetica', fontSize: 10, color: colors.ink, lineHeight: 1.4 },
+-    totalsWrap: { marginTop: 14, flexDirection: 'row', justifyContent: 'flex-end' },
+-    totalsBox: { width: 240 },
+-    totalRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
+-    totalLabel: { fontFamily: 'Helvetica', fontSize: 9.5, color: colors.tide },
+-    totalValue: { fontFamily: 'Helvetica', fontSize: 9.5, color: colors.ink, textAlign: 'right' },
+-    grandRow: {
+-      flexDirection: 'row', justifyContent: 'space-between',
+-      paddingVertical: 8, marginTop: 4,
+-      borderTopWidth: 1, borderTopColor: colors.ink,
+-    },
+-    grandLabel: { fontFamily: 'Times-Roman', fontSize: 12, color: colors.ink },
+-    grandValue: { fontFamily: 'Helvetica', fontSize: 13, color: colors.ink, textAlign: 'right' },
+-    small: { fontFamily: 'Helvetica', fontSize: 8.5, color: colors.tide, lineHeight: 1.5 },
+-  });
+-}
+-
+-const money = (n: number, ccy: string) =>
+-  `${ccy} ${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
++/** A value that has not been supplied, or is still a bracketed placeholder. */
++const isGap = (v?: string) => !v || /^\[.*\]$/.test(v.trim());
+ 
+-const qty = (n: number) =>
+-  n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
++/**
++ * What stops this invoice being issued: the bank details How to pay needs,
++ * missing or still placeholders. The builder disables "Issue invoice" while
++ * this is not empty.
++ */
++export function paymentGaps(data: Pick<InvoiceData, 'payment'>): string[] {
++  const p = data.payment;
++  return [
++    isGap(p?.bank) && 'bank name',
++    isGap(p?.routing) && 'routing number',
++    isGap(p?.account) && 'account number',
++  ].filter(Boolean) as string[];
++}
+ 
+ /* -------------------------------------------------------------- template */
+ 
+ const columns: Column[] = [
+-  { key: 'description', label: 'DESCRIPTION', width: 4.2 },
+-  { key: 'grade',       label: 'GRADE',       width: 1.1 },
+-  { key: 'quantity',    label: 'QTY',         width: 1.1, numeric: true },
+-  { key: 'unit',        label: 'UNIT',        width: 1.2 },
+-  { key: 'unitPrice',   label: 'UNIT PRICE',  width: 1.5, numeric: true },
+-  { key: 'amount',      label: 'AMOUNT',      width: 1.6, numeric: true },
++  { key: 'description', label: 'Description', width: 3 },
++  { key: 'grade',       label: 'Grade',       width: 0.9 },
++  { key: 'quantity',    label: 'Quantity',    width: 1.2, numeric: true },
++  { key: 'unitPrice',   label: 'Unit price',  width: 1.2, numeric: true },
++  { key: 'amount',      label: 'Amount',      width: 1.3, numeric: true },
+ ];
+ 
++function HowToPay({ data }: { data: InvoiceData }) {
++  const s = useStyles();
++  const { company } = useBrand();
++  const p = data.payment;
++  const a = company.address;
++  const remitTo = p?.remitTo?.length ? p.remitTo : [
++    a.line1, a.line2, `${a.city}, ${a.state} ${a.postal}`,
++  ].filter(Boolean);
++  const row = (label: string, value: string) => (
++    <View style={s.kvRow}>
++      <Text style={[s.kvLabel, { width: 58 }]}>{label}</Text>
++      <Text style={s.kvValue}>{value}</Text>
++    </View>
++  );
++
++  return (
++    <View style={{ marginTop: 22 }} wrap={false}>
++      <H2>How to pay</H2>
++      <View style={s.box}>
++        <View style={[s.boxCol, { flex: 1.1 }]}>
++          <Text style={s.boxHead}>Bank transfer</Text>
++          {row('Bank', p?.bank || '[Bank name]')}
++          {row('Routing', p?.routing || '[Routing number]')}
++          {row('Account', p?.account || '[Account number]')}
++        </View>
++        <View style={[s.boxCol, { flex: 1.3 }]}>
++          <Text style={s.boxHead}>Cheque</Text>
++          {row('Payable to', p?.chequePayableTo || company.legalName)}
++          <View style={s.kvRow}>
++            <Text style={[s.kvLabel, { width: 58 }]}>Remit to</Text>
++            <View style={{ flex: 1 }}>
++              {remitTo.map((l, i) => <Text key={i} style={s.value}>{l}</Text>)}
++            </View>
++          </View>
++        </View>
++        <View style={[s.boxCol, { flex: 0.6, paddingRight: 0 }]}>
++          <Text style={s.boxHead}>Payment due</Text>
++          <Text style={s.valueStrong}>{fmtDate(data.dueDate)}</Text>
++          <Text style={[s.note, { marginTop: 2 }]}>{data.terms}</Text>
++        </View>
++      </View>
++      {data.remittance.filter(Boolean).map((l, i) => (
++        <Text key={i} style={[s.note, { marginTop: i === 0 ? 8 : 0 }]}>{l}</Text>
++      ))}
++    </View>
++  );
++}
++
+ /** The page body. Split out so it sits inside the brand provider. */
+ function InvoiceBody({ data }: { data: InvoiceData }) {
+-  const { colors, company } = useBrand();
+-  const s = useMemo(() => makeStyles(colors), [colors]);
++  const s = useStyles();
+ 
+   const rows = data.lines.map((l) => ({
+     description: l.description,
+     grade: l.grade ?? '—',
+-    quantity: qty(l.quantity),
+-    unit: l.unit,
+-    unitPrice: money(l.unitPrice, data.currency),
+-    amount: money(l.amount, data.currency),
++    quantity: fmtQtyUnit(l.quantity, l.unit),
++    unitPrice: fmtMoney(l.unitPrice, data.currency),
++    amount: fmtMoney(l.amount, data.currency),
+   }));
+ 
+-  return (
+-    <DocPage docType="INVOICE" docNumber={data.docNumber}>
++  const totals: TotalLine[] = [
++    { label: 'Subtotal', amount: data.subtotal },
++    ...(data.freight != null ? [{ label: 'Freight', amount: data.freight }] : []),
++    ...(data.tax != null ? [{ label: 'Tax', amount: data.tax }] : []),
++  ];
+ 
+-      <H1>Invoice</H1>
++  return (
++    <DocPage docType="Invoice" docNumber={data.docNumber} title="Invoice">
+ 
+-      <View style={[s.metaRow, { marginTop: 18 }]}>
++      <View style={s.metaRow}>
+         <View style={s.metaCol}>
+-          <Text style={s.metaLabel}>BILL TO</Text>
+-          <Text style={s.metaValue}>{data.customer.name}</Text>
+-          {data.customer.attention && (
+-            <Text style={s.metaValue}>Attn: {data.customer.attention}</Text>
+-          )}
+-          {data.customer.address.map((l, i) => (
+-            <Text key={i} style={s.metaValue}>{l}</Text>
+-          ))}
+-          {data.customer.country && <Text style={s.metaValue}>{data.customer.country}</Text>}
++          <AddressBlock
++            label="Bill to"
++            name={data.customer.name}
++            lines={[
++              data.customer.attention ? `Attn: ${data.customer.attention}` : '',
++              ...data.customer.address,
++              data.customer.country ?? '',
++            ]}
++          />
+         </View>
+ 
+         {data.shipTo && (
+           <View style={s.metaCol}>
+-            <Text style={s.metaLabel}>SHIP TO</Text>
+-            <Text style={s.metaValue}>{data.shipTo.name}</Text>
+-            {data.shipTo.address.map((l, i) => (
+-              <Text key={i} style={s.metaValue}>{l}</Text>
+-            ))}
+-            {data.shipTo.country && <Text style={s.metaValue}>{data.shipTo.country}</Text>}
++            <AddressBlock
++              label="Ship to"
++              name={data.shipTo.name}
++              lines={[...data.shipTo.address, data.shipTo.country ?? '']}
++            />
+           </View>
+         )}
+ 
+-        <View style={[s.metaCol, { paddingRight: 0 }]}>
+-          <Text style={s.metaLabel}>ISSUED</Text>
+-          <Text style={s.metaValue}>{data.issueDate}</Text>
+-          <Text style={[s.metaLabel, { marginTop: 8 }]}>DUE</Text>
+-          <Text style={s.metaValue}>{data.dueDate}</Text>
+-          <Text style={[s.metaLabel, { marginTop: 8 }]}>TERMS</Text>
+-          <Text style={s.metaValue}>{data.terms}</Text>
+-          {data.poNumber && (
+-            <>
+-              <Text style={[s.metaLabel, { marginTop: 8 }]}>CUSTOMER PO</Text>
+-              <Text style={s.metaValue}>{data.poNumber}</Text>
+-            </>
+-          )}
+-          {data.siteCode && (
+-            <>
+-              <Text style={[s.metaLabel, { marginTop: 8 }]}>ORIGIN SITE</Text>
+-              <Text style={s.metaValue}>{data.siteCode}</Text>
+-            </>
+-          )}
+-        </View>
++        <KeyValues rows={[
++          ['Issued', fmtDate(data.issueDate)],
++          ['Due', fmtDate(data.dueDate)],
++          ['Terms', data.terms],
++          ['Customer PO', data.poNumber],
++          ['Origin site', data.siteCode],
++        ]} />
+       </View>
+ 
+-      <SectionRule />
+-
+-      <SpecTable columns={columns} rows={rows} />
+-
+-      <View style={s.totalsWrap}>
+-        <View style={s.totalsBox}>
+-          <View style={s.totalRow}>
+-            <Text style={s.totalLabel}>Subtotal</Text>
+-            <Text style={s.totalValue}>{money(data.subtotal, data.currency)}</Text>
+-          </View>
+-          {data.freight != null && (
+-            <View style={s.totalRow}>
+-              <Text style={s.totalLabel}>Freight</Text>
+-              <Text style={s.totalValue}>{money(data.freight, data.currency)}</Text>
+-            </View>
+-          )}
+-          {data.tax != null && (
+-            <View style={s.totalRow}>
+-              <Text style={s.totalLabel}>Tax</Text>
+-              <Text style={s.totalValue}>{money(data.tax, data.currency)}</Text>
+-            </View>
+-          )}
+-          <View style={s.grandRow}>
+-            <Text style={s.grandLabel}>Total due</Text>
+-            <Text style={s.grandValue}>{money(data.total, data.currency)}</Text>
+-          </View>
+-        </View>
++      <View style={{ marginTop: 24 }}>
++        <SpecTable columns={columns} rows={rows} />
+       </View>
+ 
+-      {data.taxNote && (
+-        <Text style={[s.small, { marginTop: 10 }]}>{data.taxNote}</Text>
+-      )}
+-
+-      <SectionRule />
+-
+-      <H2>Remittance</H2>
+-      {data.remittance.map((l, i) => (
+-        <Text key={i} style={s.small}>{l}</Text>
+-      ))}
++      <TotalsBlock
++        lines={totals}
++        grandLabel="Total due"
++        grand={data.total}
++        currency={data.currency}
++        notes={[data.unitNote, data.taxNote]}
++      />
+ 
+       {data.notes && (
+         <Callout>
+-          <Text style={s.small}>{data.notes}</Text>
++          <Note>{data.notes}</Note>
+         </Callout>
+       )}
+ 
+-      <Text style={[s.small, { marginTop: 16 }]}>
+-        Questions on this invoice: {company.email} · {company.phone}
+-      </Text>
++      <HowToPay data={data} />
+ 
+     </DocPage>
+   );
+diff --git a/client/src/documents/templates/Quote.tsx b/client/src/documents/templates/Quote.tsx
+index e79224f..7df6cbc 100644
+--- a/client/src/documents/templates/Quote.tsx
++++ b/client/src/documents/templates/Quote.tsx
+@@ -6,16 +6,22 @@
+  *
+  *   * a validity period instead of a due date — a quote expires, it does not
+  *     fall due;
+- *   * no remittance block, because nothing is owed yet;
++ *   * no "How to pay" block, because nothing is owed yet;
+  *   * an acceptance block at the foot, which is the point of sending one.
++ *
++ * Design v2 (design/SPEC.md, "Customer documents"): the same system as the
++ * invoice — seller's block, readable labels, "2 Sep 2026" dates (the validity
++ * line included), quantity and unit in one cell, and a Freight line in the
++ * totals whenever the quote carries freight.
+  */
+ 
+-import React, { useMemo } from 'react';
++import React from 'react';
+ import { View, Text, StyleSheet } from '@react-pdf/renderer';
+ import {
+-  BrandedDocument, DocPage, H1, H2, SectionRule,
+-  SpecTable, Callout, Column, useBrand,
+-  type DocumentBrand,
++  BrandedDocument, DocPage, H2, Body, Note, Callout, SpecTable, TotalsBlock,
++  AddressBlock, KeyValues, Column, useBrand, useStyles,
++  fmtDate, fmtMoney, fmtQtyUnit,
++  type DocumentBrand, type TotalLine,
+ } from '../primitives';
+ 
+ /* ----------------------------------------------------------------- types */
+@@ -31,7 +37,7 @@ export interface QuoteLine {
+ 
+ export interface QuoteData {
+   docNumber: string;
+-  issueDate: string;
++  issueDate: string;             // ISO date; printed "2 Sep 2026"
+   validUntil: string;            // instead of a due date
+   terms: string;                 // payment terms offered, e.g. "Net 30 from invoice"
+   leadTime?: string;             // "6–8 weeks from acceptance"
+@@ -51,208 +57,128 @@ export interface QuoteData {
+   taxNote?: string;
+   total: number;
+   currency: string;
++  /** What the unit abbreviation means, printed once under the table ("t = …"). */
++  unitNote?: string;
+   notes?: string;
+ }
+ 
+ /* ---------------------------------------------------------------- styles */
+ 
+-function makeStyles(colors: DocumentBrand['colors']) {
+-  return StyleSheet.create({
+-    metaRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 },
+-    metaCol: { flex: 1, paddingRight: 18 },
+-    metaLabel: { fontFamily: 'Courier', fontSize: 7.5, letterSpacing: 0.9, color: colors.shore, marginBottom: 3 },
+-    metaValue: { fontFamily: 'Helvetica', fontSize: 10, color: colors.ink, lineHeight: 1.4 },
+-    totalsWrap: { marginTop: 14, flexDirection: 'row', justifyContent: 'flex-end' },
+-    totalsBox: { width: 240 },
+-    totalRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
+-    totalLabel: { fontFamily: 'Helvetica', fontSize: 9.5, color: colors.tide },
+-    totalValue: { fontFamily: 'Helvetica', fontSize: 9.5, color: colors.ink, textAlign: 'right' },
+-    grandRow: {
+-      flexDirection: 'row', justifyContent: 'space-between',
+-      paddingVertical: 8, marginTop: 4,
+-      borderTopWidth: 1, borderTopColor: colors.ink,
+-    },
+-    grandLabel: { fontFamily: 'Times-Roman', fontSize: 12, color: colors.ink },
+-    grandValue: { fontFamily: 'Helvetica', fontSize: 13, color: colors.ink, textAlign: 'right' },
+-    small: { fontFamily: 'Helvetica', fontSize: 8.5, color: colors.tide, lineHeight: 1.5 },
+-
+-    // Acceptance. Two ruled lines a customer signs and dates — the reason the
+-    // document exists, so it gets room rather than a footnote.
+-    acceptWrap: { marginTop: 6 },
+-    acceptRow: { flexDirection: 'row', marginTop: 20 },
+-    acceptField: { flex: 2, marginRight: 24 },
+-    acceptFieldNarrow: { flex: 1 },
+-    acceptRule: { borderBottomWidth: 0.5, borderBottomColor: colors.ink, height: 1 },
+-    acceptLabel: {
+-      fontFamily: 'Courier', fontSize: 7.5, letterSpacing: 0.9,
+-      color: colors.shore, marginTop: 5,
+-    },
+-  });
+-}
+-
+-const money = (n: number, ccy: string) =>
+-  `${ccy} ${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+-
+-const qty = (n: number) =>
+-  n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
++// Acceptance. Two ruled lines a customer signs and dates — the reason the
++// document exists, so it gets room rather than a footnote.
++const accept = StyleSheet.create({
++  wrap: { marginTop: 4 },
++  row: { flexDirection: 'row', marginTop: 26 },
++  field: { flex: 2, marginRight: 24 },
++  fieldNarrow: { flex: 1 },
++});
+ 
+ /* -------------------------------------------------------------- template */
+ 
+ const columns: Column[] = [
+-  { key: 'description', label: 'DESCRIPTION', width: 4.2 },
+-  { key: 'grade',       label: 'GRADE',       width: 1.1 },
+-  { key: 'quantity',    label: 'QTY',         width: 1.1, numeric: true },
+-  { key: 'unit',        label: 'UNIT',        width: 1.2 },
+-  { key: 'unitPrice',   label: 'UNIT PRICE',  width: 1.5, numeric: true },
+-  { key: 'amount',      label: 'AMOUNT',      width: 1.6, numeric: true },
++  { key: 'description', label: 'Description', width: 3 },
++  { key: 'grade',       label: 'Grade',       width: 0.9 },
++  { key: 'quantity',    label: 'Quantity',    width: 1.2, numeric: true },
++  { key: 'unitPrice',   label: 'Unit price',  width: 1.2, numeric: true },
++  { key: 'amount',      label: 'Amount',      width: 1.3, numeric: true },
+ ];
+ 
++function SignLine({ label, narrow }: { label: string; narrow?: boolean }) {
++  const s = useStyles();
++  const { colors } = useBrand();
++  return (
++    <View style={narrow ? accept.fieldNarrow : accept.field}>
++      <View style={{ borderBottomWidth: 0.75, borderBottomColor: colors.ink, height: 1 }} />
++      <Text style={[s.label, { marginTop: 5 }]}>{label}</Text>
++    </View>
++  );
++}
++
+ function QuoteBody({ data }: { data: QuoteData }) {
+-  const { colors, company } = useBrand();
+-  const s = useMemo(() => makeStyles(colors), [colors]);
++  const s = useStyles();
+ 
+   const rows = data.lines.map((l) => ({
+     description: l.description,
+     grade: l.grade ?? '—',
+-    quantity: qty(l.quantity),
+-    unit: l.unit,
+-    unitPrice: money(l.unitPrice, data.currency),
+-    amount: money(l.amount, data.currency),
++    quantity: fmtQtyUnit(l.quantity, l.unit),
++    unitPrice: fmtMoney(l.unitPrice, data.currency),
++    amount: fmtMoney(l.amount, data.currency),
+   }));
+ 
+-  return (
+-    <DocPage docType="QUOTATION" docNumber={data.docNumber}>
++  const totals: TotalLine[] = [
++    { label: 'Subtotal', amount: data.subtotal },
++    ...(data.freight != null ? [{ label: 'Freight', amount: data.freight }] : []),
++    ...(data.tax != null ? [{ label: 'Tax', amount: data.tax }] : []),
++  ];
+ 
+-      <H1>Quotation</H1>
++  const validUntil = fmtDate(data.validUntil);
+ 
+-      <View style={[s.metaRow, { marginTop: 18 }]}>
+-        <View style={s.metaCol}>
+-          <Text style={s.metaLabel}>PREPARED FOR</Text>
+-          <Text style={s.metaValue}>{data.customer.name}</Text>
+-          {data.customer.attention && (
+-            <Text style={s.metaValue}>Attn: {data.customer.attention}</Text>
+-          )}
+-          {data.customer.address.map((l, i) => (
+-            <Text key={i} style={s.metaValue}>{l}</Text>
+-          ))}
+-          {data.customer.country && <Text style={s.metaValue}>{data.customer.country}</Text>}
+-        </View>
++  return (
++    <DocPage docType="Quotation" docNumber={data.docNumber} title="Quotation">
+ 
++      <View style={s.metaRow}>
+         <View style={s.metaCol}>
+-          <Text style={s.metaLabel}>ISSUED</Text>
+-          <Text style={s.metaValue}>{data.issueDate}</Text>
+-          {/* A quote expires; it does not fall due. */}
+-          <Text style={[s.metaLabel, { marginTop: 8 }]}>VALID UNTIL</Text>
+-          <Text style={s.metaValue}>{data.validUntil}</Text>
+-          {data.leadTime && (
+-            <>
+-              <Text style={[s.metaLabel, { marginTop: 8 }]}>LEAD TIME</Text>
+-              <Text style={s.metaValue}>{data.leadTime}</Text>
+-            </>
+-          )}
++          <AddressBlock
++            label="Prepared for"
++            name={data.customer.name}
++            lines={[
++              data.customer.attention ? `Attn: ${data.customer.attention}` : '',
++              ...data.customer.address,
++              data.customer.country ?? '',
++            ]}
++          />
+         </View>
+ 
+-        <View style={[s.metaCol, { paddingRight: 0 }]}>
+-          <Text style={s.metaLabel}>PAYMENT TERMS</Text>
+-          <Text style={s.metaValue}>{data.terms}</Text>
+-          {data.incoterms && (
+-            <>
+-              <Text style={[s.metaLabel, { marginTop: 8 }]}>DELIVERY</Text>
+-              <Text style={s.metaValue}>{data.incoterms}</Text>
+-            </>
+-          )}
+-          {data.reference && (
+-            <>
+-              <Text style={[s.metaLabel, { marginTop: 8 }]}>YOUR REFERENCE</Text>
+-              <Text style={s.metaValue}>{data.reference}</Text>
+-            </>
+-          )}
+-          {data.siteCode && (
+-            <>
+-              <Text style={[s.metaLabel, { marginTop: 8 }]}>ORIGIN SITE</Text>
+-              <Text style={s.metaValue}>{data.siteCode}</Text>
+-            </>
+-          )}
+-        </View>
++        {/* A quote expires; it does not fall due. */}
++        <KeyValues rows={[
++          ['Issued', fmtDate(data.issueDate)],
++          ['Valid until', validUntil],
++          ['Lead time', data.leadTime],
++          ['Payment terms', data.terms],
++          ['Delivery', data.incoterms],
++          ['Your reference', data.reference],
++          ['Origin site', data.siteCode],
++        ]} />
+       </View>
+ 
+-      <SectionRule />
+-
+-      <SpecTable columns={columns} rows={rows} />
+-
+-      <View style={s.totalsWrap}>
+-        <View style={s.totalsBox}>
+-          <View style={s.totalRow}>
+-            <Text style={s.totalLabel}>Subtotal</Text>
+-            <Text style={s.totalValue}>{money(data.subtotal, data.currency)}</Text>
+-          </View>
+-          {data.freight != null && (
+-            <View style={s.totalRow}>
+-              <Text style={s.totalLabel}>Freight</Text>
+-              <Text style={s.totalValue}>{money(data.freight, data.currency)}</Text>
+-            </View>
+-          )}
+-          {data.tax != null && (
+-            <View style={s.totalRow}>
+-              <Text style={s.totalLabel}>Tax</Text>
+-              <Text style={s.totalValue}>{money(data.tax, data.currency)}</Text>
+-            </View>
+-          )}
+-          <View style={s.grandRow}>
+-            <Text style={s.grandLabel}>Quoted total</Text>
+-            <Text style={s.grandValue}>{money(data.total, data.currency)}</Text>
+-          </View>
+-        </View>
++      <View style={{ marginTop: 24 }}>
++        <SpecTable columns={columns} rows={rows} />
+       </View>
+ 
+-      {data.taxNote && (
+-        <Text style={[s.small, { marginTop: 10 }]}>{data.taxNote}</Text>
+-      )}
++      <TotalsBlock
++        lines={totals}
++        grandLabel="Quoted total"
++        grand={data.total}
++        currency={data.currency}
++        notes={[data.unitNote, data.taxNote]}
++      />
+ 
+       {data.notes && (
+         <Callout>
+-          <Text style={s.small}>{data.notes}</Text>
++          <Note>{data.notes}</Note>
+         </Callout>
+       )}
+ 
+-      <Text style={[s.small, { marginTop: 12 }]}>
+-        Questions on this quotation: {company.email} · {company.phone}
+-      </Text>
+-
+-      <SectionRule />
+-
+-      {/* No remittance block: nothing is owed until this is accepted and
+-          invoiced. What goes here instead is the acceptance — and it is the
+-          last thing on the page, because a signature block with content
++      {/* Nothing is owed until this is accepted and invoiced, so there is no
++          How to pay block. What goes here instead is the acceptance — and it
++          is the last thing on the page, because a signature block with content
+           trailing after it reads as an afterthought. */}
+-      <View wrap={false}>
++      <View style={{ marginTop: 26 }} wrap={false}>
+         <H2>Acceptance</H2>
+-        <Text style={s.small}>
+-          Valid until {data.validUntil}, subject to material availability at the time of
+-          acceptance. To proceed, sign below and return a copy — an invoice will follow against
+-          the accepted quantities.
+-        </Text>
+-
+-        <View style={s.acceptWrap}>
+-          <View style={s.acceptRow}>
+-            <View style={s.acceptField}>
+-              <View style={s.acceptRule} />
+-              <Text style={s.acceptLabel}>SIGNED FOR {data.customer.name.toUpperCase()}</Text>
+-            </View>
+-            <View style={s.acceptFieldNarrow}>
+-              <View style={s.acceptRule} />
+-              <Text style={s.acceptLabel}>DATE</Text>
+-            </View>
++        <Body>
++          Valid until {validUntil}, subject to material availability at the time of acceptance.
++          To proceed, sign below and return a copy — an invoice will follow against the accepted
++          quantities.
++        </Body>
++
++        <View style={accept.wrap}>
++          <View style={accept.row}>
++            <SignLine label={`Signed for ${data.customer.name}`} />
++            <SignLine label="Date" narrow />
+           </View>
+-          <View style={s.acceptRow}>
+-            <View style={s.acceptField}>
+-              <View style={s.acceptRule} />
+-              <Text style={s.acceptLabel}>NAME AND POSITION</Text>
+-            </View>
+-            <View style={s.acceptFieldNarrow}>
+-              <View style={s.acceptRule} />
+-              <Text style={s.acceptLabel}>PURCHASE ORDER NO.</Text>
+-            </View>
++          <View style={accept.row}>
++            <SignLine label="Name and position" />
++            <SignLine label="Purchase order no." narrow />
+           </View>
+         </View>
+       </View>
+diff --git a/client/src/documents/templates/TDS.tsx b/client/src/documents/templates/TDS.tsx
+index 7081d4a..c1a5573 100644
+--- a/client/src/documents/templates/TDS.tsx
++++ b/client/src/documents/templates/TDS.tsx
+@@ -7,16 +7,24 @@
+  * the same sections, in the same order, with the same units and test methods.
+  * Changing the format means changing that file, and both follow.
+  *
+- * This renderer carries no measured values either. Where the lab has given no
+- * figure the sheet says so, because a technical data sheet is a claim (spec §7)
+- * and a blank cell invites a reader to assume.
++ * This renderer carries no measured values either. A technical data sheet is a
++ * claim (spec §7), so nothing is ever filled in here:
++ *   - a customer copy (omitEmpty, the default) leaves out every row the lab has
++ *     not given a value for, and any section left with no values at all;
++ *   - an internal copy (omitEmpty={false}) keeps every row of the format and
++ *     states "Not established" where there is no figure, because a blank cell
++ *     invites a reader to assume.
++ *
++ * Design v2 (design/SPEC.md, "Customer documents"): Geist throughout with the
++ * product name in the serif; readable labels; "2 Sep 2026" dates; "Prepared by"
++ * names the department, not a person.
+  */
+ 
+-import React, { useMemo } from 'react';
++import React from 'react';
+ import { View, Text, StyleSheet } from '@react-pdf/renderer';
+ import {
+-  BrandedDocument, DocPage, H1, H2, SectionRule, Callout,
+-  useBrand, type DocumentBrand,
++  BrandedDocument, DocPage, H2, Body, Note, Callout, CELL_PAD,
++  useStyles, fmtDate, type DocumentBrand,
+ } from '../primitives';
+ import {
+   TDS_SECTIONS, NOT_ESTABLISHED, COMPLIANCE_LABELS,
+@@ -25,69 +33,62 @@ import {
+ 
+ export type { TdsData };
+ 
+-/* ---------------------------------------------------------------- styles */
++/** Who a sheet is prepared by, when the sheet does not name a department. */
++export const TDS_DEPARTMENT = 'AragoCor Technical';
+ 
+-function makeStyles(colors: DocumentBrand['colors']) {
+-  return StyleSheet.create({
+-    identity: { flexDirection: 'row', marginTop: 16, marginBottom: 4 },
+-    identityCol: { flex: 1, paddingRight: 18 },
+-    label: { fontFamily: 'Courier', fontSize: 7.5, letterSpacing: 0.9, color: colors.shore, marginBottom: 3 },
+-    value: { fontFamily: 'Helvetica', fontSize: 10, color: colors.ink, lineHeight: 1.4 },
+-    body: { fontFamily: 'Helvetica', fontSize: 9.5, color: colors.ink, lineHeight: 1.5 },
+-    small: { fontFamily: 'Helvetica', fontSize: 8.5, color: colors.tide, lineHeight: 1.5 },
++/* ---------------------------------------------------------------- styles */
+ 
+-    // Property tables: analyte, value, unit, method. Units get their own column
+-    // (spec §4, SpecTable) so the numbers stay in one line of sight.
+-    headRow: { flexDirection: 'row', backgroundColor: colors.ink, paddingVertical: 6, paddingHorizontal: 8, marginTop: 6 },
+-    headCell: { fontFamily: 'Helvetica', fontSize: 8, color: colors.bone, letterSpacing: 0.6 },
+-    row: {
+-      flexDirection: 'row', paddingVertical: 6, paddingHorizontal: 8,
+-      borderBottomWidth: 0.5, borderBottomColor: colors.shore,
+-    },
+-    cell: { fontFamily: 'Helvetica', fontSize: 9.5, color: colors.ink },
+-    // An unreported figure is stated, not left blank for a reader to fill in.
+-    cellAbsent: { fontFamily: 'Helvetica', fontSize: 9.5, color: colors.tide },
+-    bullet: { flexDirection: 'row', marginTop: 3 },
+-    bulletMark: { fontFamily: 'Helvetica', fontSize: 9.5, color: colors.shore, width: 12 },
++const t = StyleSheet.create({
++  identity: { flexDirection: 'row', marginTop: 20 },
++  identityCol: { flex: 1, paddingRight: 18 },
++  identityGap: { marginTop: 9 },
++  section: { marginTop: 18 },
++  bullet: { flexDirection: 'row', marginTop: 3 },
++});
+ 
+-    revision: {
+-      flexDirection: 'row', marginTop: 14, paddingTop: 8,
+-      borderTopWidth: 0.5, borderTopColor: colors.shore,
+-    },
+-    revisionCol: { flex: 1 },
+-  });
+-}
++// Property tables: analyte, value, unit, method. The unit keeps its own column
++// (spec §4) so the figures stay in one line of sight: the value is set right,
++// the unit left, and the 8pt padding on each cell keeps them apart. The value
++// column is wide enough for a descriptive value ("Off-white granular solid")
++// on one line.
++const COLS = { label: 3.7, value: 2.8, unit: 1.3, method: 2.2 };
+ 
+-const COLS = { label: 4.6, value: 2, unit: 1.4, method: 2.2 };
++const hasValue = (v: unknown) => v != null && String(v).trim() !== '';
+ 
+ function PropertyTable({
+-  rows, values, s, showMethod = true,
++  rows, values, firstColumn, showMethod = true,
+ }: {
+   rows: TdsProperty[];
+   values: Record<string, string> | undefined;
+-  s: ReturnType<typeof makeStyles>;
++  firstColumn: string;
+   showMethod?: boolean;
+ }) {
++  const s = useStyles();
++  const head = (label: string, flex: number, align: 'left' | 'right' = 'left') => (
++    <Text style={[s.tableHeadCell, { flex, textAlign: align }]}>{label}</Text>
++  );
+   return (
+     <View>
+       {/* fixed: a data table that continues onto the next page carries its
+           header with it, rather than leaving a reader to guess the columns. */}
+-      <View style={s.headRow} fixed>
+-        <Text style={[s.headCell, { flex: COLS.label }]}>PROPERTY</Text>
+-        <Text style={[s.headCell, { flex: COLS.value, textAlign: 'right' }]}>TYPICAL</Text>
+-        <Text style={[s.headCell, { flex: COLS.unit }]}>UNIT</Text>
+-        {showMethod && <Text style={[s.headCell, { flex: COLS.method }]}>METHOD</Text>}
++      <View style={s.tableHeadRow} fixed>
++        {head(firstColumn, COLS.label)}
++        {head('Typical', COLS.value, 'right')}
++        {head('Unit', COLS.unit)}
++        {showMethod && head('Method', COLS.method)}
+       </View>
+       {rows.map((r) => {
+         const v = values?.[r.key];
++        const given = hasValue(v);
+         return (
+-          <View key={r.key} style={s.row} wrap={false}>
+-            <Text style={[s.cell, { flex: COLS.label }]}>{r.label}</Text>
+-            <Text style={[v ? s.cell : s.cellAbsent, { flex: COLS.value, textAlign: 'right' }]}>
+-              {v || NOT_ESTABLISHED}
++          <View key={r.key} style={s.tableRow} wrap={false}>
++            <Text style={[s.tableCell, { flex: COLS.label }]}>{r.label}</Text>
++            <Text style={[s.tableCell, s.tableCellNum, given ? {} : s.tableCellAbsent, { flex: COLS.value, textAlign: 'right' }]}>
++              {given ? v : NOT_ESTABLISHED}
+             </Text>
+-            <Text style={[s.cell, { flex: COLS.unit }]}>{v ? (r.unit ?? '') : ''}</Text>
+-            {showMethod && <Text style={[s.cell, { flex: COLS.method }]}>{r.method ?? '—'}</Text>}
++            {/* A unit only stands against a figure that exists. */}
++            <Text style={[s.tableCell, { flex: COLS.unit }]}>{given ? (r.unit ?? '') : ''}</Text>
++            {showMethod && <Text style={[s.tableCell, { flex: COLS.method }]}>{r.method ?? '—'}</Text>}
+           </View>
+         );
+       })}
+@@ -97,9 +98,8 @@ function PropertyTable({
+ 
+ /* -------------------------------------------------------------- template */
+ 
+-function TdsBody({ data }: { data: TdsData }) {
+-  const { colors, company } = useBrand();
+-  const s = useMemo(() => makeStyles(colors), [colors]);
++function TdsBody({ data, omitEmpty }: { data: TdsData; omitEmpty: boolean }) {
++  const s = useStyles();
+ 
+   // The order and headings come from the shared format, not from this file.
+   const renderSection = (section: TdsSection) => {
+@@ -111,9 +111,9 @@ function TdsBody({ data }: { data: TdsData }) {
+           : undefined;
+         if (!text) return null;
+         return (
+-          <View key={section.key}>
++          <View key={section.key} style={t.section}>
+             <H2>{section.heading}</H2>
+-            <Text style={s.body}>{text}</Text>
++            <Body>{text}</Body>
+           </View>
+         );
+       }
+@@ -122,21 +122,31 @@ function TdsBody({ data }: { data: TdsData }) {
+         const values = section.key === 'analysis' ? data.analysis
+           : section.key === 'physical' ? data.physical
+           : data.gradation;
++        const all = section.rows ?? [];
++        // A customer copy states only what the lab has given; a section with
++        // nothing given is left out, heading, note and all.
++        const rows = omitEmpty ? all.filter((r) => hasValue(values?.[r.key])) : all;
++        if (!rows.length) return null;
+         return (
+-          <View key={section.key}>
++          <View key={section.key} style={t.section}>
+             <H2>{section.heading}</H2>
+-            <PropertyTable rows={section.rows ?? []} values={values} s={s} showMethod={section.kind === 'properties'} />
+-            {section.note && <Text style={[s.small, { marginTop: 6 }]}>{section.note}</Text>}
++            <PropertyTable
++              rows={rows}
++              values={values}
++              firstColumn={section.kind === 'sieve' ? 'Sieve' : 'Property'}
++              showMethod={section.kind === 'properties'}
++            />
++            {section.note && <View style={{ marginTop: 6 }}><Note>{section.note}</Note></View>}
+           </View>
+         );
+       }
+       case 'list': {
+         if (!data.applications?.length) return null;
+         return (
+-          <View key={section.key}>
++          <View key={section.key} style={t.section}>
+             <H2>{section.heading}</H2>
+             {data.applications.map((a, i) => (
+-              <View key={i} style={s.bullet}>
++              <View key={i} style={t.bullet}>
+                 <Text style={s.bulletMark}>—</Text>
+                 <Text style={[s.body, { flex: 1 }]}>{a}</Text>
+               </View>
+@@ -147,12 +157,14 @@ function TdsBody({ data }: { data: TdsData }) {
+       case 'compliance': {
+         if (!data.compliance?.length) return null;
+         return (
+-          <View key={section.key}>
++          <View key={section.key} style={t.section}>
+             <H2>{section.heading}</H2>
+             {/* Each position states where it stands. An application that has
+-                been filed must not read as one that has been granted. */}
++                been filed must not read as one that has been granted. These
++                are the company's stated positions, not lab values, so a
++                customer copy keeps them all. */}
+             {data.compliance.map((c, i) => (
+-              <View key={i} style={s.bullet}>
++              <View key={i} style={t.bullet}>
+                 <Text style={s.bulletMark}>—</Text>
+                 {/* One string, not three children: the label and its state
+                     must not wrap apart, or "OMRI listing:" could sit on one
+@@ -170,90 +182,82 @@ function TdsBody({ data }: { data: TdsData }) {
+     }
+   };
+ 
+-  return (
+-    <DocPage docType="TECHNICAL DATA SHEET" docNumber={data.docNumber}>
++  const rev = data.revision;
++  const revision = `${rev.revision} · ${fmtDate(rev.date)}${rev.supersedes ? ` · supersedes ${rev.supersedes}` : ''}`;
+ 
+-      <H1>{data.productName}</H1>
++  return (
++    <DocPage docType="Technical data sheet" docNumber={data.docNumber} title={data.productName}>
+ 
+-      <View style={s.identity}>
+-        <View style={s.identityCol}>
+-          <Text style={s.label}>GRADE</Text>
+-          <Text style={s.value}>{data.gradeCode}</Text>
++      <View style={t.identity}>
++        <View style={t.identityCol}>
++          <Text style={s.label}>Grade</Text>
++          <Text style={s.valueStrong}>{data.gradeCode}</Text>
+           {data.origin && (
+-            <>
+-              <Text style={[s.label, { marginTop: 8 }]}>ORIGIN</Text>
++            <View style={t.identityGap}>
++              <Text style={s.label}>Origin</Text>
+               <Text style={s.value}>{data.origin}</Text>
+-            </>
++            </View>
+           )}
+         </View>
+-        <View style={s.identityCol}>
++        <View style={t.identityCol}>
+           {data.chemicalName && (
+-            <>
+-              <Text style={s.label}>CHEMICAL NAME</Text>
++            <View>
++              <Text style={s.label}>Chemical name</Text>
+               <Text style={s.value}>{data.chemicalName}</Text>
+-            </>
++            </View>
+           )}
+           {data.casNumber && (
+-            <>
+-              <Text style={[s.label, { marginTop: 8 }]}>CAS NUMBER</Text>
++            <View style={data.chemicalName ? t.identityGap : {}}>
++              <Text style={s.label}>CAS number</Text>
+               <Text style={s.value}>{data.casNumber}</Text>
+-            </>
++            </View>
+           )}
+         </View>
+-        <View style={[s.identityCol, { paddingRight: 0 }]}>
+-          <Text style={s.label}>SHEET</Text>
++        {/* Document control: the sheet, its revision, and who stands behind
++            it — a department, not a person: the sheet outlives whoever typed it. */}
++        <View style={[t.identityCol, { paddingRight: 0 }]}>
++          <Text style={s.label}>Sheet</Text>
+           <Text style={s.value}>{data.docNumber}</Text>
+-          <Text style={[s.label, { marginTop: 8 }]}>REVISION</Text>
+-          <Text style={s.value}>{data.revision.revision} · {data.revision.date}</Text>
++          <View style={t.identityGap}>
++            <Text style={s.label}>Revision</Text>
++            <Text style={s.value}>{revision}</Text>
++          </View>
++          <View style={t.identityGap}>
++            <Text style={s.label}>Prepared by</Text>
++            <Text style={s.value}>{rev.department || TDS_DEPARTMENT}</Text>
++          </View>
+         </View>
+       </View>
+ 
+-      {data.synonyms && <Text style={s.small}>Also known as: {data.synonyms}</Text>}
+-
+-      <SectionRule />
++      {data.synonyms && <View style={{ marginTop: 10 }}><Note>Also known as: {data.synonyms}</Note></View>}
+ 
+       {TDS_SECTIONS.map(renderSection)}
+ 
+-      <View style={s.revision} wrap={false}>
+-        <View style={s.revisionCol}>
+-          <Text style={s.label}>REVISION</Text>
+-          <Text style={s.small}>
+-            {data.revision.revision} · {data.revision.date}
+-            {data.revision.supersedes ? ` · supersedes ${data.revision.supersedes}` : ''}
+-          </Text>
+-        </View>
+-        {data.revision.preparedBy && (
+-          <View style={s.revisionCol}>
+-            <Text style={s.label}>PREPARED BY</Text>
+-            <Text style={s.small}>{data.revision.preparedBy}</Text>
+-          </View>
+-        )}
+-        <View style={s.revisionCol}>
+-          <Text style={s.label}>ENQUIRIES</Text>
+-          <Text style={s.small}>{company.email} · {company.phone}</Text>
+-        </View>
+-      </View>
+-
+       <Callout>
+         {/* The standard limitation. It is not legal copy about payment or
+             liability terms — those are still unapproved (spec §9) — it is the
+             statement that typical values are not a specification, which is what
+             makes the numbers above honest. */}
+-        <Text style={s.small}>
++        <Note>
+           Values shown are typical results from routine production testing and do not constitute a
+           specification. Material is sold subject to the grade agreed in the relevant supply
+           agreement. Users are responsible for determining suitability for their own application.
+-        </Text>
++        </Note>
+       </Callout>
+ 
+     </DocPage>
+   );
+ }
+ 
+-export function TDS({ data, brand }: { data: TdsData; brand?: DocumentBrand }) {
++export function TDS({ data, brand, omitEmpty = true }: {
++  data: TdsData;
++  brand?: DocumentBrand;
++  /** Customer copy (default): leave out rows and sections with no lab value. */
++  omitEmpty?: boolean;
++}) {
+   return (
+     <BrandedDocument title={`${data.docNumber} — ${data.productName}`} brand={brand}>
+-      <TdsBody data={data} />
++      <TdsBody data={data} omitEmpty={omitEmpty} />
+     </BrandedDocument>
+   );
+ }
+diff --git a/server/src/brand-defaults.json b/server/src/brand-defaults.json
+index 03d7be2..dad1610 100644
+--- a/server/src/brand-defaults.json
++++ b/server/src/brand-defaults.json
+@@ -23,7 +23,7 @@
+       "letterSpacing": -0.15
+     },
+     "body": {
+-      "family": "Inter",
++      "family": "Geist",
+       "fallback": "Helvetica",
+       "officeFallback": "Calibri",
+       "weight": 400,
+@@ -40,7 +40,7 @@
+       "color": "#7C97A0"
+     },
+     "data": {
+-      "family": "Inter",
++      "family": "Geist",
+       "fallback": "Helvetica",
+       "officeFallback": "Calibri",
+       "size": 9.5,
+@@ -101,8 +101,8 @@
+     "marginLeftPt": 54,
+     "marginRightPt": 54,
+     "marginBottomPt": 36,
+-    "headerBandPt": 79,
+-    "headerBandContinuationPt": 40,
++    "headerBandPt": 56,
++    "headerBandContinuationPt": 36,
+     "footerPt": 36,
+     "slide": {
+       "wide": {
