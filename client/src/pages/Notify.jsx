@@ -177,6 +177,7 @@ export default function Notify() {
   const siteSigned = siteVia === 'vercel' || siteVia === 'vercel+key';
   const [editing, setEditing] = useState(null);
   const [figure, setFigure] = useState(null);
+  const [bcc, setBcc] = useState(null); // the finance copy, while being edited
   const [testTo, setTestTo] = useState('');
   const [resendKey, setResendKey] = useState('');
   const [fromDraft, setFromDraft] = useState(null);
@@ -192,6 +193,18 @@ export default function Notify() {
       await api('/notify/settings', { method: 'PUT', body: { spend_review_amount: Number(figure) } });
       settings.reload();
       setFigure(null);
+      setNote({ kind: 'ok', text: 'Saved.' });
+    } catch (err) {
+      setNote({ kind: 'error', text: err.message });
+    }
+  };
+
+  const saveBcc = async () => {
+    setNote(null);
+    try {
+      await api('/notify/settings', { method: 'PUT', body: { document_email_bcc: String(bcc || '').trim() } });
+      settings.reload();
+      setBcc(null);
       setNote({ kind: 'ok', text: 'Saved.' });
     } catch (err) {
       setNote({ kind: 'error', text: err.message });
@@ -311,6 +324,19 @@ export default function Notify() {
                 value={figure ?? settings.data?.spend_review_amount ?? ''} onChange={(e) => setFigure(e.target.value)} />
               {canEdit && <button className="btn" onClick={saveFigure} disabled={figure === null}>Save</button>}
               {settings.data && figure === null && <span className="dim">currently {fmtMoney(settings.data.spend_review_amount)}</span>}
+            </div>
+          </div>
+        </section>
+
+        <section className="card">
+          <div className="card-title">Finance copy of customer emails</div>
+          <div className="card-body">
+            <p className="guide-summary">Every quote, invoice or data sheet a manager emails to a customer is blind-copied to this address, so finance keeps a copy. Leave it empty for none.</p>
+            <div className="field-row">
+              <input className="input" type="email" inputMode="email" style={{ maxWidth: 320 }} disabled={!canEdit} placeholder="finance@aragocorminerals.com"
+                value={bcc ?? settings.data?.document_email_bcc ?? ''} onChange={(e) => setBcc(e.target.value)} />
+              {canEdit && <button className="btn" onClick={saveBcc} disabled={bcc === null}>Save</button>}
+              {settings.data && bcc === null && <span className="dim">{settings.data.document_email_bcc ? `currently ${settings.data.document_email_bcc}` : 'currently none'}</span>}
             </div>
           </div>
         </section>

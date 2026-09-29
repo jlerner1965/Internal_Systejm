@@ -43,11 +43,13 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
       try {
         const [mapped, existing] = await Promise.all([
           api(`/documents/invoice-data/${invoice.id}`),
-          api(`/documents?linked_type=invoice&linked_id=${invoice.id}`),
+          api(`/documents?linked_type=invoice&linked_id=${invoice.id}&type=invoice`),
         ]);
         if (cancelled) return;
         setData(mapped);
-        const live = existing.find((d) => d.status !== 'void');
+        // The newest generated invoice document that is not void. A file someone
+        // filed against the invoice is never the invoice (WP-2).
+        const live = existing.filter((d) => d.doc_type === 'invoice' && d.status !== 'void').sort((a, b) => b.id - a.id)[0];
         const full = live ? await api(`/documents/${live.id}`) : null;
         if (cancelled) return;
         if (full) setDoc(full);

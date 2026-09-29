@@ -2,7 +2,7 @@
 
 The autopilot (`AUTOPILOT.md`) keeps this file up to date in each pull request, and James reads it. To tick something off, edit this file on GitHub or tell the autopilot.
 
-Last updated: 29 Sep 2026, first autopilot session: WP-1 and WP-12 done and live; WP-11 in progress.
+Last updated: 29 Sep 2026, first autopilot session: WP-1, WP-12 and WP-11 done and live; WP-2 in progress.
 
 ## Session capabilities
 
@@ -28,8 +28,8 @@ States: Not started · In progress · Done · Done, with notes · Blocked · Ski
 |---|---|---|---|---|---|
 | 1 | WP-1 Deploy safety and automatic deploys | Done | [#25](https://github.com/jlerner1965/Internal_Systejm/pull/25) | [#48](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36634012115) | 29 Sep 2026. Merge `7b6394d` deployed itself: migration 0001 applied, Verify saw the commit live with `db: true`. Restore points recorded in the run: Worker version `b2ffc80c…`, D1 bookmark `00000086-…`. |
 | 2 | WP-12 The v2 look | Done | [#26](https://github.com/jlerner1965/Internal_Systejm/pull/26) | [#49](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36636774150) | 29 Sep 2026. Merge `e214a8d` deployed itself and verified. The restyle patch plus small fixes; pages checked as admin, manager and staff at 1440 and 390 px (in the pull request). |
-| 3 | WP-11 Documents, "How to pay", ton unit | In progress | [#27](https://github.com/jlerner1965/Internal_Systejm/pull/27) | | Branch `claude/confident-curie-8h25z7` |
-| 4 | WP-2 Customer email and upload lockdown | Not started | | | |
+| 3 | WP-11 Documents, "How to pay", ton unit | Done | [#27](https://github.com/jlerner1965/Internal_Systejm/pull/27) | [#50](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36640465066) | 29 Sep 2026. Merge `862845d` deployed itself: migration 0002 applied, verified. **From now on an invoice document cannot be issued until Settings → Brand has the bank details** (Needs James). |
+| 4 | WP-2 Customer email and upload lockdown | In progress | (opening) | | Branch `claude/confident-curie-8h25z7` |
 | 5 | WP-3 Quote → invoice | Not started | | | |
 | 6 | WP-4a Invoice integrity, part 1 | Not started | | | |
 | 7 | WP-4b Invoice integrity, part 2 | Not started | | | |
@@ -71,7 +71,7 @@ These need a person: they delete something, involve passwords or accounts, or ha
   2. Make a separate private repository that only the owners can reach.
   3. Put `docs/launch/backup-offsite.yml` there as a workflow, add the secrets it lists, and run it once.
 - [ ] **The Google Ads script, after WP-9 deploys.** Copy it again from Marketing → Google Ads → Script & settings, and paste it over the old one in Google Ads.
-- [ ] **Settings → Brand, as soon as WP-11 deploys (third in the run).** From then on, invoice documents can't be issued until the payment details are in. Edit brand (executives), then fill in:
+- [ ] **Settings → Brand — DUE NOW (WP-11 deployed 29 Sep 2026, run #50).** From now on, invoice documents can't be issued until the payment details are in. Edit brand (executives), then fill in:
   - **How to pay:** bank name, routing number and account number (an invoice cannot be issued until these three are in); cheque payable to and the remit-to address (blank prints the legal name and the company address);
   - the tax note and the invoice footer wording (Nick), both optional; the default payment terms offered on new quotes;
   - **We sell by the:** metric ton (today's maths) or short ton, if AragoCor prices in short tons.
@@ -98,3 +98,4 @@ The autopilot adds each default it applies (see `AUTOPILOT.md`, section 5).
 - 29 Sep 2026: first session started (Full mode). Deploy runs #11 and #12 deleted at James's request. WP-1 started.
 - 29 Sep 2026: WP-1 merged (#25) and deployed by itself (run #48, verified). From here every merge to `main` deploys, tests first. WP-12 started.
 - 29 Sep 2026: WP-12 merged (#26) and deployed (run #49, verified). WP-11 started.
+- 29 Sep 2026: WP-11 merged (#27) and deployed (run #50, verified; migration 0002 applied). Settings → Brand is due now. WP-2 started.

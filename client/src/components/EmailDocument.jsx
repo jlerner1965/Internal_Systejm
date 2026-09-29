@@ -1,6 +1,8 @@
-// Send an issued document to the customer from here (server/src/documents.js
-// emailDocument): the file as it was issued, from your name, replies to you,
-// and a line on the company's timeline so everyone sees what went out.
+// Send an issued document to the customer from here (worker/src/documents.js
+// emailDocument; managers only): the file as it was issued, from your name,
+// replies to your company address (or to the company's own address when your
+// profile email is elsewhere), and a line on the company's timeline so
+// everyone sees what went out.
 // Without mail connected it says so, and offers the file and your own email
 // app instead.
 import { useEffect, useState } from 'react';
@@ -121,16 +123,19 @@ export default function EmailDocument({ doc, onClose, onSent }) {
           <Field label="Message" hint="Plain text. The file goes with it as an attachment.">
             <textarea className="input" rows={10} value={draft.message} onChange={(e) => setDraft((d) => ({ ...d, message: e.target.value }))} />
           </Field>
-          {c.sender.email
+          {c.sender.replyToIsOwn
             ? (
               <label className="check">
                 <input type="checkbox" checked={ccMe} onChange={(e) => setCcMe(e.target.checked)} />
-                <span>Send me a copy ({c.sender.email})</span>
+                <span>Send me a copy ({c.sender.replyTo})</span>
               </label>
             )
-            : <p className="form-note">Replies will go to the company’s system address. Add your email on your profile (your name, bottom of the menu) and they come to you.</p>}
+            : c.sender.email ? null : <p className="form-note">Replies will go to the company’s address{c.sender.replyTo ? ` (${c.sender.replyTo})` : ''}. Add your company email on your profile (your name, bottom of the menu) and they come to you.</p>}
+          {c.sender.email && !c.sender.replyToIsOwn && (
+            <p className="form-note">Your profile email ({c.sender.email}) is not on the company’s domain, so replies go to the company’s address{c.sender.replyTo ? ` (${c.sender.replyTo})` : ''}.</p>
+          )}
           <p className="form-note">
-            From <strong>{c.sender.name}</strong>{c.sender.email ? `, replies to ${c.sender.email}` : ''}
+            From <strong>{c.sender.name}</strong>{c.sender.replyTo ? `, replies to ${c.sender.replyTo}` : ''}
             {c.file ? <> · attached: <strong>{c.file.filename}</strong> ({kb(c.file.size)})</> : ' · no file to attach'}
           </p>
           {c.history.length > 0 && (

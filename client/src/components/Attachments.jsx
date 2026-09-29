@@ -74,7 +74,9 @@ export async function uploadDocument(parentType, parentId, file) {
 
 const fmtKB = (n) => `${Math.max(1, Math.round(n / 1024))} KB`;
 
-export default function Attachments({ parentType, parentId, locked = false }) {
+// canAttach mirrors the server's rule (routes/attachments.js): staff attach to
+// their own expenses only, and files on an invoice are a manager's.
+export default function Attachments({ parentType, parentId, locked = false, canAttach = true }) {
   const { can } = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -116,13 +118,15 @@ export default function Attachments({ parentType, parentId, locked = false }) {
     <>
       <div className="section-label">
         Attachments{' '}
-        <label className="btn small" style={{ marginLeft: 8, cursor: 'pointer' }}>
-          {busy ? 'Uploading…' : '+ Attach photo / PDF'}
-          <input
-            ref={inputRef} type="file" multiple accept="image/*,application/pdf"
-            style={{ display: 'none' }} onChange={onPick} disabled={busy}
-          />
-        </label>
+        {canAttach && (
+          <label className="btn small" style={{ marginLeft: 8, cursor: 'pointer' }}>
+            {busy ? 'Uploading…' : '+ Attach photo / PDF'}
+            <input
+              ref={inputRef} type="file" multiple accept="image/*,application/pdf"
+              style={{ display: 'none' }} onChange={onPick} disabled={busy}
+            />
+          </label>
+        )}
       </div>
       {error && <div className="form-error">{error}</div>}
       {(files || []).length === 0 ? (

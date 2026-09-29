@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { get, all } from '../db.js';
-import { requireRole } from '../auth.js';
+import { requireRole, ROLE_RANK } from '../auth.js';
 import { badReq, isStr, readBody } from '../validate.js';
 import * as docs from '../documents.js';
 import TDS_FORMAT from '../../../server/src/tds-format.json' with { type: 'json' };
@@ -165,9 +165,10 @@ router.get('/:id', async (c) => c.json(await docs.getDocument(Number(c.req.param
 // Every version held for a document, newest first — the vault's history.
 router.get('/:id/files', async (c) => c.json(await docs.listFiles(Number(c.req.param('id')))));
 
-// Sending an issued document to the customer (documents.js emailDocument).
-router.get('/:id/email', async (c) => c.json(await docs.emailContext(Number(c.req.param('id')), c.get('user'))));
-router.post('/:id/email', async (c) => c.json(await docs.emailDocument(Number(c.req.param('id')), (await readBody(c)) || {}, c.get('user'))));
+// Sending an issued document to the customer (documents.js emailDocument):
+// a manager's, like issuing — nobody else sends from the company's address.
+router.get('/:id/email', requireRole('manager'), async (c) => c.json(await docs.emailContext(Number(c.req.param('id')), c.get('user'))));
+router.post('/:id/email', requireRole('manager'), async (c) => c.json(await docs.emailDocument(Number(c.req.param('id')), (await readBody(c)) || {}, c.get('user'))));
 
 // The current file, or ?version=N for an earlier one. A superseded version
 // keeps its own object, so an old link still returns what it always did.
@@ -210,7 +211,13 @@ router.post('/', async (c) => c.json(await docs.createDocument(await readBody(c)
 // register so there is one place to look for any AragoCor document.
 router.post('/upload', async (c) => {
   const b = await readBody(c);
-  return c.json(await docs.uploadDocument(b, decodeFile(b, UPLOADED), c.get('user').id));
+  const user = c.get('user');
+  // Anyone files paperwork; a file filed against an invoice is a manager's,
+  // so nobody else can put a look-alike beside the real invoice (WP-2).
+  if (String(b?.linked_type ?? '') === 'invoice' && ROLE_RANK[user.role] < ROLE_RANK.manager) {
+    return c.json({ error: 'Only a manager files a document against an invoice' }, 403);
+  }
+  return c.json(await docs.uploadDocument(b, decodeFile(b, UPLOADED), user.id));
 });
 
 router.post('/:id/submit', async (c) => c.json(await docs.submitDocument(Number(c.req.param('id')))));
