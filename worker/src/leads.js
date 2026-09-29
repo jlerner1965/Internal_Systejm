@@ -1,7 +1,7 @@
 // Leads — the Worker port of server/src/leads.js. Same lists and wording;
 // D1 calls are async.
 import { get, all, run, N } from './db.js';
-import { today } from './validate.js';
+import { today, businessDate } from './validate.js';
 import * as notify from './notify.js';
 
 export const LEAD_SOURCES = [
@@ -64,7 +64,7 @@ export function leadScore(c, todayISO = today()) {
   if (c.quotes_won > 0) add(20, 'Accepted a quote');
   if (c.touches_14d >= 2) add(10, 'Talking this fortnight');
   else if (c.touches_14d === 1) add(5, 'In touch this fortnight');
-  const quiet = daysBetween(c.last_touch_at || c.created_at, todayISO);
+  const quiet = daysBetween(c.last_touch_at || businessDate(c.created_at), todayISO);
   if (quiet > 60) add(-20, `No contact for ${quiet} days`);
   else if (quiet > 30) add(-10, `No contact for ${quiet} days`);
   if (c.next_step_at && c.next_step_at < todayISO) add(-5, 'Its next step is overdue');
@@ -306,6 +306,14 @@ export async function inboundKey() {
   const row = await get(`SELECT value FROM settings WHERE key = 'inbound_key'`);
   if (row) return row.value;
   return rotateInboundKey(null);
+}
+
+/** When the website last got a lead through — Setup checks the form still reaches here. */
+export async function noteInboundArrival() {
+  await run(
+    `INSERT INTO settings (key, value, updated_at) VALUES ('inbound_last_at', datetime('now'), datetime('now'))
+     ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+  );
 }
 
 export async function rotateInboundKey(userId) {

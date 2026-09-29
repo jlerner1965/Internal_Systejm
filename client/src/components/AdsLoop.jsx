@@ -140,6 +140,29 @@ function ConnectAds({ status, onClose, onChanged }) {
   );
 }
 
+// What the script found in the account (ads.js accountChecks): each
+// conversion action the uploads go to, and auto-tagging.
+function AccountChecks({ checks }) {
+  if (!checks) {
+    return <p className="form-note ads-checks">Copy the script again (Script &amp; settings) and paste it over the old one: the new one also checks the conversion actions and auto-tagging.</p>;
+  }
+  const fine = checks.actions.every((a) => a.ok) && checks.auto_tagging !== false;
+  return (
+    <div className={`ads-checks${fine ? '' : ' problem'}`}>
+      <span className="label">In Google Ads</span>
+      {checks.actions.map((a) => (
+        <span key={a.key} className={a.ok ? 'ok' : 'bad'} title={a.found ? `${a.type} · ${a.status}` : 'No conversion action by this name'}>
+          <Icon name={a.ok ? 'check' : 'alert'} size={12} />{a.name}
+          {!a.found ? (a.near ? ` — Google Ads has “${a.near}”; make the names match` : ' — missing') : !a.ok ? ' — not an enabled click import' : ''}
+        </span>
+      ))}
+      <span className={checks.auto_tagging === false ? 'bad' : 'ok'}>
+        <Icon name={checks.auto_tagging === false ? 'alert' : 'check'} size={12} />auto-tagging {checks.auto_tagging === false ? 'off' : 'on'}
+      </span>
+    </div>
+  );
+}
+
 export function AdsConnection({ status, onChanged }) {
   const { can } = useAuth();
   const [open, setOpen] = useState(false);
@@ -186,6 +209,7 @@ export function AdsConnection({ status, onChanged }) {
             {can('manager') && <div className="ads-conn-actions"><button className="btn small" onClick={() => setOpen(true)}>Script &amp; settings</button></div>}
           </div>
         )}
+        {status.connected && <AccountChecks checks={status.checks} />}
       </div>
       {open && <ConnectAds status={status} onClose={() => setOpen(false)} onChanged={onChanged} />}
     </section>

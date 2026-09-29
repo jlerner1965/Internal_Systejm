@@ -36,6 +36,11 @@ there is a copy of the database file in `DATA_DIR/backups`.
 
 ## Connect once
 
+**Settings → Setup** in the system checks every one of these live, ticking each
+as it is done and turning it amber if it stops (an email that failed, the Google
+Ads script gone quiet, a conversion action renamed) — start there. Managers see
+the steps left in **Needs you** on the dashboard.
+
 | What | Where | Who |
 |---|---|---|
 | Mail: the Resend key and the sender address | Settings → Notify | a manager |

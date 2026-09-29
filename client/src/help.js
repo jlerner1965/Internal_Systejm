@@ -343,6 +343,20 @@ export const GUIDES = [
     ],
   },
   {
+    id: 'setup', path: '/setup', section: 'Settings',
+    title: 'Setup',
+    summary: 'Everything the system needs connected — email, the website, Google Analytics, Google Ads, backups, the team — each step ticking itself as it is done.',
+    steps: [
+      'Work down the list. Each step says what it found, and **How** says what to do; the button beside it opens the page where it is done.',
+      'Most steps tick themselves: the first email that goes out, the first lead from the website, the first Google Analytics pull, the Google Ads script’s first run.',
+      'Starter passwords are the one step the system cannot see: once everyone has their own, an admin presses **Confirm**.',
+    ],
+    rules: [
+      'A step can turn amber after it was done — the last email failed, the Google Ads script stopped, a conversion action was renamed. The page says what changed; managers see it in **Needs you** too.',
+      'The Google Ads script also checks the account for Setup: the four conversion actions, by their exact names, and that auto-tagging is on.',
+    ],
+  },
+  {
     id: 'users', path: '/users', section: 'Settings', minRole: 'admin',
     title: 'Users & Access',
     summary: 'Accounts, roles, passwords and backups. Admins only.',

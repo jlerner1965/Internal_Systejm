@@ -53,6 +53,7 @@ const LOOKUP = [
 // Set up once and rarely changed, so they wait behind Settings. The brand is
 // here for everyone to see, though only executives may change it (spec §7).
 const SETTINGS = [
+  { to: '/setup', label: 'Setup', icon: 'checkSquare' },
   { to: '/minerals', label: 'Products & prices', icon: 'box' },
   { to: '/notify', label: 'Notify', icon: 'bell' },
   { to: '/brand', label: 'Brand', icon: 'palette' },

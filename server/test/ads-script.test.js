@@ -102,6 +102,17 @@ test('the Google Ads script: uploads won business once, finds the click’s camp
             { searchTermView: { searchTerm: 'free sand' }, campaign: { name: 'Aquaculture — search' }, metrics: { impressions: '300', clicks: '20', costMicros: '70000000', conversions: 0 } },
           ]);
         }
+        if (/FROM customer$/.test(q.trim())) return iter([{ customer: { autoTaggingEnabled: true } }]);
+        if (/FROM conversion_action/.test(q)) {
+          return iter([
+            { conversionAction: { name: 'AragoCor - Qualified lead', type: 'UPLOAD_CLICKS', status: 'ENABLED' } },
+            { conversionAction: { name: 'AragoCor - Sample shipped', type: 'UPLOAD_CLICKS', status: 'ENABLED' } },
+            { conversionAction: { name: 'AragoCor - Quote accepted', type: 'UPLOAD_CLICKS', status: 'ENABLED' } },
+            // Named right, but a website tag — not an import the uploads can go to.
+            { conversionAction: { name: 'AragoCor - Customer paid', type: 'WEBPAGE', status: 'ENABLED' } },
+            { conversionAction: { name: 'Contact form (GA4)', type: 'GOOGLE_ANALYTICS_4_CUSTOM', status: 'ENABLED' } },
+          ]);
+        }
         if (/FROM click_view/.test(q)) {
           const day = q.match(/segments\.date = '(\d{4}-\d{2}-\d{2})'/)[1];
           return iter(day !== clickDay ? [] : [
@@ -142,6 +153,14 @@ test('the Google Ads script: uploads won business once, finds the click’s camp
   const status = call('GET', '/ads/status');
   assert.equal(status.account.name, 'AragoCor Minerals');
   assert.equal(status.conversions.sent, 1);
+  // What the script found in the account, for Setup.
+  assert.equal(status.checks.auto_tagging, true);
+  assert.deepEqual(status.checks.actions.map((a) => [a.key, a.found, a.ok]), [
+    ['qualified', true, true], ['sample_shipped', true, true], ['quote_accepted', true, true], ['customer_paid', true, false],
+  ]);
+  const setupItem = call('GET', '/setup').items.find((i) => i.key === 'ads_actions');
+  assert.equal(setupItem.state, 'warn');
+  assert.match(setupItem.detail, /not an enabled “conversions from clicks” import: “AragoCor - Customer paid”/);
   const aqua = call('GET', '/ads/returns?days=90').campaigns.find((c) => c.campaign_id === '555');
   assert.equal(aqua.cost, 180.5);
   assert.equal(aqua.leads, 1);

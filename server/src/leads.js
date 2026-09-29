@@ -11,7 +11,7 @@
 // The Worker port is worker/src/leads.js; keep the lists and wording the same.
 const crypto = require('node:crypto');
 const { get, all, run, N } = require('./db');
-const { today } = require('./validate');
+const { today, businessDate } = require('./validate');
 const notify = require('./notify');
 
 const LEAD_SOURCES = [
@@ -80,7 +80,7 @@ function leadScore(c, todayISO = today()) {
   if (c.quotes_won > 0) add(20, 'Accepted a quote');
   if (c.touches_14d >= 2) add(10, 'Talking this fortnight');
   else if (c.touches_14d === 1) add(5, 'In touch this fortnight');
-  const quiet = daysBetween(c.last_touch_at || c.created_at, todayISO);
+  const quiet = daysBetween(c.last_touch_at || businessDate(c.created_at), todayISO);
   if (quiet > 60) add(-20, `No contact for ${quiet} days`);
   else if (quiet > 30) add(-10, `No contact for ${quiet} days`);
   if (c.next_step_at && c.next_step_at < todayISO) add(-5, 'Its next step is overdue');
@@ -332,6 +332,14 @@ function inboundKey() {
   return rotateInboundKey(null);
 }
 
+/** When the website last got a lead through — Setup checks the form still reaches here. */
+function noteInboundArrival() {
+  run(
+    `INSERT INTO settings (key, value, updated_at) VALUES ('inbound_last_at', datetime('now'), datetime('now'))
+     ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+  );
+}
+
 function rotateInboundKey(userId) {
   const key = crypto.randomBytes(24).toString('base64url');
   run(
@@ -461,5 +469,5 @@ async function inboundLead(payload, { sourceLabel = 'website' } = {}) {
 module.exports = {
   LIST_SQL, LEAD_SOURCES, SOURCE_KEYS, ACTIVITY_KINDS,
   listCompanies, company, companyView, upsertLead, addActivity, closeCompany, reopenCompany, leadScore, withScore, salesInsights, shapeInsights, LOSS_KINDS,
-  inboundKey, rotateInboundKey, inboundLead, attributionFrom, describeAttribution,
+  inboundKey, rotateInboundKey, noteInboundArrival, inboundLead, attributionFrom, describeAttribution,
 };

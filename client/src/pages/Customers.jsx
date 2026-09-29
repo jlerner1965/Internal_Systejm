@@ -12,7 +12,7 @@ import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, Badge, StatusBadge, EmptyState, Icon, num, useUrlSearch } from '../components/ui.jsx';
 import { MentionInput, MentionText, RecordTasks } from '../components/hub.jsx';
 import { WhatConverts } from '../components/SalesInsights.jsx';
-import { fmtDate, fmtMoney, todayISO } from '../format.js';
+import { fmtDate, fmtMoney, localDate, todayISO } from '../format.js';
 
 // Advanced automatically by the samples program (request → sampling,
 // spec approved → spec_approved, trial order → customer). Blank = lead.
@@ -27,7 +27,7 @@ const stageOf = (c) => (c.closed_reason ? 'not_a_fit' : c.pipeline_stage || 'pro
 const isOpenLead = (c) => !c.closed_reason && (c.pipeline_stage || 'prospect') !== 'customer';
 const BAND_WORDS = { hot: 'Hot', warm: 'Warm', cool: 'Cool' };
 const daysQuiet = (c, today) => {
-  const from = String(c.last_touch_at || c.created_at || '').slice(0, 10);
+  const from = c.last_touch_at || (c.created_at ? localDate(c.created_at) : '');
   if (!from) return null;
   return Math.max(0, Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 864e5));
 };

@@ -13,6 +13,13 @@ with data in D1 and document files in R2), deployed from `main` by the
 and [worker/DEPLOY.md](worker/DEPLOY.md). **Keeping it running** — what runs by
 itself and when, what to connect once, what to do when something looks wrong,
 and how to get everything back: [docs/OPERATIONS.md](docs/OPERATIONS.md).
+**Settings → Setup** in the app checks each connection live (`server/src/setup.js`,
+mirrored in the Worker; `GET /api/setup`) — email, alert recipients, website
+leads arriving since the key last changed, Google Analytics, the Google Ads
+script and what it finds in the account (the four conversion actions by their
+exact names, near misses named, auto-tagging), nightly backups, the team's
+emails — each done, needing a look, or still to do, with how and where; the
+one step it cannot see, starter passwords, an admin confirms.
 
 It installs like an app on a phone or a computer (a web manifest and a small
 service worker in `client/public`, which keeps no copy of pages or data — it

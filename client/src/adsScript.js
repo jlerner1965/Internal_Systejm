@@ -16,7 +16,9 @@ export function adsScript({ url, key }) {
  *    accepted, a customer who paid. Google then bids for the clicks that
  *    become customers, not just the ones that fill in a form.
  * 2. Sends the AragoCor system each campaign's last 30 days, the search
- *    terms, and the campaign / ad group / keyword behind each lead's click.
+ *    terms, and the campaign / ad group / keyword behind each lead's click —
+ *    and whether auto-tagging is on and the conversion actions exist, which
+ *    the system's Setup page checks.
  *
  * The key below is this script's password to the system. Keep it out of
  * email and chat; a new key (Marketing -> Google Ads -> Connection) retires it.
@@ -30,7 +32,7 @@ function main() {
   var sent = uploadConversions(todo.conversions || [], errors);
   var terms = searchTerms(errors);
   var result = talk('post', {
-    account: account(),
+    account: account(errors),
     days: campaignDays(errors),
     search_terms: terms, // left out if the report failed, so the last ones stay
     clicks: findClicks(todo.clicks || [], errors),
@@ -53,9 +55,30 @@ function talk(method, body) {
   return JSON.parse(res.getContentText());
 }
 
-function account() {
+// The account, and what Setup checks in it: auto-tagging, and the conversion
+// actions the uploads go to (their names, types and whether they are on).
+function account(errors) {
   var a = AdsApp.currentAccount();
-  return { id: a.getCustomerId(), name: a.getName(), currency: a.getCurrencyCode() };
+  var out = { id: a.getCustomerId(), name: a.getName(), currency: a.getCurrencyCode(), auto_tagging: null, conversion_actions: null };
+  try {
+    var customer = AdsApp.search('SELECT customer.auto_tagging_enabled FROM customer');
+    if (customer.hasNext()) out.auto_tagging = customer.next().customer.autoTaggingEnabled === true;
+  } catch (e) {
+    errors.push('Auto-tagging: ' + e.message);
+  }
+  try {
+    var actions = AdsApp.search(
+      'SELECT conversion_action.name, conversion_action.type, conversion_action.status FROM conversion_action ' +
+      "WHERE conversion_action.status != 'REMOVED'");
+    out.conversion_actions = [];
+    while (actions.hasNext()) {
+      var c = actions.next().conversionAction;
+      out.conversion_actions.push({ name: c.name, type: c.type, status: c.status });
+    }
+  } catch (e) {
+    errors.push('Conversion actions: ' + e.message);
+  }
+  return out;
 }
 
 function uploadConversions(list, errors) {

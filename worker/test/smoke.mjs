@@ -1468,6 +1468,37 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.equal((await call('GET', `/api/backup/stored/${day}/..%2F..%2Fdocuments%2F1%2Fv1.pdf`, { cookie: adminC })).status, 404, 'only backup parts come out this way');
 }
 
+// ---- Setup: every connection, checked from what the system can see ------------
+{
+  const QUERY_CAP = 45;
+  const s = await call('GET', '/api/setup', { cookie: andrew });
+  assert.equal(s.status, 200, JSON.stringify(s.data));
+  assert.ok(s.queries <= QUERY_CAP, `setup took ${s.queries} queries`);
+  const item = (key, data = s.data) => data.items.find((i) => i.key === key);
+  assert.deepEqual(s.data.items.map((i) => i.key), ['mail', 'alerts', 'website', 'analytics', 'ads', 'ads_actions', 'backups', 'emails', 'passwords', 'chat', 'my_email']);
+  assert.equal(item('website').state, 'done', 'the website’s way in was used above');
+  assert.equal(item('ads').state, 'warn', 'the script above then went quiet for three days');
+  assert.equal(item('backups').state, 'done', 'last night’s parts are in R2');
+  assert.equal((await call('PUT', '/api/setup/manual/passwords', { cookie: andrew, body: { done: true } })).status, 403);
+  const marked = await call('PUT', '/api/setup/manual/passwords', { cookie: adminC, body: { done: true } });
+  assert.equal(item('passwords', marked.data).state, 'done');
+  // The script reports the account's conversion actions and auto-tagging; Setup checks them by name.
+  const { key } = (await call('GET', '/api/ads/setup', { cookie: shane })).data;
+  const pushed = await worker.fetch(new Request('https://aragocor.test/api/ads/sync', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ads-Key': key },
+    body: JSON.stringify({ account: { id: '1-2-3', name: 'AragoCor', currency: 'USD', auto_tagging: true, conversion_actions: [
+      { name: 'Lead — qualified', type: 'UPLOAD_CLICKS', status: 'ENABLED' },
+      { name: 'AragoCor - Sample shipped', type: 'UPLOAD_CLICKS', status: 'ENABLED' },
+      { name: 'AragoCor - Quote accepted', type: 'UPLOAD_CLICKS', status: 'ENABLED' },
+    ] } }),
+  }), env, {});
+  assert.equal(pushed.status, 200);
+  const after = (await call('GET', '/api/setup', { cookie: andrew })).data;
+  assert.equal(item('ads', after).state, 'done', 'it ran just now');
+  assert.equal(item('ads_actions', after).state, 'warn');
+  assert.match(item('ads_actions', after).detail, /not in Google Ads: “AragoCor - Customer paid”/, 'the renamed one counts; the missing one is named');
+}
+
 // ---- Backup: every table, in an order that restores -------------------------
 // The JSON export is the restore path on D1, and for a while it left out the
 // whole document register. So rather than check tables one at a time, check

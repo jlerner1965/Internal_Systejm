@@ -5,7 +5,7 @@
 // per request on the Free plan.
 import { get, all, run, batch } from './db.js';
 import * as notify from './notify.js';
-import { today, addDays } from './validate.js';
+import { today, addDays, businessDate } from './validate.js';
 
 /* ------------------------------------------------------------- the people */
 
@@ -191,7 +191,8 @@ export async function taskDone(task, actor) {
 const COLD_DAYS = 14;
 const MAX_NUDGES = 15;
 const COLD_SQL = `
-  SELECT c.id, c.name, l.owner_id, l.next_step, l.next_step_at,
+  SELECT c.id, c.name, c.created_at, l.owner_id, l.next_step, l.next_step_at,
+         (SELECT MAX(a.happened_at) FROM customer_activities a WHERE a.customer_id = c.id AND a.kind != 'system') AS last_activity,
          COALESCE((SELECT MAX(a.happened_at) FROM customer_activities a WHERE a.customer_id = c.id AND a.kind != 'system'),
                   substr(c.created_at, 1, 10)) AS last_touch
     FROM customers c JOIN lead_details l ON l.customer_id = c.id
@@ -209,7 +210,11 @@ const NUDGED_SQL = `
   ON CONFLICT (customer_id) DO UPDATE SET nudged_at = excluded.nudged_at`;
 const daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${String(from).slice(0, 10)}T00:00:00Z`)) / 864e5);
 
-const coldWords = (c, day) => `No call, email or note for ${daysBetween(c.last_touch, day)} days${
+// Days quiet, counted on California's calendar: a timeline entry is a
+// business date already; a company's creation is a UTC timestamp.
+const quietDays = (c, day) => daysBetween(c.last_activity || businessDate(c.created_at), day);
+
+const coldWords = (c, day) => `No call, email or note for ${quietDays(c, day)} days${
   c.next_step_at ? `, and “${c.next_step}” was due ${c.next_step_at}` : ', and no next step planned'}.`;
 
 /** Leads going cold: three queries, however many (morning.js, 16:00 UTC). */
@@ -276,7 +281,7 @@ export function composeDigest(p, day, data) {
   }
   if (cold.length) {
     lines.push(`Going cold (${cold.length}) — no contact for two weeks and nothing planned:`);
-    for (const c of cold.slice(0, 8)) lines.push(`  • ${c.name}: ${daysBetween(c.last_touch, day)} days quiet — ${notify.link(`/customers?open=${c.id}`)}`);
+    for (const c of cold.slice(0, 8)) lines.push(`  • ${c.name}: ${quietDays(c, day)} days quiet — ${notify.link(`/customers?open=${c.id}`)}`);
     if (cold.length > 8) lines.push(`  …and ${cold.length - 8} more — ${notify.link('/customers')}`);
     lines.push('');
   }
