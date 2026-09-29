@@ -6,6 +6,7 @@
 import { get, all, run, currentEnv, memo, forget } from './db.js';
 import { today, addDays } from './validate.js';
 import * as keys from './keys.js';
+import { INVOICE_TOTAL } from './money.js';
 
 export const EVENTS = [
   { key: 'lead.new', group: 'Leads', label: 'A new lead arrives', hint: 'A website form, or someone adding a company after a call or a show', default: true },
@@ -272,7 +273,7 @@ export async function sweep(nowMs = Date.now()) {
 
   const overdue = await all(
     `SELECT i.id, i.invoice_number, i.due_date, c.name AS customer,
-            (SELECT IFNULL(SUM(quantity * unit_price), 0) FROM invoice_items WHERE invoice_id = i.id)
+            ${INVOICE_TOTAL('i.id')}
               - (SELECT IFNULL(SUM(amount), 0) FROM payments WHERE invoice_id = i.id) AS owed
        FROM invoices i JOIN customers c ON c.id = i.customer_id
       WHERE i.status IN ('unpaid', 'partial') AND i.due_date IS NOT NULL AND i.due_date < ?

@@ -14,6 +14,7 @@ import * as ads from './ads.js';
 import { sendMail, setting } from './notify.js';
 import { keyValue } from './keys.js';
 import { addActivity } from './leads.js';
+import { INVOICE_TOTAL } from './money.js';
 
 export const DOC_TYPES = [
   'invoice', 'quote', 'purchase_order', 'sample_dispatch',
@@ -151,7 +152,7 @@ async function priceDocument(input) {
       throw new ApiError(400, 'An invoice document must be linked to the invoice it renders');
     }
     const row = await get(
-      `SELECT (SELECT IFNULL(SUM(quantity * unit_price), 0) FROM invoice_items WHERE invoice_id = i.id) AS total
+      `SELECT ${INVOICE_TOTAL('i.id')} AS total
          FROM invoices i WHERE i.id = ?`,
       input.linked_id
     );

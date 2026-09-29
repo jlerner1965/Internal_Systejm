@@ -6,6 +6,7 @@ import { get, all, run, batch, N } from './db.js';
 import { today, businessDate, startOfBusinessDay } from './validate.js';
 import * as leads from './leads.js';
 import * as ads from './ads.js';
+import { round2, INVOICE_TOTAL, INVOICE_PAID, CENT_TOLERANCE } from './money.js';
 
 export class ApiError extends Error {
   constructor(status, message) {
@@ -15,6 +16,7 @@ export class ApiError extends Error {
 }
 
 const round1 = (x) => Math.round(x * 10) / 10;
+export { round2, INVOICE_TOTAL, INVOICE_PAID, CENT_TOLERANCE } from './money.js';
 
 // ---- document numbering: ORD-2026-0001, INV-2026-0001, … --------------------
 export async function nextDocNumber(prefix, table, column, dateStr) {
@@ -176,9 +178,8 @@ export async function fulfillOrder(orderId, userId, date) {
 
 // ---- invoices ---------------------------------------------------------------
 export async function invoiceTotals(invoiceId) {
-  const total = (await get('SELECT IFNULL(SUM(quantity * unit_price), 0) AS t FROM invoice_items WHERE invoice_id = ?', invoiceId)).t;
-  const paid = (await get('SELECT IFNULL(SUM(amount), 0) AS p FROM payments WHERE invoice_id = ?', invoiceId)).p;
-  return { total, paid };
+  const row = await get(`SELECT ${INVOICE_TOTAL('?')} AS t, ${INVOICE_PAID('?')} AS p`, invoiceId, invoiceId);
+  return { total: round2(row.t), paid: round2(row.p) };
 }
 
 // The status an invoice's payments put it in, as one statement, so a payment
@@ -186,17 +187,40 @@ export async function invoiceTotals(invoiceId) {
 // transactions, and a status update that failed after the payment was written
 // would leave the invoice showing the wrong balance state. A void invoice keeps
 // its status.
-export const invoiceStatusStatement = (invoiceId) => ({
-  sql: `UPDATE invoices SET status = CASE
-          WHEN (SELECT IFNULL(SUM(quantity * unit_price), 0) FROM invoice_items WHERE invoice_id = invoices.id) > 0
-           AND (SELECT IFNULL(SUM(amount), 0) FROM payments WHERE invoice_id = invoices.id)
-               >= (SELECT IFNULL(SUM(quantity * unit_price), 0) FROM invoice_items WHERE invoice_id = invoices.id) - 1e-9
+// Migration 0004 re-rated every invoice once with this same CASE.
+export const INVOICE_STATUS_CASE = `CASE
+          WHEN ${INVOICE_TOTAL('invoices.id')} > 0
+           AND ${INVOICE_PAID('invoices.id')} >= ${INVOICE_TOTAL('invoices.id')} - ${CENT_TOLERANCE}
             THEN 'paid'
-          WHEN (SELECT IFNULL(SUM(amount), 0) FROM payments WHERE invoice_id = invoices.id) > 0 THEN 'partial'
-          ELSE 'unpaid' END
-        WHERE id = ? AND status != 'void'`,
+          WHEN ${INVOICE_PAID('invoices.id')} > 0 THEN 'partial'
+          ELSE 'unpaid' END`;
+export const invoiceStatusStatement = (invoiceId) => ({
+  sql: `UPDATE invoices SET status = ${INVOICE_STATUS_CASE} WHERE id = ? AND status != 'void'`,
   params: [invoiceId],
 });
+
+// All of an invoice's lines in one statement, so an invoice of any length
+// costs the same two queries and lands whole or not at all with its invoice
+// (WP-4a, R16: one query per line broke the 50-query limit at about 44
+// lines). The lines find their invoice by number, known before the batch.
+export const MAX_INVOICE_LINES = 200;
+export const invoiceLinesStatement = (invoiceNumber, lines) => ({
+  sql: `INSERT INTO invoice_items (invoice_id, mineral_id, description, quantity, unit_price)
+        SELECT (SELECT id FROM invoices WHERE invoice_number = ?),
+               json_extract(value, '$.mineral_id'), json_extract(value, '$.description'),
+               json_extract(value, '$.quantity'), json_extract(value, '$.unit_price')
+          FROM json_each(?)`,
+  params: [invoiceNumber, JSON.stringify(lines.map((l) => ({
+    mineral_id: l.mineral_id ?? null, description: l.description, quantity: l.quantity, unit_price: l.unit_price,
+  })))],
+});
+// What those lines will come to; an invoice for nothing is refused, since it
+// could never be paid (the status rule needs a total above zero).
+export const linesTotal = (lines) => round2(lines.reduce((sum, l) => sum + round2(Number(l.quantity) * Number(l.unit_price)), 0));
+export function assertBillable(lines) {
+  if (lines.length > MAX_INVOICE_LINES) throw new ApiError(400, `No more than ${MAX_INVOICE_LINES} lines on one invoice`);
+  if (linesTotal(lines) <= 0) throw new ApiError(400, 'An invoice must come to more than $0.00');
+}
 
 export async function recomputeInvoiceStatus(invoiceId) {
   const { sql, params } = invoiceStatusStatement(invoiceId);
@@ -216,27 +240,23 @@ export async function createInvoiceFromOrder(orderId, { issue_date, due_date, no
     orderId
   );
   if (!items.length) throw new ApiError(409, 'Order has no items');
+  const lines = items.map((it) => ({
+    mineral_id: it.mineral_id, description: it.grade ? `${it.mineral_name} — ${it.grade}` : it.mineral_name,
+    quantity: it.quantity, unit_price: it.unit_price,
+  }));
+  assertBillable(lines);
   return withDocNumberRetry(async () => {
     const number = await nextDocNumber('INV', 'invoices', 'invoice_number', issue_date);
-    const r = await run(
-      `INSERT INTO invoices (invoice_number, order_id, customer_id, issue_date, due_date, notes, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      number, orderId, order.customer_id, issue_date, N(due_date), N(notes), N(userId)
-    );
-    const id = Number(r.lastInsertRowid);
-    try {
-      await batch(items.map((it) => {
-        const desc = it.grade ? `${it.mineral_name} — ${it.grade}` : it.mineral_name;
-        return {
-          sql: 'INSERT INTO invoice_items (invoice_id, mineral_id, description, quantity, unit_price) VALUES (?, ?, ?, ?, ?)',
-          params: [id, it.mineral_id, desc, it.quantity, it.unit_price],
-        };
-      }));
-    } catch (err) {
-      await run('DELETE FROM invoices WHERE id = ?', id); // items cascade
-      throw err;
-    }
-    return id;
+    // The invoice and its lines in one batch: no invoice without lines, ever.
+    const [made] = await batch([
+      {
+        sql: `INSERT INTO invoices (invoice_number, order_id, customer_id, issue_date, due_date, notes, created_by)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        params: [number, orderId, order.customer_id, issue_date, N(due_date), N(notes), N(userId)],
+      },
+      invoiceLinesStatement(number, lines),
+    ]);
+    return Number(made.meta.last_row_id);
   });
 }
 
@@ -244,20 +264,27 @@ export async function addPayment(invoiceId, { date, amount, method, reference, n
   const inv = await get('SELECT * FROM invoices WHERE id = ?', invoiceId);
   if (!inv) throw new ApiError(404, 'Invoice not found');
   if (inv.status === 'void') throw new ApiError(409, 'Cannot record a payment on a void invoice');
+  // The balance check sits inside the insert, in the same batch as the status
+  // it causes: two people recording the same wire at the same moment cannot
+  // both get in, whatever each read a moment earlier (WP-4a, DATA-13). The
+  // batch is atomic, so the payment and the status land together or not at all.
   const [inserted] = await batch([
     {
-      sql: 'INSERT INTO payments (invoice_id, date, amount, method, reference, notes) VALUES (?, ?, ?, ?, ?, ?)',
-      params: [invoiceId, date, amount, N(method), N(reference), N(notes)],
+      sql: `INSERT INTO payments (invoice_id, date, amount, method, reference, notes)
+            SELECT ?, ?, ?, ?, ?, ?
+             WHERE ${INVOICE_TOTAL('?')} - ${INVOICE_PAID('?')} >= ? - ${CENT_TOLERANCE}`,
+      params: [invoiceId, date, amount, N(method), N(reference), N(notes), invoiceId, invoiceId, amount],
     },
     invoiceStatusStatement(invoiceId),
   ]);
+  if (!inserted.meta.changes) {
+    const { total, paid } = await invoiceTotals(invoiceId);
+    throw new ApiError(409, `Payment exceeds outstanding balance ($${round2(total - paid).toFixed(2)})`);
+  }
   // Paid in full: a customer won — reported to Google Ads, with its value, if they came from an ad.
   if (inv.status !== 'paid') {
-    const now = await get(
-      `SELECT status, (SELECT IFNULL(SUM(quantity * unit_price), 0) FROM invoice_items WHERE invoice_id = invoices.id) AS total FROM invoices WHERE id = ?`,
-      invoiceId
-    );
-    if (now?.status === 'paid') await ads.milestone(inv.customer_id, 'customer_paid', { value: now.total });
+    const now = await get(`SELECT status, ${INVOICE_TOTAL('invoices.id')} AS total FROM invoices WHERE id = ?`, invoiceId);
+    if (now?.status === 'paid') await ads.milestone(inv.customer_id, 'customer_paid', { value: round2(now.total) });
   }
   return Number(inserted.meta.last_row_id);
 }

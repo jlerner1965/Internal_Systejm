@@ -172,7 +172,11 @@ function InvoiceDetail({ invoiceId, onClose, onChanged }) {
                   <td className="dim">{p.reference || '—'}</td>
                   {can('manager') && (
                     <td className="row-actions">
-                      <button className="btn small ghost" onClick={() => act(() => api(`/invoices/${inv.id}/payments/${p.id}`, { method: 'DELETE' }))}>Delete</button>
+                      <button className="btn small danger" onClick={() => {
+                        if (window.confirm(`Delete the ${fmtMoney(p.amount)} payment of ${fmtDate(p.date)} on ${inv.invoice_number}? This can't be undone.`)) {
+                          act(() => api(`/invoices/${inv.id}/payments/${p.id}`, { method: 'DELETE' }));
+                        }
+                      }}>Delete</button>
                     </td>
                   )}
                 </tr>
@@ -203,9 +207,11 @@ function InvoiceDetail({ invoiceId, onClose, onChanged }) {
             <span>
               {inv.payments.length === 0 && (
                 <>
-                  <button type="button" className="btn ghost" onClick={() => act(() => api(`/invoices/${inv.id}/void`, { method: 'POST' }))}>Void</button>{' '}
-                  <button type="button" className="btn ghost" onClick={async () => {
-                    if (window.confirm('Delete this invoice?')) {
+                  <button type="button" className="btn danger" onClick={() => {
+                    if (window.confirm(`Void ${inv.invoice_number}? This can't be undone.`)) act(() => api(`/invoices/${inv.id}/void`, { method: 'POST' }));
+                  }}>Void</button>{' '}
+                  <button type="button" className="btn danger" onClick={async () => {
+                    if (window.confirm(`Delete ${inv.invoice_number}? This can't be undone.`)) {
                       try {
                         await api(`/invoices/${inv.id}`, { method: 'DELETE' });
                         onChanged(); onClose();

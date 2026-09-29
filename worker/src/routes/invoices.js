@@ -8,7 +8,7 @@ const router = new Hono();
 
 const LIST_SQL = `
   SELECT i.*, c.name AS customer, o.order_number,
-         (SELECT IFNULL(SUM(ii.quantity * ii.unit_price), 0) FROM invoice_items ii WHERE ii.invoice_id = i.id) AS total,
+         ${svc.INVOICE_TOTAL('i.id')} AS total,
          (SELECT IFNULL(SUM(p.amount), 0) FROM payments p WHERE p.invoice_id = i.id) AS paid
   FROM invoices i
   JOIN customers c ON c.id = i.customer_id
@@ -43,26 +43,23 @@ router.post('/', requireRole('manager'), async (c) => {
     if (!isPos(it.quantity)) throw badReq('Line quantity must be greater than 0');
     if (!isNonNeg(it.unit_price)) throw badReq('Line unit price must be ≥ 0');
   }
+  const lines = b.items.map((it) => ({
+    mineral_id: isId(it.mineral_id) ? it.mineral_id : null, description: it.description.trim(), quantity: it.quantity, unit_price: it.unit_price,
+  }));
+  svc.assertBillable(lines);
   const id = await svc.withDocNumberRetry(async () => {
     const number = await svc.nextDocNumber('INV', 'invoices', 'invoice_number', b.issue_date);
-    const r = await run(
-      `INSERT INTO invoices (invoice_number, customer_id, site_code, issue_date, due_date, notes, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      number, b.customer_id, site_code, b.issue_date, N(b.due_date), N(b.notes?.trim()), c.get('user').id
-    );
-    const invId = Number(r.lastInsertRowid);
-    try {
-      for (const it of b.items) {
-        await run(
-          'INSERT INTO invoice_items (invoice_id, mineral_id, description, quantity, unit_price) VALUES (?, ?, ?, ?, ?)',
-          invId, isId(it.mineral_id) ? it.mineral_id : null, it.description.trim(), it.quantity, it.unit_price
-        );
-      }
-    } catch (err) {
-      await run('DELETE FROM invoices WHERE id = ?', invId); // items cascade
-      throw err;
-    }
-    return invId;
+    // The invoice and every line in one batch (WP-4a, R16): two queries
+    // however long the invoice, and never an invoice with half its lines.
+    const [made] = await batch([
+      {
+        sql: `INSERT INTO invoices (invoice_number, customer_id, site_code, issue_date, due_date, notes, created_by)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        params: [number, b.customer_id, site_code, b.issue_date, N(b.due_date), N(b.notes?.trim()), c.get('user').id],
+      },
+      svc.invoiceLinesStatement(number, lines),
+    ]);
+    return Number(made.meta.last_row_id);
   });
   return c.json(withOverdue(await get(`${LIST_SQL} WHERE i.id = ?`, id)), 201);
 });
@@ -74,9 +71,13 @@ router.post('/:id/payments', requireRole('manager'), async (c) => {
   if (!isPos(b.amount)) throw badReq('Amount must be greater than 0');
   const invoice = await get('SELECT id FROM invoices WHERE id = ?', id);
   if (!invoice) return c.json({ error: 'Invoice not found' }, 404);
+  // To the cent: what is owed is the rounded total less what is paid, and a
+  // payment within half a cent of it settles the invoice. The insert itself
+  // checks again atomically (services.addPayment), so two people recording
+  // the same wire at once get one 201 and one 409.
   const { total, paid } = await svc.invoiceTotals(id);
-  if (b.amount > total - paid + 1e-9) {
-    return c.json({ error: `Payment exceeds outstanding balance ($${(total - paid).toFixed(2)})` }, 409);
+  if (b.amount > svc.round2(total - paid) + svc.CENT_TOLERANCE) {
+    return c.json({ error: `Payment exceeds outstanding balance ($${svc.round2(total - paid).toFixed(2)})` }, 409);
   }
   await svc.addPayment(id, {
     date: b.date, amount: b.amount,

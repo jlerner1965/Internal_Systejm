@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { get, all } from '../db.js';
 import { today } from '../validate.js';
+import { INVOICE_TOTAL } from '../money.js';
 
 const router = new Hono();
 
@@ -24,7 +25,7 @@ router.get('/', async (c) => {
     `SELECT IFNULL(SUM(t.total - t.paid), 0) AS amount, COUNT(*) AS c,
             IFNULL(SUM(CASE WHEN t.overdue THEN t.total - t.paid END), 0) AS overdue_amount,
             IFNULL(SUM(t.overdue), 0) AS overdue_c FROM (
-       SELECT (SELECT IFNULL(SUM(quantity * unit_price), 0) FROM invoice_items WHERE invoice_id = i.id) AS total,
+       SELECT ${INVOICE_TOTAL('i.id')} AS total,
               (SELECT IFNULL(SUM(amount), 0) FROM payments WHERE invoice_id = i.id) AS paid,
               (IFNULL(i.due_date, '') <> '' AND i.due_date < ?) AS overdue
        FROM invoices i WHERE i.status IN ('unpaid','partial')
