@@ -5,6 +5,16 @@ name = "aragocor"
 main = "src/index.js"
 compatibility_date = "2025-06-01"
 compatibility_flags = ["nodejs_compat"]
+# The app answers at its workers.dev address (APP_URL below). Preview URLs are
+# off: a version that has not been deployed should not have an address of its own.
+workers_dev = true
+preview_urls = false
+
+# Every request and cron run is logged in the Cloudflare dashboard (Workers →
+# aragocor → Logs), all of them, not a sample.
+[observability]
+enabled = true
+head_sampling_rate = 1
 
 [assets]
 directory = "../client/dist"
@@ -17,6 +27,11 @@ binding = "DB"
 database_name = "aragocor"
 # Provisioned 2026-08-24 in the AragoCor Cloudflare account (region WNAM).
 database_id = "7184b950-dcb3-44c0-85a7-a594fb997d21"
+# Changes to tables that already exist live in migrations/ (wrangler's default
+# migrations_dir for this binding, named here so nobody has to know that). The
+# deploy runs `wrangler d1 migrations apply` before schema.sql, and D1's
+# d1_migrations table records which files have run. Migrations only add.
+migrations_dir = "migrations"
 
 # Document bytes — generated PDFs, uploaded COAs, contracts, presentations.
 # D1 holds only the index (document_files); nothing binary goes in the database.
@@ -26,12 +41,13 @@ binding = "VAULT"
 bucket_name = "aragocor-documents"
 
 # Hourly: the Worker gives each morning job its own hour (src/morning.js
-# morningJob), since D1 allows 50 queries per invocation on the Free plan —
-# 13:00 UTC the notifications sweep, 14:00 the Google Analytics pull, 15:00
-# the morning digest (8am in California, 7am in winter), 16:00 the
-# going-cold nudges, 21:00 the sweep again; from 10:00 the nightly backup
-# into R2, a part an hour. The other hours do nothing. One trigger, not
-# several.
+# morningJob) — 13:00 UTC the notifications sweep, 14:00 the Google Analytics
+# pull, 15:00 the morning digest (8am in California, 7am in winter), 16:00 the
+# going-cold nudges, 21:00 the sweep again; from 10:00 the nightly backup into
+# R2, a part an hour. The other hours do nothing. Workers Paid (since 29 Sep
+# 2026) allows 1,000 D1 queries per invocation instead of 50, but one job per
+# hour stays: a job that fails then never takes the others down with it. One
+# trigger, not several.
 [triggers]
 crons = ["0 * * * *"]
 

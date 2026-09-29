@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { runWithEnv } from './db.js';
+import { runWithEnv, get } from './db.js';
 import { ApiError } from './services.js';
 import { authRequired } from './auth.js';
 
@@ -84,7 +84,20 @@ app.use('/api/*', async (c, next) => {
   await next();
 });
 
-app.get('/api/health', (c) => c.json({ ok: true }));
+// The deploy's Verify step reads this: it waits until the answer names the
+// commit it just shipped (GIT_SHA, passed with `wrangler deploy --var`), and
+// db: true proves the Worker can reach D1, not only that it starts. 503 when
+// it cannot, so an uptime monitor sees a database outage too.
+app.get('/api/health', async (c) => {
+  const sha = c.env.GIT_SHA || 'dev';
+  try {
+    await get('SELECT 1 AS ok');
+    return c.json({ ok: true, db: true, sha });
+  } catch (err) {
+    console.error('health: the database check failed', err);
+    return c.json({ ok: false, db: false, sha, error: 'Database check failed' }, 503);
+  }
+});
 app.route('/api/auth', authRoutes);
 app.route('/api/inbound', inboundRoutes);
 app.route('/api/ads/sync', adsSync);

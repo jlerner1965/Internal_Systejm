@@ -2,7 +2,7 @@
 
 The autopilot (`AUTOPILOT.md`) keeps this file up to date in each pull request, and James reads it. To tick something off, edit this file on GitHub or tell the autopilot.
 
-Last updated: 29 Sep 2026, when the autopilot was set up. No packages have run yet.
+Last updated: 29 Sep 2026, first autopilot session: WP-1 in progress.
 
 ## Session capabilities
 
@@ -10,15 +10,15 @@ The autopilot fills this in at the start of each session.
 
 | Can the session… | Answer |
 |---|---|
-| push a new branch (or only its own)? | |
-| push changes under `.github/workflows/`? | |
-| open a pull request? | |
-| merge a pull request? | |
-| read workflow runs, jobs and annotations? | |
-| start a workflow? | |
-| run `npm ci`? | |
+| push a new branch (or only its own)? | Only its own: `claude/confident-curie-8h25z7`, the branch the environment assigned. Used for the whole run. |
+| push changes under `.github/workflows/`? | Yes: WP-1's first push carried three workflow files (confirmed 29 Sep 2026). |
+| open a pull request? | Yes (the session's GitHub tools). |
+| merge a pull request? | Yes: the token has push and admin rights on the repository. |
+| read workflow runs, jobs and annotations? | Yes, through the REST API. Logs can't be downloaded, which is why every step annotates. |
+| start a workflow? | Yes (not tested by starting one). |
+| run `npm ci`? | Yes, in all three packages. |
 
-Mode: not set yet.
+Mode: **Full.**
 
 ## Packages
 
@@ -26,7 +26,7 @@ States: Not started · In progress · Done · Done, with notes · Blocked · Ski
 
 | # | Package | State | Pull request | Deploy run | Notes |
 |---|---|---|---|---|---|
-| 1 | WP-1 Deploy safety and automatic deploys | Not started | | | |
+| 1 | WP-1 Deploy safety and automatic deploys | In progress | (opening) | | Branch `claude/confident-curie-8h25z7` |
 | 2 | WP-12 The v2 look | Not started | | | |
 | 3 | WP-11 Documents, "How to pay", ton unit | Not started | | | |
 | 4 | WP-2 Customer email and upload lockdown | Not started | | | |
@@ -49,11 +49,9 @@ These need a person: they delete something, involve passwords or accounts, or ha
 
 ### Before starting the autopilot (about 15 minutes)
 
-- [ ] **Delete deploy runs #11 and #12.** Their logs hold the go-live passwords. Open each run, then choose Delete workflow run from the "…" menu at the top right:
-  - [run #12](https://github.com/jlerner1965/Internal_Systejm/actions/runs/32770928292)
-  - [run #11](https://github.com/jlerner1965/Internal_Systejm/actions/runs/32770297857)
-- [ ] **Everyone changes their password** (the key icon at the foot of the menu), to 12 characters or more.
-- [ ] **Roll the Cloudflare API token.** Before 27 Sep a token could be typed into the deploy form, which printed it in that run's log.
+- [x] **Delete deploy runs #11 and #12.** Done 29 Sep 2026: at James's request the autopilot deleted both through the API (their logs held the go-live passwords). Neither run exists any more.
+- [ ] **Everyone changes their password** (the key icon at the foot of the menu), to 12 characters or more. Only each person can do this.
+- [ ] **Roll the Cloudflare API token.** Before 27 Sep a token could be typed into the deploy form, which printed it in that run's log. The session's permission layer refuses it access to tokens and secrets, so this stays with James.
   1. In Cloudflare, open My Profile → API Tokens, find the token the deploy uses, and choose Roll.
   2. Straight away, paste the new value into GitHub → Settings → Secrets and variables → Actions → `CLOUDFLARE_API_TOKEN`.
   3. Do the same for `CLOUDFLARE_D1_TOKEN`, if that secret exists.
@@ -90,3 +88,4 @@ The autopilot adds each default it applies (see `AUTOPILOT.md`, section 5).
 ## Log
 
 - 29 Sep 2026: autopilot set up. Workers Paid is active.
+- 29 Sep 2026: first session started (Full mode). Deploy runs #11 and #12 deleted at James's request. WP-1 started.

@@ -41,8 +41,9 @@ function pbkdf2Hash(password) {
   return `pbkdf2:${ITERATIONS}:${salt.toString('hex')}:${hash.toString('hex')}`;
 }
 
-// Same six accounts in demo and real mode; real deploys replace every hash
-// with a random per-account password (randomize-passwords.js) after import.
+// Same six accounts in demo and real mode. The live database was seeded once
+// (go-live, 24 Aug 2026) and the pipeline no longer wipes, seeds or sets
+// passwords; seed-real.sql is only for building a replica by hand.
 const DEMO_PASSWORDS = {
   admin: 'admin123', donald: 'donald123', amit: 'amit123',
   shane: 'shane123', nick: 'nick123', andrew: 'andrew123',
@@ -108,7 +109,7 @@ console.log(`${path.basename(seedFile)} written (${rowCount} rows across ${TABLE
 if (mode === 'clean') {
   console.log(`clean-start admin password: admin / ${cleanPassword}`);
 } else if (mode === 'real') {
-  console.log('real master data; temp passwords <name>123 — pipeline must randomize immediately after import');
+  console.log('real master data; temp passwords <name>123 — for a hand-built replica only, never the live database');
 } else {
   console.log('demo logins unchanged: admin/admin123, donald/donald123, amit/amit123, shane/shane123, nick/nick123, andrew/andrew123');
 }
