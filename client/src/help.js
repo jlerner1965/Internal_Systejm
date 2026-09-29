@@ -222,7 +222,7 @@ export const GUIDES = [
       '**New quote** — the customer, how long it is valid, the priced lines. Anyone can draft one; the preview is the document.',
       'A manager issues it — that is the sign-off; nobody else has to vote. It goes out with its number and the team hears about it.',
       'Managers: **Email** sends it to the customer from here, from your name, with the PDF attached; replies come to your company email, or to the company’s own address if your profile email is elsewhere. Every send is on the company’s timeline.',
-      'When the customer answers, mark it **Accepted** or **Declined…** with the reason. **Raise invoice** turns an accepted quote into a real invoice with the same lines.',
+      'When the customer answers, mark it **Accepted** or **Declined…** with the reason. **Raise invoice** turns an accepted quote into a real invoice with the same lines, freight as a line of its own, the due date from the quote’s terms (“Net 30” means 30 days from the invoice date; otherwise set one) and the customer’s reference as the PO number on the invoice.',
     ],
     rules: [
       '**Win / loss** at the top: how many answered quotes are won, what was won and lost, what waits, and the reasons quotes are declined — sorted by their words into price, freight, spec, timing and competitor, with what to do about the biggest.',

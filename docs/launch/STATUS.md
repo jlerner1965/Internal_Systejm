@@ -2,7 +2,7 @@
 
 The autopilot (`AUTOPILOT.md`) keeps this file up to date in each pull request, and James reads it. To tick something off, edit this file on GitHub or tell the autopilot.
 
-Last updated: 29 Sep 2026, first autopilot session: WP-1, WP-12 and WP-11 done and live; WP-2 in progress.
+Last updated: 29 Sep 2026, first autopilot session: WP-1, WP-12, WP-11 and WP-2 done and live; WP-3 in progress.
 
 ## Session capabilities
 
@@ -29,8 +29,8 @@ States: Not started · In progress · Done · Done, with notes · Blocked · Ski
 | 1 | WP-1 Deploy safety and automatic deploys | Done | [#25](https://github.com/jlerner1965/Internal_Systejm/pull/25) | [#48](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36634012115) | 29 Sep 2026. Merge `7b6394d` deployed itself: migration 0001 applied, Verify saw the commit live with `db: true`. Restore points recorded in the run: Worker version `b2ffc80c…`, D1 bookmark `00000086-…`. |
 | 2 | WP-12 The v2 look | Done | [#26](https://github.com/jlerner1965/Internal_Systejm/pull/26) | [#49](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36636774150) | 29 Sep 2026. Merge `e214a8d` deployed itself and verified. The restyle patch plus small fixes; pages checked as admin, manager and staff at 1440 and 390 px (in the pull request). |
 | 3 | WP-11 Documents, "How to pay", ton unit | Done | [#27](https://github.com/jlerner1965/Internal_Systejm/pull/27) | [#50](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36640465066) | 29 Sep 2026. Merge `862845d` deployed itself: migration 0002 applied, verified. **From now on an invoice document cannot be issued until Settings → Brand has the bank details** (Needs James). |
-| 4 | WP-2 Customer email and upload lockdown | In progress | (opening) | | Branch `claude/confident-curie-8h25z7` |
-| 5 | WP-3 Quote → invoice | Not started | | | |
+| 4 | WP-2 Customer email and upload lockdown | Done | [#28](https://github.com/jlerner1965/Internal_Systejm/pull/28) | [#51](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36642637919) | 29 Sep 2026. Merge `788d029` deployed itself and verified. The Resend key can go in now (Needs James). |
+| 5 | WP-3 Quote → invoice | In progress | (opening) | | Branch `claude/confident-curie-8h25z7` |
 | 6 | WP-4a Invoice integrity, part 1 | Not started | | | |
 | 7 | WP-4b Invoice integrity, part 2 | Not started | | | |
 | 8 | WP-5 Website lead intake | Not started | | | |
@@ -59,7 +59,7 @@ These need a person: they delete something, involve passwords or accounts, or ha
 
 ### When the autopilot reaches them
 
-- [ ] **The Resend key, after WP-2 deploys.** Add it on Settings → Notify, not before.
+- [ ] **The Resend key — DUE NOW (WP-2 deployed 29 Sep 2026, run #51).** Add it on Settings → Notifications → Mail service. Optionally set the **Finance copy** address on the same page (every document emailed to a customer is blind-copied there).
 - [ ] **Cloudflare Access, after WP-6 deploys.** It is free for up to 50 users. Do the steps in this order, so deploys keep verifying:
   1. Create an Access service token, and add its ID and secret to GitHub Actions secrets as `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`.
   2. Create an Access application for `aragocor.jameslerner7.workers.dev` with two policies: Allow for the team's email addresses, and Service Auth for that token.
@@ -90,6 +90,7 @@ The autopilot adds each default it applies (see `AUTOPILOT.md`, section 5).
 - **WP-11, the ton unit:** "We sell by the" defaults to the metric ton (2,204.62 lb, today's maths). James switches it on Settings → Brand if AragoCor prices in short tons.
 - **WP-11, payment details:** bank, routing, account, cheque payee, remit-to address, default terms, tax note and invoice footer start empty; nothing real is in code or tests. The server refuses to issue an invoice document until the bank name, routing number and account number are in (the same three the template's `paymentGaps()` names). Cheque payee and remit-to fall back to the legal name and company address on the PDF.
 - **WP-11, "Prepared by" on data sheets:** always "AragoCor Technical"; the person who typed it stays on the record only.
+- **WP-3, the quote link on an invoice:** `invoices.quote_document_id` is a plain `INTEGER`, not the `REFERENCES documents(id)` the brief writes. A foreign key from invoices to documents would need documents restored before invoices, the reverse of the order the JSON backup exports and restores them in (the smoke test's restore-order rule fails on it). Documents are never deleted, and WP-4b's one-invoice-per-quote index goes on the same column, so the link loses nothing.
 - **WP-12, input and button outlines:** `--border-strong` stays at the SPEC's #8A948F. It is 3.13:1 on white but about 2.85:1 where a control stands on the bone page ground (search boxes and filter selects in page headers), under the 3:1 that WCAG 1.4.11 asks for control boundaries. Not a regression (the old outline was 2.21:1), so it was left as the design direction decided; a slightly darker token (about #85908B) would clear 3:1 on bone if James wants it.
 
 ## Log
@@ -99,3 +100,4 @@ The autopilot adds each default it applies (see `AUTOPILOT.md`, section 5).
 - 29 Sep 2026: WP-1 merged (#25) and deployed by itself (run #48, verified). From here every merge to `main` deploys, tests first. WP-12 started.
 - 29 Sep 2026: WP-12 merged (#26) and deployed (run #49, verified). WP-11 started.
 - 29 Sep 2026: WP-11 merged (#27) and deployed (run #50, verified; migration 0002 applied). Settings → Brand is due now. WP-2 started.
+- 29 Sep 2026: WP-2 merged (#28) and deployed (run #51, verified). The Resend key is due now. WP-3 started.
