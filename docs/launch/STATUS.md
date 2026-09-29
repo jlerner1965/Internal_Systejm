@@ -26,7 +26,7 @@ States: Not started · In progress · Done · Done, with notes · Blocked · Ski
 
 | # | Package | State | Pull request | Deploy run | Notes |
 |---|---|---|---|---|---|
-| 1 | WP-1 Deploy safety and automatic deploys | In progress | (opening) | | Branch `claude/confident-curie-8h25z7` |
+| 1 | WP-1 Deploy safety and automatic deploys | In progress | [#25](https://github.com/jlerner1965/Internal_Systejm/pull/25) | | Branch `claude/confident-curie-8h25z7` |
 | 2 | WP-12 The v2 look | Not started | | | |
 | 3 | WP-11 Documents, "How to pay", ton unit | Not started | | | |
 | 4 | WP-2 Customer email and upload lockdown | Not started | | | |
