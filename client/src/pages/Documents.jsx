@@ -513,7 +513,7 @@ export default function Documents() {
                     </button>
                   )}
 
-                  {can('manager') && d.status === 'issued' && (
+                  {can('manager') && d.status === 'issued' && !(d.doc_type === 'invoice' && d.linked_type === 'invoice') && (
                     <button className="btn small danger" onClick={() => setVoiding(d)} title="Void — reason required">Void</button>
                   )}
                 </td>

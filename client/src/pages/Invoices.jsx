@@ -207,17 +207,9 @@ function InvoiceDetail({ invoiceId, onClose, onChanged }) {
             <span>
               {inv.payments.length === 0 && (
                 <>
-                  <button type="button" className="btn danger" onClick={() => {
+                  <button type="button" className="btn danger" title="Withdraws the invoice and its document; the number is never reused" onClick={() => {
                     if (window.confirm(`Void ${inv.invoice_number}? This can't be undone.`)) act(() => api(`/invoices/${inv.id}/void`, { method: 'POST' }));
-                  }}>Void</button>{' '}
-                  <button type="button" className="btn danger" onClick={async () => {
-                    if (window.confirm(`Delete ${inv.invoice_number}? This can't be undone.`)) {
-                      try {
-                        await api(`/invoices/${inv.id}`, { method: 'DELETE' });
-                        onChanged(); onClose();
-                      } catch (err) { setActionError(err.message); }
-                    }
-                  }}>Delete</button>
+                  }}>Void</button>
                 </>
               )}
             </span>
@@ -282,13 +274,15 @@ export default function Invoices() {
                 <td className="num strong">{fmtMoney(i.total - i.paid)}</td>
                 <td><StatusBadge status={i.status} /> {i.overdue && <Badge kind="danger">overdue</Badge>}</td>
                 <td className="row-actions">
-                  <button
-                    className="btn small"
-                    onClick={(e) => { e.stopPropagation(); setDocFor(i); }}
-                    title="Generate, preview and issue the branded invoice PDF"
-                  >
-                    Generate
-                  </button>
+                  {i.status !== 'void' && (
+                    <button
+                      className="btn small"
+                      onClick={(e) => { e.stopPropagation(); setDocFor(i); }}
+                      title="Generate, preview and issue the branded invoice PDF"
+                    >
+                      Generate
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}

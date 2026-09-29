@@ -9,7 +9,7 @@ import { allocateDocNumber } from './doc-numbering.js';
 import { today, addDays, isDate } from './validate.js';
 import { loadActiveBrand, paymentGaps } from './brand.js';
 import * as store from './vault-store.js';
-import { approvalRequirement, ApiError, nextDocNumber, withDocNumberRetry, bumpPipelineStage, assertBillable } from './services.js';
+import { approvalRequirement, ApiError, nextInvoiceNumber, withDocNumberRetry, bumpPipelineStage, assertBillable, invoiceLinesStatement } from './services.js';
 import * as ads from './ads.js';
 import { sendMail, setting } from './notify.js';
 import { keyValue } from './keys.js';
@@ -77,9 +77,11 @@ const LIST_SQL = `
          -- A converted quote points at its invoice from the moment of
          -- conversion: the Sales invoice has its number before its document
          -- is issued, and until then "To invoice" must not be offered again.
-         (SELECT COALESCE(c.doc_number, conv_inv.invoice_number) FROM documents c
-            LEFT JOIN invoices conv_inv ON c.linked_type = 'invoice' AND conv_inv.id = c.linked_id
-           WHERE c.source_document_id = d.id AND c.status != 'void' LIMIT 1) AS converted_to_number,
+         COALESCE(
+           (SELECT invoice_number FROM invoices WHERE quote_document_id = d.id AND status != 'void' LIMIT 1),
+           (SELECT COALESCE(c.doc_number, conv_inv.invoice_number) FROM documents c
+              LEFT JOIN invoices conv_inv ON c.linked_type = 'invoice' AND conv_inv.id = c.linked_id
+             WHERE c.source_document_id = d.id AND c.status != 'void' AND IFNULL(conv_inv.status, '') != 'void' LIMIT 1)) AS converted_to_number,
          qo.outcome, qo.reason AS outcome_reason, qo.decided_at AS outcome_at
     FROM documents d
     LEFT JOIN quote_outcomes qo ON qo.document_id = d.id
@@ -151,11 +153,12 @@ async function priceDocument(input) {
       throw new ApiError(400, 'An invoice document must be linked to the invoice it renders');
     }
     const row = await get(
-      `SELECT ${INVOICE_TOTAL('i.id')} AS total
+      `SELECT i.status, ${INVOICE_TOTAL('i.id')} AS total
          FROM invoices i WHERE i.id = ?`,
       input.linked_id
     );
     if (!row) throw new ApiError(400, 'That invoice does not exist');
+    if (row.status === 'void') throw new ApiError(409, 'This invoice is void — no document can be made for it');
     return { amount: round2(row.total), payload: input.payload };
   }
   if (input.doc_type === 'quote' || input.doc_type === 'purchase_order') {
@@ -334,7 +337,13 @@ async function assertIssuable(doc) {
       ` — it has ${state.approvedCount}`
     );
   }
-  if (doc.doc_type === 'invoice') await assertPaymentDetails();
+  if (doc.doc_type === 'invoice') {
+    if (doc.linked_type === 'invoice' && doc.linked_id) {
+      const inv = await get('SELECT status FROM invoices WHERE id = ?', doc.linked_id);
+      if (!inv || inv.status === 'void') throw new ApiError(409, 'This invoice is void — its document cannot be issued');
+    }
+    await assertPaymentDetails();
+  }
 }
 
 /**
@@ -463,8 +472,16 @@ export async function convertQuoteToInvoice(id, opts, userId) {
   if (quote.status !== 'issued') {
     throw new ApiError(409, 'Only an issued quote can be converted — a customer cannot accept a draft');
   }
+  // One quote, one live invoice (WP-4b): the invoice itself says so, whatever
+  // happened to its document since; the database's unique index says it too.
+  const live = await get(`SELECT invoice_number FROM invoices WHERE quote_document_id = ? AND status != 'void'`, id);
+  if (live) throw new ApiError(409, `This quote has already been converted (invoice ${live.invoice_number})`);
+  // Invoices raised before the column existed are found through their
+  // document, unless the invoice itself has since been voided.
   const existing = await get(
-    `SELECT id, doc_number FROM documents WHERE source_document_id = ? AND doc_type = 'invoice' AND status != 'void'`,
+    `SELECT c.id, c.doc_number FROM documents c
+      WHERE c.source_document_id = ? AND c.doc_type = 'invoice' AND c.status != 'void'
+        AND NOT EXISTS (SELECT 1 FROM invoices i WHERE c.linked_type = 'invoice' AND i.id = c.linked_id AND i.status = 'void')`,
     id
   );
   if (existing) {
@@ -506,32 +523,30 @@ export async function convertQuoteToInvoice(id, opts, userId) {
 
   // The invoice takes its number from the Sales module, like every other one.
   // No "Converted from quote …" note: notes print on the customer's PDF, and
-  // the link is quote_document_id.
+  // the link is quote_document_id. The invoice, its lines and its register
+  // row go in one batch (WP-4b, DATA-3): a failure part-way leaves nothing,
+  // so the quote is still convertible and never twice.
+  const brand = await loadActiveBrand();
+  const customerName = payload.customer?.name ?? 'customer';
   return withDocNumberRetry(async () => {
-    const number = await nextDocNumber('INV', 'invoices', 'invoice_number', issueDate);
-    const inv = await run(
-      `INSERT INTO invoices (invoice_number, customer_id, site_code, issue_date, due_date, notes, customer_po, quote_document_id, created_by)
-       VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
-      number, customerId, siteCode, issueDate, dueDate, customerPo, quote.id, userId
-    );
-    const invoiceId = Number(inv.lastInsertRowid);
-    try {
-      await batch(lines.map((l) => ({
-        sql: 'INSERT INTO invoice_items (invoice_id, mineral_id, description, quantity, unit_price) VALUES (?, ?, ?, ?, ?)',
-        params: [invoiceId, l.mineralId, l.description, l.quantity, l.unitPrice],
-      })));
-    } catch (err) {
-      await run('DELETE FROM invoices WHERE id = ?', invoiceId); // items cascade
-      throw err;
-    }
-
-    const doc = await createDocument({
-      doc_type: 'invoice',
-      title: `Invoice ${number} — ${payload.customer?.name ?? 'customer'}`,
-      linked_type: 'invoice', linked_id: invoiceId,
-      site_code: siteCode, amount: payload.total,
-      source_document_id: quote.id,
-    }, userId);
+    const number = await nextInvoiceNumber(issueDate);
+    const [invRes, , docRes] = await batch([
+      {
+        sql: `INSERT INTO invoices (invoice_number, customer_id, site_code, issue_date, due_date, notes, customer_po, quote_document_id, created_by)
+              VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
+        params: [number, customerId, siteCode, issueDate, dueDate, customerPo, quote.id, userId],
+      },
+      invoiceLinesStatement(number, lines.map((l) => ({ mineral_id: l.mineralId, description: l.description, quantity: l.quantity, unit_price: l.unitPrice }))),
+      {
+        sql: `INSERT INTO documents
+                (doc_type, title, linked_type, linked_id, site_code, amount,
+                 payload_json, source_document_id, brand_version, template_version, status, created_by)
+              VALUES ('invoice', ?, 'invoice', (SELECT id FROM invoices WHERE invoice_number = ?), ?, ?, NULL, ?, ?, 1, 'draft', ?)`,
+        params: [`Invoice ${number} — ${customerName}`, number, siteCode, invoiceTotal, quote.id, brand.version, userId],
+      },
+    ]);
+    const invoiceId = Number(invRes.meta.last_row_id);
+    const doc = await getDocument(Number(docRes.meta.last_row_id));
     // An invoice raised from it is the customer's yes.
     await run(
       `INSERT INTO quote_outcomes (document_id, outcome, reason, decided_at, decided_by) VALUES (?, 'accepted', NULL, date('now'), ?)
@@ -580,6 +595,9 @@ export async function voidDocument(id, reason, userId) {
   const doc = await get('SELECT * FROM documents WHERE id = ?', id);
   if (!doc) throw new ApiError(404, 'Document not found');
   if (doc.status !== 'issued') throw new ApiError(409, 'Only an issued document can be voided');
+  if (doc.doc_type === 'invoice' && doc.linked_type === 'invoice') {
+    throw new ApiError(409, 'Void the invoice itself (Invoices → Void) — its document is voided with it');
+  }
   if (!(reason && String(reason).trim())) throw new ApiError(400, 'A reason is required to void a document');
   await run(
     `UPDATE documents SET status = 'void', voided_at = datetime('now'), voided_by = ?, void_reason = ? WHERE id = ?`,

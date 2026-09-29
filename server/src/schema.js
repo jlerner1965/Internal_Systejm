@@ -139,6 +139,10 @@ CREATE TABLE IF NOT EXISTS invoices (
   customer_po TEXT,
   quote_document_id INTEGER -- the quote it was raised from (WP-3); no FK: invoices restore before documents
 );
+-- One quote, one live invoice (WP-4b): a second invoice for the same quote is
+-- refused by the database itself, not just by the code that checks first.
+CREATE UNIQUE INDEX IF NOT EXISTS invoices_one_per_quote ON invoices(quote_document_id)
+  WHERE quote_document_id IS NOT NULL AND status != 'void';
 
 CREATE TABLE IF NOT EXISTS invoice_items (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

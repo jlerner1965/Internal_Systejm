@@ -127,7 +127,6 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
     return api(`/documents/${doc.id}/issue`, { method: 'POST', body: { file_base64: base64, file_format: 'pdf' } });
   });
 
-  const voidDoc = () => act('void', () => api(`/documents/${doc.id}/void`, { method: 'POST', body: { reason } }));
 
   // "How to pay" prints from Settings → Brand; until the bank details are in,
   // the preview shows placeholders and the server refuses to issue.
@@ -212,8 +211,8 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
         </p>
       )}
 
-      {(awaitingMyVote || doc?.status === 'issued') && (
-        <Field label={doc?.status === 'issued' ? 'Reason (required to void)' : 'Comment (required to reject)'}>
+      {awaitingMyVote && (
+        <Field label="Comment (required to reject)">
           <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} />
         </Field>
       )}
@@ -248,10 +247,8 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
         {!canApprove && ((doc?.status === 'draft' && req?.count === 0) || (doc?.status === 'pending_approval' && doc.satisfied)) && (
           <span className="muted small">Ready to issue — a manager issues it.</span>
         )}
-        {doc?.status === 'issued' && canApprove && (
-          <button className="btn danger" disabled={busy || !reason.trim()} onClick={voidDoc}>
-            Void document
-          </button>
+        {doc?.status === 'issued' && (
+          <span className="muted small">To withdraw this invoice, void it on Invoices; its document is voided with it.</span>
         )}
       </div>
 
