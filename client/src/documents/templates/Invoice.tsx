@@ -4,30 +4,52 @@
  * Reads the Sales module record and the brand it is handed. Renders nothing
  * brand-specific of its own: pass the version a document was generated under
  * and it reproduces that letterhead; pass nothing and it uses the static config.
+ *
+ * Design v2 (design/SPEC.md, "Customer documents"): the seller's block under
+ * the band; readable sentence-case labels; "2 Sep 2026" dates; quantity and
+ * unit in one right-aligned cell; a totals block that never splits; and the
+ * "How to pay" block, which an invoice cannot be issued without.
  */
 
-import React, { useMemo } from 'react';
-import { View, Text, StyleSheet } from '@react-pdf/renderer';
+import React from 'react';
+import { View, Text } from '@react-pdf/renderer';
 import {
-  BrandedDocument, DocPage, Eyebrow, H1, H2, Body, SectionRule,
-  SpecTable, Callout, Column, useBrand, useStyles,
-  type DocumentBrand,
+  BrandedDocument, DocPage, H2, Note, Callout, SpecTable, TotalsBlock,
+  AddressBlock, KeyValues, Column, useBrand, useStyles,
+  fmtDate, fmtMoney, fmtQtyUnit,
+  type DocumentBrand, type TotalLine,
 } from '../primitives';
 
 /* ----------------------------------------------------------------- types */
 
 export interface InvoiceLine {
   description: string;
-  grade?: string;        // AG-CAL, WT-CAL, GL-CAL, PL-CAL
+  grade?: string;        // ARG-B, ARG-50, ARG-SS…
   quantity: number;
-  unit: string;          // "tons", "50 lb bags"
+  unit: string;          // "tons" (catalogue unit "t"), "bag"
   unitPrice: number;
   amount: number;
 }
 
+/**
+ * How to pay. Supplied with the invoice — the template fills nothing in.
+ * Until finance supplies the bank details they travel as bracketed
+ * placeholders ("[Bank name]"), so a draft shows the gap instead of hiding it,
+ * and paymentGaps() keeps the invoice from being issued.
+ */
+export interface PaymentDetails {
+  bank: string;
+  routing: string;
+  account: string;
+  /** Defaults to the brand's legal name. */
+  chequePayableTo?: string;
+  /** Defaults to the brand's address. */
+  remitTo?: string[];
+}
+
 export interface InvoiceData {
   docNumber: string;
-  issueDate: string;
+  issueDate: string;             // ISO date; printed "2 Sep 2026"
   dueDate: string;
   terms: string;                 // "Net 30"
   poNumber?: string;
@@ -46,165 +68,160 @@ export interface InvoiceData {
   taxNote?: string;              // e.g. export exemption basis
   total: number;
   currency: string;              // "USD"
-  remittance: string[];          // payment instructions, line per row
+  payment?: PaymentDetails;      // the "How to pay" block
+  remittance: string[];          // any further payment lines, printed under it
+  /** What the unit abbreviation means, printed once under the table ("t = …"). */
+  unitNote?: string;
   notes?: string;
 }
 
-/* ---------------------------------------------------------------- styles */
+/** A value that has not been supplied, or is still a bracketed placeholder. */
+const isGap = (v?: string) => !v || /^\[.*\]$/.test(v.trim());
 
-function makeStyles(colors: DocumentBrand['colors']) {
-  return StyleSheet.create({
-    metaRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 },
-    metaCol: { flex: 1, paddingRight: 18 },
-    metaLabel: { fontFamily: 'Courier', fontSize: 7.5, letterSpacing: 0.9, color: colors.shore, marginBottom: 3 },
-    metaValue: { fontFamily: 'Helvetica', fontSize: 10, color: colors.ink, lineHeight: 1.4 },
-    totalsWrap: { marginTop: 14, flexDirection: 'row', justifyContent: 'flex-end' },
-    totalsBox: { width: 240 },
-    totalRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
-    totalLabel: { fontFamily: 'Helvetica', fontSize: 9.5, color: colors.tide },
-    totalValue: { fontFamily: 'Helvetica', fontSize: 9.5, color: colors.ink, textAlign: 'right' },
-    grandRow: {
-      flexDirection: 'row', justifyContent: 'space-between',
-      paddingVertical: 8, marginTop: 4,
-      borderTopWidth: 1, borderTopColor: colors.ink,
-    },
-    grandLabel: { fontFamily: 'Times-Roman', fontSize: 12, color: colors.ink },
-    grandValue: { fontFamily: 'Helvetica', fontSize: 13, color: colors.ink, textAlign: 'right' },
-    small: { fontFamily: 'Helvetica', fontSize: 8.5, color: colors.tide, lineHeight: 1.5 },
-  });
+/**
+ * What stops this invoice being issued: the bank details How to pay needs,
+ * missing or still placeholders. The builder disables "Issue invoice" while
+ * this is not empty.
+ */
+export function paymentGaps(data: Pick<InvoiceData, 'payment'>): string[] {
+  const p = data.payment;
+  return [
+    isGap(p?.bank) && 'bank name',
+    isGap(p?.routing) && 'routing number',
+    isGap(p?.account) && 'account number',
+  ].filter(Boolean) as string[];
 }
-
-const money = (n: number, ccy: string) =>
-  `${ccy} ${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-const qty = (n: number) =>
-  n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
 /* -------------------------------------------------------------- template */
 
 const columns: Column[] = [
-  { key: 'description', label: 'DESCRIPTION', width: 4.2 },
-  { key: 'grade',       label: 'GRADE',       width: 1.1 },
-  { key: 'quantity',    label: 'QTY',         width: 1.1, numeric: true },
-  { key: 'unit',        label: 'UNIT',        width: 1.2 },
-  { key: 'unitPrice',   label: 'UNIT PRICE',  width: 1.5, numeric: true },
-  { key: 'amount',      label: 'AMOUNT',      width: 1.6, numeric: true },
+  { key: 'description', label: 'Description', width: 3 },
+  { key: 'grade',       label: 'Grade',       width: 0.9 },
+  { key: 'quantity',    label: 'Quantity',    width: 1.2, numeric: true },
+  { key: 'unitPrice',   label: 'Unit price',  width: 1.2, numeric: true },
+  { key: 'amount',      label: 'Amount',      width: 1.3, numeric: true },
 ];
+
+function HowToPay({ data }: { data: InvoiceData }) {
+  const s = useStyles();
+  const { company } = useBrand();
+  const p = data.payment;
+  const a = company.address;
+  const remitTo = p?.remitTo?.length ? p.remitTo : [
+    a.line1, a.line2, `${a.city}, ${a.state} ${a.postal}`,
+  ].filter(Boolean);
+  const row = (label: string, value: string) => (
+    <View style={s.kvRow}>
+      <Text style={[s.kvLabel, { width: 58 }]}>{label}</Text>
+      <Text style={s.kvValue}>{value}</Text>
+    </View>
+  );
+
+  return (
+    <View style={{ marginTop: 22 }} wrap={false}>
+      <H2>How to pay</H2>
+      <View style={s.box}>
+        <View style={[s.boxCol, { flex: 1.1 }]}>
+          <Text style={s.boxHead}>Bank transfer</Text>
+          {row('Bank', p?.bank || '[Bank name]')}
+          {row('Routing', p?.routing || '[Routing number]')}
+          {row('Account', p?.account || '[Account number]')}
+        </View>
+        <View style={[s.boxCol, { flex: 1.3 }]}>
+          <Text style={s.boxHead}>Cheque</Text>
+          {row('Payable to', p?.chequePayableTo || company.legalName)}
+          <View style={s.kvRow}>
+            <Text style={[s.kvLabel, { width: 58 }]}>Remit to</Text>
+            <View style={{ flex: 1 }}>
+              {remitTo.map((l, i) => <Text key={i} style={s.value}>{l}</Text>)}
+            </View>
+          </View>
+        </View>
+        <View style={[s.boxCol, { flex: 0.6, paddingRight: 0 }]}>
+          <Text style={s.boxHead}>Payment due</Text>
+          <Text style={s.valueStrong}>{fmtDate(data.dueDate)}</Text>
+          <Text style={[s.note, { marginTop: 2 }]}>{data.terms}</Text>
+        </View>
+      </View>
+      {data.remittance.filter(Boolean).map((l, i) => (
+        <Text key={i} style={[s.note, { marginTop: i === 0 ? 8 : 0 }]}>{l}</Text>
+      ))}
+    </View>
+  );
+}
 
 /** The page body. Split out so it sits inside the brand provider. */
 function InvoiceBody({ data }: { data: InvoiceData }) {
-  const { colors, company } = useBrand();
-  const s = useMemo(() => makeStyles(colors), [colors]);
+  const s = useStyles();
 
   const rows = data.lines.map((l) => ({
     description: l.description,
     grade: l.grade ?? '—',
-    quantity: qty(l.quantity),
-    unit: l.unit,
-    unitPrice: money(l.unitPrice, data.currency),
-    amount: money(l.amount, data.currency),
+    quantity: fmtQtyUnit(l.quantity, l.unit),
+    unitPrice: fmtMoney(l.unitPrice, data.currency),
+    amount: fmtMoney(l.amount, data.currency),
   }));
 
+  const totals: TotalLine[] = [
+    { label: 'Subtotal', amount: data.subtotal },
+    ...(data.freight != null ? [{ label: 'Freight', amount: data.freight }] : []),
+    ...(data.tax != null ? [{ label: 'Tax', amount: data.tax }] : []),
+  ];
+
   return (
-    <DocPage docType="INVOICE" docNumber={data.docNumber}>
+    <DocPage docType="Invoice" docNumber={data.docNumber} title="Invoice">
 
-      <H1>Invoice</H1>
-
-      <View style={[s.metaRow, { marginTop: 18 }]}>
+      <View style={s.metaRow}>
         <View style={s.metaCol}>
-          <Text style={s.metaLabel}>BILL TO</Text>
-          <Text style={s.metaValue}>{data.customer.name}</Text>
-          {data.customer.attention && (
-            <Text style={s.metaValue}>Attn: {data.customer.attention}</Text>
-          )}
-          {data.customer.address.map((l, i) => (
-            <Text key={i} style={s.metaValue}>{l}</Text>
-          ))}
-          {data.customer.country && <Text style={s.metaValue}>{data.customer.country}</Text>}
+          <AddressBlock
+            label="Bill to"
+            name={data.customer.name}
+            lines={[
+              data.customer.attention ? `Attn: ${data.customer.attention}` : '',
+              ...data.customer.address,
+              data.customer.country ?? '',
+            ]}
+          />
         </View>
 
         {data.shipTo && (
           <View style={s.metaCol}>
-            <Text style={s.metaLabel}>SHIP TO</Text>
-            <Text style={s.metaValue}>{data.shipTo.name}</Text>
-            {data.shipTo.address.map((l, i) => (
-              <Text key={i} style={s.metaValue}>{l}</Text>
-            ))}
-            {data.shipTo.country && <Text style={s.metaValue}>{data.shipTo.country}</Text>}
+            <AddressBlock
+              label="Ship to"
+              name={data.shipTo.name}
+              lines={[...data.shipTo.address, data.shipTo.country ?? '']}
+            />
           </View>
         )}
 
-        <View style={[s.metaCol, { paddingRight: 0 }]}>
-          <Text style={s.metaLabel}>ISSUED</Text>
-          <Text style={s.metaValue}>{data.issueDate}</Text>
-          <Text style={[s.metaLabel, { marginTop: 8 }]}>DUE</Text>
-          <Text style={s.metaValue}>{data.dueDate}</Text>
-          <Text style={[s.metaLabel, { marginTop: 8 }]}>TERMS</Text>
-          <Text style={s.metaValue}>{data.terms}</Text>
-          {data.poNumber && (
-            <>
-              <Text style={[s.metaLabel, { marginTop: 8 }]}>CUSTOMER PO</Text>
-              <Text style={s.metaValue}>{data.poNumber}</Text>
-            </>
-          )}
-          {data.siteCode && (
-            <>
-              <Text style={[s.metaLabel, { marginTop: 8 }]}>ORIGIN SITE</Text>
-              <Text style={s.metaValue}>{data.siteCode}</Text>
-            </>
-          )}
-        </View>
+        <KeyValues rows={[
+          ['Issued', fmtDate(data.issueDate)],
+          ['Due', fmtDate(data.dueDate)],
+          ['Terms', data.terms],
+          ['Customer PO', data.poNumber],
+          ['Origin site', data.siteCode],
+        ]} />
       </View>
 
-      <SectionRule />
-
-      <SpecTable columns={columns} rows={rows} />
-
-      <View style={s.totalsWrap}>
-        <View style={s.totalsBox}>
-          <View style={s.totalRow}>
-            <Text style={s.totalLabel}>Subtotal</Text>
-            <Text style={s.totalValue}>{money(data.subtotal, data.currency)}</Text>
-          </View>
-          {data.freight != null && (
-            <View style={s.totalRow}>
-              <Text style={s.totalLabel}>Freight</Text>
-              <Text style={s.totalValue}>{money(data.freight, data.currency)}</Text>
-            </View>
-          )}
-          {data.tax != null && (
-            <View style={s.totalRow}>
-              <Text style={s.totalLabel}>Tax</Text>
-              <Text style={s.totalValue}>{money(data.tax, data.currency)}</Text>
-            </View>
-          )}
-          <View style={s.grandRow}>
-            <Text style={s.grandLabel}>Total due</Text>
-            <Text style={s.grandValue}>{money(data.total, data.currency)}</Text>
-          </View>
-        </View>
+      <View style={{ marginTop: 24 }}>
+        <SpecTable columns={columns} rows={rows} />
       </View>
 
-      {data.taxNote && (
-        <Text style={[s.small, { marginTop: 10 }]}>{data.taxNote}</Text>
-      )}
-
-      <SectionRule />
-
-      <H2>Remittance</H2>
-      {data.remittance.map((l, i) => (
-        <Text key={i} style={s.small}>{l}</Text>
-      ))}
+      <TotalsBlock
+        lines={totals}
+        grandLabel="Total due"
+        grand={data.total}
+        currency={data.currency}
+        notes={[data.unitNote, data.taxNote]}
+      />
 
       {data.notes && (
         <Callout>
-          <Text style={s.small}>{data.notes}</Text>
+          <Note>{data.notes}</Note>
         </Callout>
       )}
 
-      <Text style={[s.small, { marginTop: 16 }]}>
-        Questions on this invoice: {company.email} · {company.phone}
-      </Text>
+      <HowToPay data={data} />
 
     </DocPage>
   );

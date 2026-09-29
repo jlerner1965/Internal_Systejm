@@ -2,7 +2,7 @@
 
 The autopilot (`AUTOPILOT.md`) keeps this file up to date in each pull request, and James reads it. To tick something off, edit this file on GitHub or tell the autopilot.
 
-Last updated: 29 Sep 2026, first autopilot session: WP-1 done and live; WP-12 in progress.
+Last updated: 29 Sep 2026, first autopilot session: WP-1 and WP-12 done and live; WP-11 in progress.
 
 ## Session capabilities
 
@@ -27,8 +27,8 @@ States: Not started · In progress · Done · Done, with notes · Blocked · Ski
 | # | Package | State | Pull request | Deploy run | Notes |
 |---|---|---|---|---|---|
 | 1 | WP-1 Deploy safety and automatic deploys | Done | [#25](https://github.com/jlerner1965/Internal_Systejm/pull/25) | [#48](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36634012115) | 29 Sep 2026. Merge `7b6394d` deployed itself: migration 0001 applied, Verify saw the commit live with `db: true`. Restore points recorded in the run: Worker version `b2ffc80c…`, D1 bookmark `00000086-…`. |
-| 2 | WP-12 The v2 look | In progress | (opening) | | Branch `claude/confident-curie-8h25z7` |
-| 3 | WP-11 Documents, "How to pay", ton unit | Not started | | | |
+| 2 | WP-12 The v2 look | Done | [#26](https://github.com/jlerner1965/Internal_Systejm/pull/26) | [#49](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36636774150) | 29 Sep 2026. Merge `e214a8d` deployed itself and verified. The restyle patch plus small fixes; pages checked as admin, manager and staff at 1440 and 390 px (in the pull request). |
+| 3 | WP-11 Documents, "How to pay", ton unit | In progress | (opening) | | Branch `claude/confident-curie-8h25z7` |
 | 4 | WP-2 Customer email and upload lockdown | Not started | | | |
 | 5 | WP-3 Quote → invoice | Not started | | | |
 | 6 | WP-4a Invoice integrity, part 1 | Not started | | | |
@@ -92,3 +92,4 @@ The autopilot adds each default it applies (see `AUTOPILOT.md`, section 5).
 - 29 Sep 2026: autopilot set up. Workers Paid is active.
 - 29 Sep 2026: first session started (Full mode). Deploy runs #11 and #12 deleted at James's request. WP-1 started.
 - 29 Sep 2026: WP-1 merged (#25) and deployed by itself (run #48, verified). From here every merge to `main` deploys, tests first. WP-12 started.
+- 29 Sep 2026: WP-12 merged (#26) and deployed (run #49, verified). WP-11 started.

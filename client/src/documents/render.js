@@ -4,15 +4,19 @@
 // and off a headless browser entirely — the PDF is built in the user's tab and
 // uploaded as bytes.
 //
-// Fonts: registerBrandFonts() in primitives.tsx points at /fonts/*.ttf, which
-// this deployment does not serve yet. react-pdf fetches font files lazily at
-// render time, so registering faces that 404 fails the render rather than
-// falling back. Until the font files are in place the templates use the PDF
-// base-14 faces (Helvetica / Times-Roman / Courier), which is what
-// primitives.tsx already names in its stylesheet — so nothing here calls
-// registerBrandFonts.
+// Fonts: the documents are set in Geist, with the title in Source Serif 4
+// (design v2). registerBrandFonts() in primitives.tsx points react-pdf at the
+// static TTFs in client/public/fonts (served as /fonts/*.ttf). react-pdf
+// fetches a face the first time a render needs it, and a face that 404s fails
+// that render rather than falling back — so those files have to ship with the
+// build (the list is in primitives.tsx). Registering here, once, before any
+// render, is what switches the stylesheet from the PDF base-14 faces to the
+// brand's.
 
 import { pdf } from '@react-pdf/renderer';
+import { registerBrandFonts } from './primitives';
+
+registerBrandFonts();
 
 /** Render a react-pdf element to a Blob. */
 export async function renderToBlob(element) {
