@@ -324,7 +324,7 @@ export const GUIDES = [
     ],
     rules: [
       'The check runs early each morning with the website files check (Assets → From the website). Each page loses points for what a search engine or a phone would miss: no title or description, one that is cut off in search, no main heading, images with no description, no sharing image, not set up for phones, and so on.',
-      'The history up to 29 Sep 2026 came from the website’s repository. Managers can add a read-only GitHub token under **The website’s repository** so new pull requests are added each night; without one, the nightly check and notes keep the history going.',
+      'The history up to 29 Sep 2026 comes from the website’s repository: its merged pull requests and audit reports. From then on, each night’s check and the notes people add keep it going.',
       'Before and after is a guide, not proof: other changes, the season and ads move the numbers too. Visitors need Google Analytics connected (Marketing → Website analytics).',
       'Nothing here changes the website.',
     ],

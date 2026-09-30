@@ -379,10 +379,8 @@ export async function copyWaiting(limit = COPY_BATCH) {
 /**
  * The nightly check (and "Check the website now"): read every page, check
  * each (Marketing → Website history), record the files, write down what
- * changed, add new pull requests from the website's repository when a token
- * is set, and copy the first batch of files. Pages that did not load, or a
- * repository that would not answer, make it a failed run — after recording
- * everything else.
+ * changed, and copy the first batch of files. Pages that did not load make it
+ * a failed run — after recording everything else.
  */
 export async function check() {
   const results = [];
@@ -391,23 +389,14 @@ export async function check() {
   });
   const c = await recordFiles(crawled);
   const a = await audit.recordPages(results, c, { complete: crawled.failed.length === 0 });
-  let repo = null;
-  let repoFailed = null;
-  try {
-    repo = await audit.syncRepo();
-  } catch (err) {
-    repoFailed = err?.message || String(err);
-  }
   const copied = await copyWaiting();
   const said = [
     `${crawled.pages.length} pages (score ${a.score}), ${c.found} files (${c.added} new, ${c.changed} changed, ${c.gone} gone${c.back ? `, ${c.back} back` : ''}); ${copied}`,
     `${a.changes} change${a.changes === 1 ? '' : 's'} written down`,
   ];
-  if (repo !== null) said.push(`${repo} new pull request${repo === 1 ? '' : 's'}`);
   const found = said.join('; ');
   if (crawled.failed.length) {
     throw new Error(`${crawled.failed.length} of ${crawled.pages.length} pages did not load (${crawled.failed.slice(0, 3).join('; ')}); ${found}`);
   }
-  if (repoFailed) throw new Error(`The website's repository was not read (${repoFailed}); ${found}`);
   return found;
 }

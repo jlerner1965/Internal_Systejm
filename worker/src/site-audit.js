@@ -2,10 +2,9 @@
 // every page on the sitemap — its title, description, main heading, words,
 // and what a search engine or a phone would miss — scored out of 100, with
 // what changed since the night before written down as the site's history.
-// The history also holds the site's past from its repository (merged pull
-// requests and audit reports, site-history.json, and new pull requests each
-// night once a read-only GitHub token is set), and notes people add of what
-// they changed. Visitors (GA4) and website enquiries sit beside it on the
+// The history also holds the site's past from its repository up to 29 Sep
+// 2026 (merged pull requests and audit reports, site-history.json), and notes
+// people add of what they changed. Visitors (GA4) and website enquiries sit beside it on the
 // page, so a change can be read against what came after.
 //
 // Nothing here writes to the website. Rows are added or updated, never
@@ -13,7 +12,6 @@
 import { get, all, batch } from './db.js';
 import { sqlNow } from './validate.js';
 import { tagsOf, decodeEntities } from './html.js';
-import * as keys from './keys.js';
 import HISTORY from './site-history.json' with { type: 'json' };
 
 // What a page can be missing, in the words the page shows, and what each
@@ -44,8 +42,6 @@ export const ISSUES = {
 export const issueLabel = (code) => ISSUES[code]?.label || code;
 const LIMITS = { titleMax: 65, titleMin: 15, descMax: 160, descMin: 50, thinWords: 150, heavyBytes: 250 * 1024, slowMs: 2500 };
 
-export const REPO = 'jlerner1965/aragocor-site';
-export const REPO_KEY = 'website_repo_token';
 
 const clean = (s) => decodeEntities(String(s ?? '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -236,55 +232,5 @@ export async function seedHistory() {
   const had = await get(`SELECT COUNT(*) AS n FROM site_changes WHERE source IN ('repo', 'audit') AND ref IN (SELECT json_extract(value, '$.ref') FROM json_each(?))`, SEED);
   if (had.n >= HISTORY.length) return 0;
   const [r] = await batch([{ sql: CHANGES_SQL, params: [SEED] }]);
-  return r?.meta?.changes ?? 0;
-}
-
-const plain = (md) => String(md || '')
-  .replace(/```[\s\S]*?```/g, ' ').replace(/<!--[\s\S]*?-->/g, ' ')
-  .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-  .replace(/^#+\s*/gm, '').replace(/[*_`>|]/g, '').replace(/\s+/g, ' ').trim();
-
-/**
- * New merged pull requests on the website's repository, when a read-only
- * token is set (Marketing → Website history). Without one, nothing is asked.
- * Pull requests come most recently updated first, a hundred a page: pages are
- * read until one reaches back past the newest already in the history (at most
- * ten), so a token set weeks later still brings everything since.
- */
-export async function syncRepo() {
-  const token = await keys.keyValue(REPO_KEY);
-  if (!token) return null;
-  const newest = (await get(`SELECT MAX(at) AS at FROM site_changes WHERE source = 'repo' AND kind = 'pr'`))?.at || '';
-  const rows = [];
-  for (let page = 1; page <= 10; page++) {
-    const res = await fetch(`https://api.github.com/repos/${REPO}/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=${page}`, {
-      headers: {
-        Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'AragoCor-internal-system/1.0',
-      },
-      signal: AbortSignal.timeout(20000),
-    });
-    if (!res.ok) {
-      res.body?.cancel().catch(() => {});
-      throw new Error(`GitHub answered ${res.status}${res.status === 401 ? ': the repository token is not valid any more' : ''}`);
-    }
-    const list = await res.json();
-    if (!Array.isArray(list)) throw new Error('GitHub sent something other than a list of pull requests');
-    for (const p of list) {
-      if (!p || !p.merged_at || !p.number) continue;
-      const body = plain(p.body);
-      const url = String(p.html_url || '');
-      rows.push({
-        at: String(p.merged_at).replace('T', ' ').replace(/Z$/, '').slice(0, 19), source: 'repo', kind: 'pr', path: null,
-        title: String(p.title || `Pull request ${p.number}`).slice(0, 200),
-        detail: body ? (body.length > 280 ? `${body.slice(0, 279)}…` : body) : null,
-        ref: `pr:${p.number}`, url: /^https:\/\/github\.com\//.test(url) ? url : null,
-      });
-    }
-    const oldest = list.length ? String(list[list.length - 1].updated_at || '').replace('T', ' ').replace(/Z$/, '') : '';
-    if (list.length < 100 || (newest && oldest && oldest < newest)) break;
-  }
-  if (!rows.length) return 0;
-  const [r] = await batch([{ sql: CHANGES_SQL, params: [JSON.stringify(rows)] }]);
   return r?.meta?.changes ?? 0;
 }

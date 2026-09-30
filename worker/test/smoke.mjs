@@ -3249,14 +3249,11 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   let sitemapStatus = 200;
   let sitemapIndex = false;
   const strangers = [];
-  let github = null; // the website's repository, once a token is set
-  const githubAsked = [];
   const realFetch = globalThis.fetch;
   // What fetch hands back after following a redirect: the address it ended at.
   const landedAt = (res, url) => { Object.defineProperty(res, 'url', { value: url }); return res; };
   globalThis.fetch = async (url, opts = {}) => {
     const u = new URL(String(url));
-    if (u.host === 'api.github.com' && github) { githubAsked.push({ path: `${u.pathname}${u.search}`, auth: opts.headers?.Authorization }); return github(u); }
     if (u.host !== 'site.test' && u.host !== 'www.site.test') { strangers.push(u.href); return new Response('no', { status: 404 }); }
     if (u.pathname === '/sitemap.xml' && sitemapIndex) {
       return new Response(`<?xml version="1.0"?><sitemapindex><sitemap><loc>${SITE}/sitemap-pages.xml</loc></sitemap></sitemapindex>`);
@@ -3510,7 +3507,7 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     assert.equal(hist.data.audits.length, raw.prepare('SELECT COUNT(*) c FROM site_audits').get().c);
     assert.equal(hist.data.issue_labels.no_title, 'No page title');
     assert.ok(hist.data.enquiries.every((e) => /^\d{4}-\d{2}-\d{2}$/.test(e.date) && e.n > 0), 'website enquiries by day');
-    assert.deepEqual(hist.data.repo, { name: 'jlerner1965/aragocor-site', connected: null });
+    assert.equal(hist.data.repo, undefined);
     for (const c of hist.data.changes.slice(0, -1)) assert.ok(c.at >= hist.data.changes[hist.data.changes.indexOf(c) + 1].at, 'newest first');
 
     // A note of what someone changed: anyone signed in; edited by whoever
@@ -3539,47 +3536,8 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     const pr12 = raw.prepare(`SELECT id FROM site_changes WHERE ref = 'pr:12'`).get().id;
     assert.equal((await call('PUT', `/api/website/history/notes/${pr12}`, { cookie: shane, body: { title: 'Rewritten' } })).status, 404, 'the repository’s history is not a note');
 
-    // The repository: a read-only token set by a manager, never sent back;
-    // each night then adds the pull requests merged since.
-    const token = `github_pat_${'A1b2C3d4'.repeat(6)}`;
-    assert.equal((await call('PUT', '/api/website/history/repo-token', { cookie: andrew, body: { token } })).status, 403);
-    assert.equal((await call('PUT', '/api/website/history/repo-token', { cookie: shane, body: { token: 'hunter2' } })).status, 400);
-    assert.equal((await call('PUT', '/api/website/history/repo-token', { cookie: shane, body: { token } })).status, 200);
-    const withRepo = await call('GET', '/api/website/history', { cookie: andrew });
-    assert.equal(withRepo.data.repo.connected, 'app');
-    assert.ok(!JSON.stringify(withRepo.data).includes(token), 'the token is never sent back');
-    // A hundred a page: a full first page (mostly closed without merging), then
-    // a second that reaches back past what the history has.
-    const recent = '2026-09-30T01:00:00Z';
-    github = (u) => new Response(JSON.stringify(u.searchParams.get('page') === '1' ? [
-      { number: 201, title: 'Add a glass industry page', body: '## Summary\nA new **glass** page, with [the data sheet](https://example.test/x).', merged_at: '2026-09-29T10:00:00Z', updated_at: recent, html_url: 'https://github.com/jlerner1965/aragocor-site/pull/201' },
-      ...Array.from({ length: 99 }, (_, i) => ({ number: 300 + i, title: 'Closed without merging', body: '', merged_at: null, updated_at: recent, html_url: `https://github.com/jlerner1965/aragocor-site/pull/${300 + i}` })),
-    ] : [
-      { number: 203, title: 'Merged on the same day', body: null, merged_at: '2026-09-29T12:00:00Z', updated_at: recent, html_url: 'https://elsewhere.example/pull/203' },
-      { number: 12, title: 'Already in the history', body: '', merged_at: '2026-08-09T04:10:19Z', updated_at: '2026-08-09T04:10:19Z', html_url: 'https://github.com/jlerner1965/aragocor-site/pull/12' },
-    ]), { headers: { 'Content-Type': 'application/json' } });
-    queries = 0;
-    await runWithEnv(env, () => morningJob(websiteMod.WEBSITE_HOUR));
-    assert.ok(queries <= QUERY_CAP, `the website check with the repository took ${queries} queries`);
-    assert.match(lastRun('website').message, /; 2 new pull requests$/);
-    assert.equal(raw.prepare(`SELECT url FROM site_changes WHERE ref = 'pr:203'`).get().url, null, 'a link anywhere but GitHub is not kept');
-    const pr201 = raw.prepare(`SELECT * FROM site_changes WHERE ref = 'pr:201'`).get();
-    assert.deepEqual([pr201.source, pr201.at, pr201.title, pr201.detail], ['repo', '2026-09-29 10:00:00', 'Add a glass industry page', 'Summary A new glass page, with the data sheet.']);
-    assert.equal(raw.prepare(`SELECT title FROM site_changes WHERE ref = 'pr:12'`).get().title, HISTORY.find((h) => h.ref === 'pr:12').title, 'one already there is left as it was');
-    assert.equal(raw.prepare(`SELECT COUNT(*) c FROM site_changes WHERE ref = 'pr:300'`).get().c, 0, 'only merged ones');
-    assert.deepEqual(githubAsked.map((a) => [a.path, a.auth]), [1, 2].map((n) => [`/repos/jlerner1965/aragocor-site/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=${n}`, `Bearer ${token}`]));
-    // A token GitHub no longer takes: a failed check that says so, after
-    // everything else was recorded.
-    github = () => new Response('{"message":"Bad credentials"}', { status: 401 });
-    await runWithEnv(env, () => morningJob(websiteMod.WEBSITE_HOUR));
-    assert.equal(lastRun('website').ok, 0);
-    assert.match(lastRun('website').message, /^The website's repository was not read \(GitHub answered 401: the repository token is not valid any more\); 3 pages \(score \d+\)/);
-    assert.equal((await call('DELETE', '/api/website/history/repo-token', { cookie: shane })).status, 200);
-    assert.equal(raw.prepare(`SELECT COUNT(*) c FROM connection_keys WHERE name = 'website_repo_token'`).get().c, 0);
-    githubAsked.length = 0;
-    await runWithEnv(env, () => morningJob(websiteMod.WEBSITE_HOUR));
-    assert.deepEqual([lastRun('website').ok, githubAsked.length], [1, 0], 'without a token, GitHub is not asked');
-    github = null;
+    // No GitHub: the site's past is in the history, and nothing asks for more.
+    assert.equal((await call('PUT', '/api/website/history/repo-token', { cookie: shane, body: { token: `github_pat_${'A1b2C3d4'.repeat(6)}` } })).status, 404);
 
     // A sitemap that does not answer is a failed check, said as such.
     sitemapStatus = 503;
