@@ -1602,9 +1602,10 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
     await post({ email: 'lee@coastalcement.example', message: 'Same again' });
     await post({ email: 'lee@coastalcement.example', message: 'Same again' });
     assert.equal(raw.prepare(`SELECT COUNT(*) c FROM notifications WHERE event = 'lead.new' AND ref_id = ?`).get(madeLead.id).c, toldBefore + 1, 'one notification');
-    // The repeat is told of by nobody. Everything this company had before it
-    // (its timeline and its notifications, in the same order) goes two
-    // seconds back, so the repeat comes after every one of those notifications
+    // The second post is told of by nobody: the first used up the hour's
+    // twentieth notification. Everything this company had before it (its
+    // timeline and its notifications, in the same order) goes two seconds
+    // back, so the second post comes after every one of those notifications
     // whether or not a second ticked between the posts (timestamps are to the
     // second), and the hourly count below sees it as untold either way.
     const repeatId = raw.prepare(`SELECT MAX(id) AS id FROM customer_activities WHERE customer_id = ? AND kind = 'form'`).get(madeLead.id).id;
@@ -1629,9 +1630,10 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
     {
       const { runWithEnv } = await import(path.join(workerDir, 'src/db.js'));
       const { morningJob } = await import(path.join(workerDir, 'src/morning.js'));
-      // Enquiries from earlier in this test that were told of by nobody (a
-      // repeat, a record the form did not change) would, in real life, be from
-      // before the busy hour: an hour old by now.
+      // Enquiries from before that second post that were told of by nobody
+      // (the demo data's own enquiry, and a repeat when a second ticks between
+      // its two posts) would, in real life, be from before the busy hour: an
+      // hour old by now.
       raw.prepare(`UPDATE customer_activities SET created_at = datetime('now', '-2 hours')
         WHERE kind = 'form' AND id < ? AND created_at >= datetime('now', '-1 hour')
           AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.event = 'lead.new' AND n.ref_type = 'customer'
