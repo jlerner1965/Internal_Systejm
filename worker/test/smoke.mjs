@@ -258,6 +258,20 @@ assert.equal(s4.data.customer_name, 'Sierra Glassworks');
 assert.equal(s4.data.contact_name, 'Imani Cole');
 assert.equal(s4.data.segment, 'filler');
 assert.equal(s4.data.account_stage, 'sampling', 'a new sampled account starts at sampling');
+// A new account on a sample request can take its billing address too (WP-10).
+const s4b = await call('POST', '/api/samples', { cookie: andrew, body: {
+  mineral_id: bulk.id, quantity_lb: 10, purpose: 'Tank trial', segment: 'aquaculture',
+  new_account: { name: 'Harbor Aquatics', address: 'Pier 9\nSan Francisco, CA 94111' },
+} });
+assert.equal(s4b.status, 201, JSON.stringify(s4b.data));
+assert.equal(raw.prepare(`SELECT address FROM customers WHERE name = 'Harbor Aquatics'`).get().address, 'Pier 9\nSan Francisco, CA 94111');
+assert.equal(raw.prepare(`SELECT address FROM customers WHERE name = 'Sierra Glassworks'`).get().address, null, 'without one, none');
+const tooLong = await call('POST', '/api/samples', { cookie: andrew, body: {
+  mineral_id: bulk.id, quantity_lb: 10, purpose: 'Tank trial', segment: 'aquaculture',
+  new_account: { name: 'Overlong Address Co', address: 'x'.repeat(401) },
+} });
+assert.equal(tooLong.status, 400, JSON.stringify(tooLong.data));
+assert.equal(raw.prepare(`SELECT COUNT(*) AS n FROM customers WHERE name = 'Overlong Address Co'`).get().n, 0, 'and no company is made');
 
 // metrics endpoint: shape + seeded fixtures
 const metrics = await call('GET', '/api/samples/metrics', { cookie: andrew });
@@ -314,6 +328,36 @@ assert.equal(mapped.data.lines[0].amount, 3000);
 assert.equal(mapped.data.total, 3000);
 assert.equal(mapped.data.payment.bank, '', 'the bank details are empty until Settings → Brand has them');
 assert.deepEqual(mapped.data.remittance, [], 'no payment copy is invented: the invoice footer is a brand setting');
+
+// WP-10: the billing address. Saved on the company it comes back as typed
+// (trimmed), and the invoice's "Bill to" carries it line by line.
+{
+  const geoNow = (await call('GET', `/api/customers/${geo.id}`, { cookie: andrew })).data;
+  const saved = await call('PUT', `/api/customers/${geo.id}`, { cookie: andrew, body: { ...geoNow, address: ' 1200 Harbor Way, Suite 4\n  Tampa, FL 33602\n\nUSA \n' } });
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  assert.equal(saved.data.address, '1200 Harbor Way, Suite 4\n  Tampa, FL 33602\n\nUSA', 'saved, and returned');
+  const geoAfter = (await call('GET', `/api/customers/${geo.id}`, { cookie: andrew })).data;
+  assert.equal(geoAfter.address, saved.data.address);
+  assert.deepEqual([geoAfter.name, geoAfter.contact_name, geoAfter.email, geoAfter.country], [geoNow.name, geoNow.contact_name, geoNow.email, geoNow.country], 'nothing else on the company changed');
+  const billTo = (await call('GET', `/api/documents/invoice-data/${invId}`, { cookie: shane })).data.customer;
+  assert.deepEqual({ ...billTo }, JSON.parse(JSON.stringify({ name: geoNow.name, attention: geoNow.contact_name || undefined, address: ['1200 Harbor Way, Suite 4', 'Tampa, FL 33602', 'USA'] })),
+    'the invoice data has the address lines, and the address is the whole block: the location is not printed under it');
+  const leadOf = (c) => [c.source, c.segment, c.owner_id, c.ask];
+  assert.deepEqual(leadOf(geoAfter), leadOf(geoNow), 'the lead fields are kept too');
+  // Too long, too many lines, or not text: refused, and nothing changes.
+  for (const address of [`${'x'.repeat(401)}`, Array.from({ length: 9 }, (_, i) => `line ${i + 1}`).join('\n'), ['a', 'b']]) {
+    const r = await call('PUT', `/api/customers/${geo.id}`, { cookie: andrew, body: { ...geoNow, address } });
+    assert.equal(r.status, 400, JSON.stringify(r.data));
+  }
+  assert.equal((await call('GET', `/api/customers/${geo.id}`, { cookie: andrew })).data.address, saved.data.address);
+  // Cleared, the invoice shows the location again.
+  const cleared = await call('PUT', `/api/customers/${geo.id}`, { cookie: andrew, body: { ...geoNow, address: '   ' } });
+  assert.equal(cleared.data.address, null);
+  const plain = (await call('GET', `/api/documents/invoice-data/${invId}`, { cookie: shane })).data.customer;
+  assert.deepEqual(plain.address, []);
+  assert.equal(plain.country, geoNow.country || undefined, 'the location is back');
+  assert.ok(geoNow.country, 'GEO has a location to show');
+}
 
 // draft burns no number; the tier comes from the §4 matrix on the total
 const dDoc = await call('POST', '/api/documents', { cookie: shane, body: {

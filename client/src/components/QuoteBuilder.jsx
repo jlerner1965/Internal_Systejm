@@ -102,6 +102,7 @@ export default function QuoteBuilder({ documentId, onClose, onIssued }) {
         };
       });
     const subtotal = Math.round(priced.reduce((a, l) => a + l.amount, 0) * 100) / 100;
+    const billTo = String(customer?.address || '').split('\n').map((x) => x.trim()).filter(Boolean);
     const freight = form.freight === '' ? undefined : Number(form.freight);
     const total = Math.round((subtotal + (freight || 0)) * 100) / 100;
     return {
@@ -114,11 +115,13 @@ export default function QuoteBuilder({ documentId, onClose, onIssued }) {
       incoterms: form.incoterms || undefined,
       reference: form.reference || undefined,
       siteCode: form.site_code || undefined,
+      // The billing address is the whole block, country included (WP-10);
+      // the company's free-text location prints only when there is none.
       customer: {
         name: customer?.name || 'Customer',
         attention: customer?.contact_name || undefined,
-        address: String(customer?.address || '').split('\n').map((x) => x.trim()).filter(Boolean),
-        country: customer?.country || undefined,
+        address: billTo,
+        country: billTo.length ? undefined : customer?.country || undefined,
       },
       lines: priced,
       subtotal,
@@ -236,6 +239,12 @@ export default function QuoteBuilder({ documentId, onClose, onIssued }) {
         <p className="muted" style={{ padding: 12 }}>Loading the quotation…</p>
       ) : !doc ? (
         <>
+          {customer && !String(customer.address || '').trim() && (
+            <div className="banner warn">
+              “Prepared for” will show only the company’s name, contact and location: it has no billing address. Add it on the
+              company first (Leads &amp; customers → the company → Edit…) — a saved quote keeps what it was saved with.
+            </div>
+          )}
           <div className="form-grid">
             <Field label="Customer">
               <SelectInput value={form.customer_id} onChange={(v) => set('customer_id', v)} placeholder="Select customer…"
@@ -291,6 +300,13 @@ export default function QuoteBuilder({ documentId, onClose, onIssued }) {
           </Field>
         </>
       ) : (
+        <>
+        {!['issued', 'void'].includes(doc.status) && !(stored?.customer?.address || []).length && (
+          <div className="banner warn">
+            This quote was saved without the company’s billing address, so “Prepared for” shows only its name, contact and
+            location. A saved quote keeps what it was saved with: to include the address, add it on the company and draft a new quote.
+          </div>
+        )}
         <div className="doc-meta">
           <div><span className="muted">Number</span><strong>{doc.doc_number || '— (allocated at issue)'}</strong></div>
           <div><span className="muted">Customer</span><strong>{payload.customer.name}</strong></div>
@@ -299,6 +315,7 @@ export default function QuoteBuilder({ documentId, onClose, onIssued }) {
           <div><span className="muted">Status</span><StatusBadge status={doc.status} /></div>
           <div><span className="muted">Brand version</span><strong>v{doc.brand_version}</strong></div>
         </div>
+        </>
       )}
 
       <div className="section-label">Preview</div>

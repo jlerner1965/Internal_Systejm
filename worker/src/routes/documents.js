@@ -126,6 +126,7 @@ router.get('/invoice-data/:invoiceId', async (c) => {
   }));
   const subtotal = round2(lines.reduce((s, l) => s + l.amount, 0));
   const pay = brand.payment;
+  const billTo = String(inv.address || '').split('\n').map((l) => l.trim()).filter(Boolean);
 
   return c.json({
     invoiceId: inv.id,
@@ -138,11 +139,13 @@ router.get('/invoice-data/:invoiceId', async (c) => {
     // The customer's own reference (from the quote), never AragoCor's order number.
     poNumber: inv.customer_po || undefined,
     siteCode: inv.site_code || undefined,
+    // The billing address is the whole block, country included (WP-10); the
+    // company's free-text location prints only when there is none.
     customer: {
       name: inv.customer_name,
       attention: inv.contact_name || undefined,
-      address: String(inv.address || '').split('\n').map((l) => l.trim()).filter(Boolean),
-      country: inv.country || undefined,
+      address: billTo,
+      country: billTo.length ? undefined : inv.country || undefined,
     },
     lines,
     subtotal,
