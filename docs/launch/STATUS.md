@@ -2,7 +2,7 @@
 
 The autopilot (`AUTOPILOT.md`) keeps this file up to date in each pull request, and James reads it. To tick something off, edit this file on GitHub or tell the autopilot.
 
-Last updated: 30 Sep 2026, first autopilot session: WP-1, WP-12, WP-11, WP-2, WP-3, WP-4a, WP-4b, WP-5, WP-6, WP-7 and WP-8 done and live; WP-9 in progress.
+Last updated: 30 Sep 2026, first autopilot session: WP-1, WP-12, WP-11, WP-2, WP-3, WP-4a, WP-4b, WP-5, WP-6, WP-7, WP-8 and WP-9 done and live; WP-10 in progress.
 
 ## Session capabilities
 
@@ -37,8 +37,8 @@ States: Not started · In progress · Done · Done, with notes · Blocked · Ski
 | 9 | WP-6 Sign-in hardening | Done | [#33](https://github.com/jlerner1965/Internal_Systejm/pull/33) | [#56](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36652932430) | 30 Sep 2026. Merge `3de7b0f` deployed itself and verified. Per-account and per-/64 sign-in limits, 12-character passwords not on the common list, 100,000 PBKDF2 rounds (each hash upgraded at its owner's next sign-in), deploy verification ready for Access. **Cloudflare Access is due now** (Needs James). |
 | 10 | WP-7 Know when something breaks | Done | [#34](https://github.com/jlerner1965/Internal_Systejm/pull/34) | [#57](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36656162170) | 30 Sep 2026. Merge `7a50a7b` deployed itself: migration 0006 applied, the new tables and indexes created, verified. Server errors and every hourly job recorded, a "Something failed" alert at most once an hour, two new Setup checks, the website's silence said after 26 hours. The uptime monitor (with the optional heartbeat) can go on now (Needs James). |
 | 11 | WP-8 A copy outside Cloudflare | Done | [#35](https://github.com/jlerner1965/Internal_Systejm/pull/35) | [#58](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36662554537) | 30 Sep 2026. Merge `c687c3d` deployed itself: migration 0007 applied, verified. Backups judged by the newest whole night, no password hash or inbound key in a backup, the inbound key in `connection_keys`, the restore runbook, and the off-site workflow ready for James's private repository. **The off-site copy is due now** (Needs James). |
-| 12 | WP-9 Google Ads page and sync | In progress | | | Branch `claude/confident-curie-8h25z7` |
-| 13 | WP-10 Billing address | Not started | | | |
+| 12 | WP-9 Google Ads page and sync | Done, with notes | [#36](https://github.com/jlerner1965/Internal_Systejm/pull/36), fix-forward [#37](https://github.com/jlerner1965/Internal_Systejm/pull/37) | [#60](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36665845443) | 30 Sep 2026. #36 merged, but its deploy (run #59) stopped at the smoke test: a clock-dependent WP-5 test, not WP-9's code, so nothing was deployed. #37 made that test deterministic; its merge `077f257` deployed both and verified. The first sync brings 90 days, a month typed in by hand is kept until the sync has all of it, synced spend is checked against the budgets, and a campaign with no budget asks for one. **Pasting the Google Ads script again is due now** (Needs James). |
+| 13 | WP-10 Billing address | In progress | | | Branch `claude/confident-curie-8h25z7` |
 | 14 | Wrap-up: rotate the session secret (overnight; everyone signs in again), final report | Not started | | | |
 
 Phase 2 (from 16 Oct): A2, A1, A6, A7, A3, A8, A5, A10, A9, A4. None started yet.
@@ -76,7 +76,7 @@ These need a person: they delete something, involve passwords or accounts, or ha
   3. Add the other secrets: `BACKUP_CF_API_TOKEN` (this account only, D1 Read; raise it to D1 Edit only if the first run is refused for permission, knowing Edit could also change the live database), `CF_ACCOUNT_ID`, and an R2 token with Object Read on `aragocor-documents` only (`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`).
   4. Run it once by hand and check that `aragocor-backups/d1/` holds today's `.sql.gz` and `aragocor-backups/documents/` the files.
 - [ ] **Optional, after WP-8: the nightly copies made before 30 Sep 2026.** They still hold the password hashes and the website's inbound key; they age out within 30 days, except September's first whole night, which is kept a year. If a backup file from before then may have left the company's hands, press **New key** on Settings → Notifications (and give the new key to any other form tool that sends one), and have everyone who has not yet changed their password do so. Deleting those nights from R2 by hand is also yours to decide; the autopilot deletes nothing.
-- [ ] **The Google Ads script, after WP-9 deploys.** Copy it again from Marketing → Google Ads → Script & settings, and paste it over the old one in Google Ads.
+- [ ] **The Google Ads script — DUE NOW (WP-9 deployed 30 Sep 2026, run #60).** Copy it again from Marketing → Google Ads → Script & settings, and paste it over the old one in Google Ads (Tools → Bulk actions → Scripts). Its first run fetches the last 90 days. Afterwards, look at the months on the Ads page: a month typed in by hand within those 90 days is replaced by Google's own figures where the sync has every day of it (the notes stay). Expect a "Set a monthly budget" email for each campaign the sync added without a budget, at most five a day: give each a budget (Edit on the campaign) or set it to Ended.
 - [ ] **Settings → Brand — DUE NOW (WP-11 deployed 29 Sep 2026, run #50).** From now on, invoice documents can't be issued until the payment details are in. Edit brand (executives), then fill in:
   - **How to pay:** bank name, routing number and account number (an invoice cannot be issued until these three are in); cheque payable to and the remit-to address (blank prints the legal name and the company address);
   - the tax note and the invoice footer wording (Nick), both optional; the default payment terms offered on new quotes;
@@ -84,6 +84,10 @@ These need a person: they delete something, involve passwords or accounts, or ha
 
   Each save is a new brand version; documents already issued keep theirs.
 - [ ] **Retire the shared `admin` login** once everyone signs in with their own account.
+
+### Found along the way (for James to schedule)
+
+- [ ] **Website repeats without a name notify twice** (WP-5, found by the review of #37). A website form post with an email but no name is never recognised as a repeat: the timeline line in `worker/src/leads.js` (`inboundLead`, the `line` array) carries the email only when a name was given, and `isRepeat` needs it. Such a repeat notifies the team a second time and adds its message to the lead's ask again. The fix: put the email on the timeline line when there is no name, plus a smoke test with the cap free (the "Same again" pair's "one notification" check currently passes only because the first post takes the hour's twentieth notification). Small, but after the launch freeze begins it merges only if James asks; otherwise with phase 2.
 
 ### Optional
 
@@ -119,3 +123,4 @@ The autopilot adds each default it applies (see `AUTOPILOT.md`, section 5).
 - 30 Sep 2026: WP-6 merged (#33) and deployed (run #56, verified). Cloudflare Access is due now. WP-7 started.
 - 30 Sep 2026: WP-7 merged (#34) and deployed (run #57, verified; migration 0006 applied). The uptime monitor, with the optional heartbeat, can go on now. WP-8 started.
 - 30 Sep 2026: WP-8 merged (#35) and deployed (run #58, verified; migration 0007 applied). The off-site copy is due now. WP-9 started.
+- 30 Sep 2026: WP-9 merged (#36); its deploy (run #59) stopped at a clock-dependent WP-5 test, so nothing changed live. Fix-forward #37 merged and deployed WP-9 (run #60, verified). Pasting the Google Ads script again is due now. WP-10 started.
