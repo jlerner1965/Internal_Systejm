@@ -2,7 +2,7 @@
 
 The autopilot (`AUTOPILOT.md`) keeps this file up to date in each pull request, and James reads it. To tick something off, edit this file on GitHub or tell the autopilot.
 
-Last updated: 30 Sep 2026, first autopilot session: WP-1, WP-12, WP-11, WP-2, WP-3, WP-4a, WP-4b, WP-5, WP-6, WP-7, WP-8 and WP-9 done and live; WP-10 in progress.
+Last updated: 30 Sep 2026 (the evening of 29 Sep in California), at the end of the first autopilot session. Every package in the run order is done and live: WP-1, WP-12, WP-11, WP-2, WP-3, WP-4a, WP-4b, WP-5, WP-6, WP-7, WP-8, WP-9 and WP-10. The session secret was rotated (everyone signs in again). **The launch freeze is on:** nothing else merges before the launch on 15 Oct unless James asks. Phase 2 starts on or after 16 Oct, or when James says "Start phase 2 now".
 
 ## Session capabilities
 
@@ -15,7 +15,7 @@ The autopilot fills this in at the start of each session.
 | open a pull request? | Yes (the session's GitHub tools). |
 | merge a pull request? | Yes: the token has push and admin rights on the repository. |
 | read workflow runs, jobs and annotations? | Yes, through the REST API. Logs can't be downloaded, which is why every step annotates. |
-| start a workflow? | Yes (not tested by starting one). |
+| start a workflow? | Yes: it started "Rotate session secret" on 30 Sep 2026 ([run #1](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36666379409)). |
 | run `npm ci`? | Yes, in all three packages. |
 
 Mode: **Full.**
@@ -38,8 +38,8 @@ States: Not started · In progress · Done · Done, with notes · Blocked · Ski
 | 10 | WP-7 Know when something breaks | Done | [#34](https://github.com/jlerner1965/Internal_Systejm/pull/34) | [#57](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36656162170) | 30 Sep 2026. Merge `7a50a7b` deployed itself: migration 0006 applied, the new tables and indexes created, verified. Server errors and every hourly job recorded, a "Something failed" alert at most once an hour, two new Setup checks, the website's silence said after 26 hours. The uptime monitor (with the optional heartbeat) can go on now (Needs James). |
 | 11 | WP-8 A copy outside Cloudflare | Done | [#35](https://github.com/jlerner1965/Internal_Systejm/pull/35) | [#58](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36662554537) | 30 Sep 2026. Merge `c687c3d` deployed itself: migration 0007 applied, verified. Backups judged by the newest whole night, no password hash or inbound key in a backup, the inbound key in `connection_keys`, the restore runbook, and the off-site workflow ready for James's private repository. **The off-site copy is due now** (Needs James). |
 | 12 | WP-9 Google Ads page and sync | Done, with notes | [#36](https://github.com/jlerner1965/Internal_Systejm/pull/36), fix-forward [#37](https://github.com/jlerner1965/Internal_Systejm/pull/37) | [#60](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36665845443) | 30 Sep 2026. #36 merged, but its deploy (run #59) stopped at the smoke test: a clock-dependent WP-5 test, not WP-9's code, so nothing was deployed. #37 made that test deterministic; its merge `077f257` deployed both and verified. The first sync brings 90 days, a month typed in by hand is kept until the sync has all of it, synced spend is checked against the budgets, and a campaign with no budget asks for one. **Pasting the Google Ads script again is due now** (Needs James). |
-| 13 | WP-10 Billing address | In progress | | | Branch `claude/confident-curie-8h25z7` |
-| 14 | Wrap-up: rotate the session secret (overnight; everyone signs in again), final report | Not started | | | |
+| 13 | WP-10 Billing address | Done | [#38](https://github.com/jlerner1965/Internal_Systejm/pull/38) | [#61](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36666195742) | 30 Sep 2026. Merge `6582313` deployed itself and verified. A billing address on the company form and view, and on a sample request's new account; it is the whole "Bill to" (invoices) / "Prepared for" (quotes) block, in place of the location; a warning before a quote is saved or an invoice issued without one. The addresses are typed in as people get to them (Needs James). |
+| 14 | Wrap-up: rotate the session secret (overnight; everyone signs in again), final report | Done | This final-status pull request | Rotation [run #1](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36666379409) | 30 Sep 2026, 03:53 UTC (20:53 on 29 Sep in California): "Rotate session secret" started from the session and succeeded ("Session secret rotated: everyone signs in again"). Final status, summary for James in the chat, and the launch freeze. |
 
 Phase 2 (from 16 Oct): A2, A1, A6, A7, A3, A8, A5, A10, A9, A4. None started yet.
 
@@ -50,7 +50,7 @@ These need a person: they delete something, involve passwords or accounts, or ha
 ### Before starting the autopilot (about 15 minutes)
 
 - [x] **Delete deploy runs #11 and #12.** Done 29 Sep 2026: at James's request the autopilot deleted both through the API (their logs held the go-live passwords). Neither run exists any more.
-- [ ] **Everyone changes their password** (the key icon at the foot of the menu), to 12 characters or more. Only each person can do this.
+- [ ] **Everyone changes their password** (the key icon at the foot of the menu), to 12 characters or more. Only each person can do this. The session secret was rotated on 30 Sep 2026 at 03:53 UTC (20:53 on 29 Sep in California), so everyone has to sign in again anyway: that is the moment to change it.
 - [ ] **Roll the Cloudflare API token.** Before 27 Sep a token could be typed into the deploy form, which printed it in that run's log. The session's permission layer refuses it access to tokens and secrets, so this stays with James.
   1. In Cloudflare, open My Profile → API Tokens, find the token the deploy uses, and choose Roll.
   2. Straight away, paste the new value into GitHub → Settings → Secrets and variables → Actions → `CLOUDFLARE_API_TOKEN`.
@@ -83,6 +83,7 @@ These need a person: they delete something, involve passwords or accounts, or ha
   - **We sell by the:** metric ton (today's maths) or short ton, if AragoCor prices in short tons.
 
   Each save is a new brand version; documents already issued keep theirs.
+- [ ] **Billing addresses — can go on now (WP-10 deployed 30 Sep 2026, run #61).** On Leads & customers, open each customer → **Edit…** → **Billing address**: the whole address, country included, one address line per line. GEO first: until then its invoices print only the name and location. Quotes and invoice documents already issued keep what they were issued with.
 - [ ] **Retire the shared `admin` login** once everyone signs in with their own account.
 
 ### Found along the way (for James to schedule)
@@ -124,3 +125,6 @@ The autopilot adds each default it applies (see `AUTOPILOT.md`, section 5).
 - 30 Sep 2026: WP-7 merged (#34) and deployed (run #57, verified; migration 0006 applied). The uptime monitor, with the optional heartbeat, can go on now. WP-8 started.
 - 30 Sep 2026: WP-8 merged (#35) and deployed (run #58, verified; migration 0007 applied). The off-site copy is due now. WP-9 started.
 - 30 Sep 2026: WP-9 merged (#36); its deploy (run #59) stopped at a clock-dependent WP-5 test, so nothing changed live. Fix-forward #37 merged and deployed WP-9 (run #60, verified). Pasting the Google Ads script again is due now. WP-10 started.
+- 30 Sep 2026: WP-10 merged (#38) and deployed (run #61, verified). Billing addresses can go in now.
+- 30 Sep 2026, 03:53 UTC (20:53 on 29 Sep in California): the session secret rotated ("Rotate session secret" run #1, started from the session): everyone signs in again.
+- 30 Sep 2026: wrap-up. Final status merged (docs only, no deploy). Skipped in this session: only L3 (renaming a Google Ads conversion status), as the brief says; nothing else. The launch freeze is on until 15 Oct.
