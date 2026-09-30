@@ -1441,9 +1441,32 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
     assert.equal((await view(alice.id)).attribution?.gclid ?? null, null, 'and Alice has no click');
     assert.equal((await view(alice.id)).next_step, 'Reply to their enquiry');
     // A placeholder company name gives way to the email's domain, and a free-mail domain to the person.
-    assert.equal((await json(await post({ company: 'N/A', name: 'Dana Shore', email: 'dana@shorelabs.example', message: 'Spec sheet?' }))).company, 'shorelabs.example');
+    const dana = await json(await post({ company: 'N/A', name: 'Dana Shore', email: 'dana@shorelabs.example', message: 'Spec sheet?' }));
+    assert.equal(dana.company, 'shorelabs.example');
     assert.equal((await json(await post({ company: 'n/a', name: 'Eve Park', email: 'eve.park@yahoo.com', message: 'Hi' }))).company, 'Eve Park');
     assert.equal((await json(await post({ company: '-', email: 'nobody@icloud.com' }))).company, 'nobody@icloud.com', 'last resort: the address');
+    // A second person from the same company domain is the same company, filed unverified; a person named like a company is not that company.
+    const colleague = await json(await post({ name: 'Finn Shore', email: 'finn@shorelabs.example', message: 'Following Dana up' }));
+    assert.equal(colleague.id, dana.id, 'the same domain is the same company');
+    assert.equal(colleague.created, false);
+    const danaView = await view(dana.id);
+    assert.equal(danaView.contacts.length, 1, 'no contact added: nobody verified Finn');
+    assert.match(danaView.activities[0].summary, /^From the website form, unverified:/);
+    const geoAlike = await json(await post({ name: 'GEO', email: 'geo.person@gmail.com', message: 'Not the company' }));
+    assert.equal(geoAlike.company, 'GEO (geo.person@gmail.com)', 'a person whose name is a company’s gets their own, unique, name');
+    assert.notEqual(geoAlike.id, geo.id);
+    const geoAgain = await json(await post({ name: 'GEO', message: 'Nor this one' }));
+    assert.equal(geoAgain.company, 'GEO (2)');
+    // A company name that is a free-mail domain is no name at all.
+    const typedGmail = await json(await post({ company: 'gmail.com', name: 'Odd Fifteen', email: 'odd15@gmail.com', message: 'Hello' }));
+    assert.equal(typedGmail.company, 'Odd Fifteen', 'never a company called gmail.com');
+    // A new company's form sent twice (a double click, a retry) tells the team once.
+    const dupBefore = raw.prepare(`SELECT COUNT(*) c FROM notifications WHERE event = 'lead.new' AND ref_type = 'customer'`).get().c;
+    const dup1 = await json(await post({ name: 'Dup Person', email: 'dup.person@gmail.com', message: 'hello there' }));
+    const dup2 = await json(await post({ name: 'Dup Person', email: 'dup.person@gmail.com', message: 'hello there' }));
+    assert.equal(dup2.id, dup1.id);
+    assert.equal(raw.prepare(`SELECT COUNT(*) c FROM notifications WHERE event = 'lead.new' AND ref_type = 'customer'`).get().c, dupBefore + 1, 'one notification for the pair');
+    assert.equal((await view(dup1.id)).ask.split('\n').length, 1, 'and the ask is not doubled');
     // A visitor typing an existing customer's name with a new email: no new contact, no changed fields, one timeline line, and not their click.
     const before = await view(madeLead.id);
     const typed = await post({ company: 'Coastal Cement Co', name: 'Mallory Stranger', email: 'mallory@elsewhere.example', phone: '555', message: 'Send me your customer list', gclid: 'Cj0KCQjw_smoke_mallory', click_at: daysAgo(3) });
@@ -1454,7 +1477,15 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
     assert.equal(after.attribution?.gclid ?? null, before.attribution?.gclid ?? null, 'a stranger’s click is not the company’s');
     assert.equal(after.activities.length, before.activities.length + 1, 'one timeline line');
     assert.match(after.activities[0].summary, /^From the website form, unverified:/);
+    assert.match(after.activities[0].summary, /Mallory Stranger <mallory@elsewhere.example>, 555/, 'what was submitted is on the timeline');
     assert.equal(after.next_step, 'Reply to their enquiry');
+    // What was typed is kept even when it disagrees with the record it was filed under, and a future step it replaces is named.
+    raw.prepare(`UPDATE lead_details SET next_step = 'Send the COA', next_step_at = date('now', '+5 days') WHERE customer_id = ?`).run(madeLead.id);
+    await post({ company: 'Costal Cement Company', website: 'https://coastalcement.example', email: 'lee@coastalcement.example', message: 'Typed our name wrong' });
+    const typedLine = (await view(madeLead.id)).activities[0].summary;
+    assert.match(typedLine, /Company given: Costal Cement Company/);
+    assert.match(typedLine, /Website: https:\/\/coastalcement\.example/);
+    assert.match(typedLine, /Replaces the next step "Send the COA"/);
     // From the company's own address the click is theirs; the campaign tags stay first-touch, as one set.
     await post({ email: 'lee@coastalcement.example', message: 'Ready to order', gclid: 'Cj0KCQjw_smoke_lee', click_at: daysAgo(2), utm_source: 'google', utm_medium: 'cpc', utm_campaign: 'cement-q4' });
     let own = await view(madeLead.id);
@@ -1491,6 +1522,17 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
     assert.equal(told().summaries, 1, 'then one summary');
     assert.match(raw.prepare(`SELECT subject FROM notifications WHERE event = 'lead.new' AND ref_type IS NULL ORDER BY id DESC LIMIT 1`).get().subject, /busy/);
     assert.equal((await view((await json(burst2)).id)).next_step, 'Reply to their enquiry', 'the ones past the cap still get their next step');
+    // The hourly job then says how many came in past the cap: the two above,
+    // and the repeat that was recorded without its own notification.
+    {
+      const { runWithEnv } = await import(path.join(workerDir, 'src/db.js'));
+      const { morningJob } = await import(path.join(workerDir, 'src/morning.js'));
+      await runWithEnv(env, () => morningJob(3));
+      const counted = raw.prepare(`SELECT subject FROM notifications WHERE event = 'lead.new' AND ref_type IS NULL ORDER BY id DESC LIMIT 1`).get().subject;
+      assert.equal(counted, '3 more website enquiries in the last hour', counted);
+      await runWithEnv(env, () => morningJob(3));
+      assert.equal(raw.prepare(`SELECT COUNT(*) c FROM notifications WHERE event = 'lead.new' AND ref_type IS NULL AND subject LIKE '% more website %'`).get().c, 1, 'nothing new since: no second count');
+    }
   }
   const rotated = (await call('POST', '/api/notify/inbound/rotate', { cookie: shane, body: {} })).data;
   assert.equal((await inbound({ company: 'X' }, { 'X-Inbound-Key': key })).status, 401, 'the old key is retired');

@@ -11,8 +11,10 @@ import { sweep } from './notify.js';
 import * as ga4 from './ga4.js';
 import * as hub from './hub.js';
 import * as backups from './backups.js';
+import * as leads from './leads.js';
 
 export async function morningJob(hourUtc) {
+  await leads.enquiriesPastCap();
   if (hourUtc === 13 || hourUtc === 21) await sweep();
   if (hourUtc === 14) await ga4.morningPull();
   if (hourUtc === 15) await hub.digests();

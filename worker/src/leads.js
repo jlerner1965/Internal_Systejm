@@ -421,6 +421,17 @@ const PLACEHOLDER_NAMES = /^(n\/?a|none|-{1,2}|self|individual|personal|home|pri
 // note that the website is busy, and the rest wait on Leads & customers.
 const NOTIFY_PER_HOUR = 20;
 
+// The same address and message have come in for this company within a day:
+// the earlier timeline line carries both, whichever form it took.
+async function isRepeat(customerId, email, message) {
+  if (!message) return false;
+  return !!(await get(
+    `SELECT id FROM customer_activities WHERE customer_id = ? AND kind = 'form' AND created_at >= datetime('now', '-1 day')
+       AND instr(summary, ?) > 0 AND (? IS NULL OR instr(summary, ?) > 0) LIMIT 1`,
+    customerId, message, email, email
+  ));
+}
+
 /**
  * An enquiry from the website form. Two people from Gmail are two companies,
  * named after themselves; an existing customer is matched by email before
@@ -431,7 +442,7 @@ const NOTIFY_PER_HOUR = 20;
 export async function inboundLead(payload, { sourceLabel = 'website' } = {}) {
   const p = payload || {};
   const given = clean(p.company || p.company_name || p.organization, 160);
-  const name = given && !PLACEHOLDER_NAMES.test(given) ? given : null;
+  const name = given && !PLACEHOLDER_NAMES.test(given) && !FREE_MAIL.test(given) ? given : null;
   const person = clean(p.name || p.contact_name || p.full_name, 120);
   const emailRaw = clean(p.email, 160);
   const email = emailRaw ? emailRaw.toLowerCase() : null;
@@ -462,6 +473,18 @@ export async function inboundLead(payload, { sourceLabel = 'website' } = {}) {
     matchedByEmail = !!row;
   }
   if (!row && name) row = await get('SELECT * FROM customers WHERE lower(name) = lower(?)', name);
+  // A name made up here can already be taken. The same company domain is the
+  // same company (filed as unverified, since no address of theirs matched);
+  // a person's name, or an address, that collides gets a unique one.
+  let newName = companyName;
+  if (!row) {
+    const taken = await get('SELECT * FROM customers WHERE lower(name) = lower(?)', companyName);
+    if (taken && !name && companyName === domain) row = taken;
+    else if (taken) {
+      newName = email && !companyName.includes(email) ? `${companyName} (${email})` : null;
+      for (let n = 2; !newName || await get('SELECT id FROM customers WHERE lower(name) = lower(?)', newName); n++) newName = `${companyName} (${n})`;
+    }
+  }
   const created = !row;
   const stamp = today();
   const askLine = message ? `${stamp}: ${message}` : null;
@@ -472,12 +495,13 @@ export async function inboundLead(payload, { sourceLabel = 'website' } = {}) {
     params: [null, kind, summary, stamp], // customer_id filled in below
   });
   let reopened = false;
+  let repeat = false;
   let summary = line;
 
   if (created) {
     const r = await run(
       `INSERT INTO customers (name, contact_name, email, phone, notes, pipeline_stage) VALUES (?, ?, ?, ?, NULL, 'prospect')`,
-      companyName, person, email, phone
+      newName, person, email, phone
     );
     row = await get('SELECT * FROM customers WHERE id = ?', Number(r.lastInsertRowid));
     const source = clicked ? 'ads' : SOURCE_KEYS.includes(sourceLabel) ? sourceLabel : 'website';
@@ -495,12 +519,18 @@ export async function inboundLead(payload, { sourceLabel = 'website' } = {}) {
     // An existing company: nothing on its record changes from a public form.
     // The enquiry goes on the timeline, marked unverified, the message joins
     // the ask, and a next step is set unless an earlier one is already due.
-    summary = `From the website form, unverified:\n${line}`;
     const lead = await get('SELECT * FROM lead_details WHERE customer_id = ?', row.id);
     reopened = !!lead?.closed_reason;
     const earlierDue = !!(lead?.next_step && lead.next_step_at && lead.next_step_at <= stamp);
+    const replaced = lead?.next_step && !earlierDue ? `Replaces the next step "${lead.next_step}"${lead.next_step_at ? ` (${lead.next_step_at})` : ''}.` : null;
+    summary = ['From the website form, unverified:', given && given !== row.name && `Company given: ${given}`, website && `Website: ${website}`, line, replaced]
+      .filter(Boolean).join('\n');
+    // The same message from the same address within a day: on the timeline
+    // again, but not in the ask twice.
+    repeat = await isRepeat(row.id, email, message);
     const stmts = [];
     if (lead) {
+      const add = repeat ? null : askLine;
       stmts.push({
         sql: `UPDATE lead_details SET
                 ask = CASE WHEN ? IS NULL THEN ask WHEN ask IS NULL OR ask = '' THEN ? ELSE ask || char(10) || ? END,
@@ -509,7 +539,7 @@ export async function inboundLead(payload, { sourceLabel = 'website' } = {}) {
                 source = COALESCE(source, ?),
                 closed_reason = NULL, closed_at = NULL, updated_at = datetime('now')
               WHERE customer_id = ?`,
-        params: [askLine, askLine, askLine, earlierDue ? 1 : 0, earlierDue ? 1 : 0, stamp, clicked ? 'ads' : 'website', row.id],
+        params: [add, add, add, earlierDue ? 1 : 0, earlierDue ? 1 : 0, stamp, clicked ? 'ads' : 'website', row.id],
       });
     } else {
       stmts.push({
@@ -528,10 +558,6 @@ export async function inboundLead(payload, { sourceLabel = 'website' } = {}) {
   }
 
   // The team: once per message a day, and up to NOTIFY_PER_HOUR an hour.
-  const repeat = await get(
-    `SELECT id FROM customer_activities WHERE customer_id = ? AND kind = 'form' AND summary = ? AND created_at >= datetime('now', '-1 day') AND id < (SELECT MAX(id) FROM customer_activities WHERE customer_id = ?)`,
-    row.id, summary, row.id
-  );
   if (!repeat) {
     const hour = await get(
       `SELECT SUM(ref_type = 'customer') AS leads, SUM(ref_type IS NULL) AS summaries FROM notifications WHERE event = 'lead.new' AND created_at >= datetime('now', '-1 hour')`
@@ -545,9 +571,35 @@ export async function inboundLead(payload, { sourceLabel = 'website' } = {}) {
     } else if (!(hour?.summaries > 0)) {
       await notify.notify('lead.new', {
         subject: 'The website is busy: more enquiries than usual',
-        body: `${NOTIFY_PER_HOUR} website enquiries in the last hour were sent one by one; the rest of this hour's are only on Leads & customers, each with a next step.\n\nOpen them: ${notify.link('/customers')}`,
+        body: `${NOTIFY_PER_HOUR} website enquiries in the last hour were sent one by one; the rest of this hour's are only on Leads & customers, each with a next step. The hourly job will say how many.\n\nOpen them: ${notify.link('/customers')}`,
       });
     }
   }
   return { customer: await company(row.id), created };
+}
+
+/**
+ * Once an hour (morning.js): in a busy hour, how many enquiries came in past
+ * the cap, so the note above gets its number ("N more website enquiries in
+ * the last hour"). Two queries; nothing when the hour was quiet.
+ */
+export async function enquiriesPastCap() {
+  const busy = await get(`SELECT id FROM notifications WHERE event = 'lead.new' AND ref_type IS NULL AND subject LIKE 'The website is busy%' AND created_at >= datetime('now', '-1 hour')`);
+  if (!busy) return 0;
+  // Only what has not been counted yet: from the last count this hour, else
+  // from an hour ago.
+  const last = await get(`SELECT MAX(created_at) AS at FROM notifications WHERE event = 'lead.new' AND ref_type IS NULL AND subject LIKE '% more website %' AND created_at >= datetime('now', '-1 hour')`);
+  const n = (await get(
+    `SELECT COUNT(*) AS c FROM customer_activities a
+      WHERE a.kind = 'form' AND a.created_at >= COALESCE(?, datetime('now', '-1 hour')) AND a.created_at > COALESCE(?, '')
+        AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.event = 'lead.new' AND n.ref_type = 'customer' AND n.ref_id = a.customer_id AND n.created_at >= a.created_at)`,
+    last?.at ?? null, last?.at ?? null
+  )).c;
+  if (n > 0) {
+    await notify.notify('lead.new', {
+      subject: `${n} more website enquir${n === 1 ? 'y' : 'ies'} in the last hour`,
+      body: `${n} more website enquir${n === 1 ? 'y' : 'ies'} in the last hour, past the ${NOTIFY_PER_HOUR} sent one by one. Each is on Leads & customers with a next step.\n\nOpen them: ${notify.link('/customers')}`,
+    });
+  }
+  return n;
 }
