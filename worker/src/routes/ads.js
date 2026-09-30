@@ -6,6 +6,7 @@ import { get } from '../db.js';
 import { requireRole } from '../auth.js';
 import { badReq, readBody } from '../validate.js';
 import * as ads from '../ads.js';
+import { readCapped } from '../body-cap.js';
 
 const constantEqual = (a, b) => {
   const x = String(a || ''); const y = String(b || '');
@@ -15,14 +16,21 @@ const constantEqual = (a, b) => {
   return diff === 0;
 };
 
-const keyOk = async (c) => constantEqual(c.req.header('X-Ads-Key') || c.req.query('key'), await ads.scriptKey(false));
-const refused = (c) => c.json({ error: 'Bad or missing Google Ads script key' }, 401);
+// The key on its header only (S9), checked before the body is read; a sync
+// of a month's days, terms and clicks comes to well under the cap (S10).
+export const MAX_BODY = 4_000_000;
+const keyOk = async (c) => constantEqual(c.req.header('X-Ads-Key'), await ads.scriptKey(false));
+const refused = (c) => { c.req.raw.body?.cancel().catch(() => {}); return c.json({ error: 'Bad or missing Google Ads script key' }, 401); };
 
 export const sync = new Hono();
 sync.get('/', async (c) => ((await keyOk(c)) ? c.json(await ads.pending()) : refused(c)));
 sync.post('/', async (c) => {
   if (!(await keyOk(c))) return refused(c);
-  return c.json(await ads.store(await c.req.json().catch(() => ({}))));
+  const text = await readCapped(c.req, MAX_BODY);
+  if (text === null) return c.json({ error: 'Too much at once — send the last 30 days, not the whole account' }, 413);
+  let body;
+  try { body = JSON.parse(text || '{}'); } catch { body = {}; }
+  return c.json(await ads.store(body));
 });
 
 export const router = new Hono();

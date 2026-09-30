@@ -243,9 +243,13 @@ misses two days.
 
 **The website form** — `POST /api/inbound/lead`, as JSON or a plain form
 post: `company`, `name`, `email`, `phone`, `message`, `segment`, `website`.
-It creates the lead (or matches an existing company by name or email), files
-what they wrote on its timeline, sets "reply to their enquiry" as the next
-step, and emails whoever ticked *a new lead arrives*. The company website
+It creates the lead, or matches an existing company by its email, then by a
+contact's email, then by the exact company name when a real one was typed
+(never a name made from gmail.com), files what they wrote on its timeline
+marked unverified, sets "reply to their enquiry" as the next step, and emails
+whoever ticked *a new lead arrives* (the same message twice in a day once;
+twenty an hour, then one note). An existing company's record is never changed
+by the public form. The company website
 proves who it is with the short-lived token Vercel signs for each run of its
 functions (OIDC), sent as `Authorization: Bearer …`; it is checked against the
 keys Vercel publishes for the team (`website-token.js` in both backends: RS256
@@ -265,9 +269,10 @@ nothing sent with the key alone speaks for it.
 `WEBSITE_OIDC_PROJECT_IDS` by the team and project ids, which a rename keeps
 and nobody else can take. Setup also warns when the website's morning check
 has not come in for two days. Any other form tool that can send a
-web request uses the key shown on Settings → Notify (header `X-Inbound-Key` or
-`?key=`), which can be rotated on the page. `POST /api/inbound/check`, with
-either, creates nothing: the website's daily health check calls it, so Setup
+web request uses the key shown on Settings → Notify, sent as the
+`X-Inbound-Key` header (never in the URL or the body), which can be rotated on
+the page; the body is read only once the caller is known, and up to 64 KB.
+`POST /api/inbound/check`, with the token or the header key, creates nothing: the website's daily health check calls it, so Setup
 ticks *Website leads arrive* without a test lead. Only a signed check is
 noted — the key alone could be anyone's who read it on Vercel. Deploy this
 system before the website stops sending the key: an older one refuses a lead
