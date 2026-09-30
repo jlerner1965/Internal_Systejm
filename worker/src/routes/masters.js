@@ -171,12 +171,11 @@ export const sites = crudRouter({
 
 // Admin "New site" action (transferable site model): creates the site record
 // with everything the modules expect — blank site inputs, an empty markets
-// table, zero budgets that warn until an admin sets them, an empty equipment
-// schedule and a zero FOB obligation. After this, an expense can be submitted
+// table, an empty equipment schedule and a zero FOB obligation; no budgets
+// until a manager sets them. After this, an expense can be submitted
 // against the new site code immediately.
 sites.post('/bootstrap', requireRole('admin'), async (c) => {
   const svc = await import('../services.js');
-  const { today } = await import('../validate.js');
   const b = await readBody(c);
   if (!isStr(b.name)) throw badReq('Name is required');
   if (!isStr(b.code)) throw badReq('Site code is required (e.g. TX-HOU-01)');
@@ -189,8 +188,7 @@ sites.post('/bootstrap', requireRole('admin'), async (c) => {
       location: b.location?.trim(),
       manager_name: b.manager_name?.trim(),
       notes: b.notes?.trim(),
-    },
-    today().slice(0, 7)
+    }
   );
   return c.json(await get('SELECT * FROM mine_sites WHERE id = ?', id), 201);
 });

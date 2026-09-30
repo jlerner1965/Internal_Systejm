@@ -355,7 +355,7 @@ function PlanVsActualCard({ site }) {
       </div>
       <div className="card-body table-wrap">
         <table className="table">
-          <thead><tr><th>Month</th><th>Category</th><th className="num">Budget</th><th className="num">Approved</th><th className="num">Paid</th><th>Source</th></tr></thead>
+          <thead><tr><th>Month</th><th>Category</th><th className="num">Budget</th><th className="num">Approved</th><th className="num">Paid</th></tr></thead>
           <tbody>
             {(data?.months || []).flatMap((m) =>
               m.categories
@@ -370,7 +370,6 @@ function PlanVsActualCard({ site }) {
                       {c.enforced && c.approved > c.budget + 1e-9 && <> <Badge kind="danger">over</Badge></>}
                     </td>
                     <td className="num">{fmtMoney(c.paid)}</td>
-                    <td><SourceBadge status={c.source_status} note={c.source_note} /></td>
                   </tr>
                 ))
             )}

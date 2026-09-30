@@ -10,7 +10,7 @@ import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import {
   useLoad, PageHeader, Modal, Field, SelectInput, StatusBadge, Badge, SourceBadge,
-  SOURCE_LABELS, SOURCE_OPTIONS, EmptyState, Menu, MenuLink, num,
+  EmptyState, Menu, MenuLink, num,
 } from '../components/ui.jsx';
 import { fmtMoney, fmtDate, todayISO, personName } from '../format.js';
 import Attachments, { uploadDocument } from '../components/Attachments.jsx';
@@ -34,6 +34,9 @@ function presetFrom(params) {
   return p;
 }
 
+// A budget is one fixed amount per category (for the site), the same every
+// month until a manager changes it; the meters set this month's spend against
+// it. A category with no budget has no cap.
 function BudgetMeters({ budgets }) {
   return (
     <div className="budget-grid">
@@ -42,22 +45,17 @@ function BudgetMeters({ budgets }) {
         const over = b.enforced && b.spent > b.budget + 1e-9;
         const state = !b.enforced ? 'ok' : over ? 'over' : b.spent > b.budget * 0.85 ? 'warn' : 'ok';
         return (
-          <div className="budget-cell" key={b.category}>
+          <div className="budget-cell" key={b.category}
+            title={b.updated_by_name ? `Budget set ${fmtDate(b.updated_at)} by ${personName(b.updated_by_name)}` : b.updated_at ? 'Carried over from the monthly budgets' : undefined}>
             <div className="budget-head">
               <span className="t">{b.category}</span>
-              <span>
-                <SourceBadge status={b.source_status} note={b.source_note} />{' '}
-                {over && <Badge kind="danger">over budget</Badge>}
-              </span>
+              {over && <Badge kind="danger">over budget</Badge>}
             </div>
             <div className={`meter ${state}`}><i style={{ width: `${pct}%` }} /></div>
             <div className="budget-nums">
               <span>{fmtMoney(b.spent)} spent</span>
-              <span className="dim">
-                {b.source_status === 'needs_number' ? 'no budget yet' : b.budget !== null ? `of ${fmtMoney(b.budget)}` : 'no budget set'}
-              </span>
+              <span className="dim">{b.budget !== null ? `of ${fmtMoney(b.budget)} a month` : 'no budget set'}</span>
             </div>
-            {b.source_note && <div className="dim" style={{ fontSize: 11.5, marginTop: 4 }}>{b.source_note}</div>}
           </div>
         );
       })}
@@ -65,19 +63,11 @@ function BudgetMeters({ budgets }) {
   );
 }
 
-function BudgetsModal({ month, site, budgets, onClose, onSaved }) {
-  const [values, setValues] = useState(
-    Object.fromEntries(
-      budgets.categories.map((b) => [b.category, {
-        amount: b.budget ?? '',
-        source_status: b.source_status || 'estimate',
-        source_note: b.source_note || '',
-      }])
-    )
-  );
+function BudgetsModal({ site, budgets, onClose, onSaved }) {
+  const [values, setValues] = useState(Object.fromEntries(budgets.categories.map((b) => [b.category, b.budget ?? ''])));
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
-  const set = (category, k, v) => setValues((all) => ({ ...all, [category]: { ...all[category], [k]: v } }));
+  const { data: history } = useLoad(() => api(`/budgets/history?site=${site}`), [site]);
 
   const save = async () => {
     setBusy(true);
@@ -85,15 +75,9 @@ function BudgetsModal({ month, site, budgets, onClose, onSaved }) {
     try {
       for (const category of CATEGORIES) {
         const v = values[category];
-        await api('/budgets', {
-          method: 'PUT',
-          body: {
-            month, category, site_code: site,
-            amount: v.amount === '' ? null : num(v.amount),
-            source_status: v.source_status,
-            source_note: v.source_note || null,
-          },
-        });
+        const before = budgets.categories.find((b) => b.category === category)?.budget ?? '';
+        if (String(v) === String(before)) continue;
+        await api('/budgets', { method: 'PUT', body: { category, site_code: site, amount: v === '' ? null : num(v) } });
       }
       onSaved();
     } catch (err) {
@@ -103,29 +87,33 @@ function BudgetsModal({ month, site, budgets, onClose, onSaved }) {
   };
 
   return (
-    <Modal title={`Monthly budgets — ${site} · ${month}`} onClose={onClose} size="lg">
-      <p className="dim" style={{ fontSize: 12.5, marginTop: 0 }}>
-        What each category may spend this month. The meters show spend against it and turn red when over; nothing is
-        blocked. “{SOURCE_LABELS.needs_number}” is a placeholder until someone gives it a real figure. Note where each
-        number comes from. To remove a mistaken budget entirely, clear the amount and set the status to{' '}
-        {SOURCE_LABELS.estimate} or {SOURCE_LABELS.confirmed}.
+    <Modal title={`Budgets — ${site}`} onClose={onClose} size="lg">
+      <p className="form-note" style={{ marginTop: 0 }}>
+        What each category may spend <strong>every month</strong>. The same amount applies to each month until it is changed here;
+        the meters set each month’s spend against it and turn red when over. Nothing is blocked. Leave an amount empty for no budget.
       </p>
-      {CATEGORIES.map((category) => (
-        <div key={category} className="form-grid" style={{ marginBottom: 4 }}>
-          <Field label={category}>
-            <input className="input" type="number" step="any" min="0" value={values[category].amount}
-              onChange={(e) => set(category, 'amount', e.target.value)} />
+      <div className="form-grid">
+        {CATEGORIES.map((category) => (
+          <Field key={category} label={category}>
+            <input className="input" type="number" step="any" min="0" inputMode="decimal" value={values[category]}
+              onChange={(e) => setValues((all) => ({ ...all, [category]: e.target.value }))} placeholder="No budget" />
           </Field>
-          <Field label="Source status">
-            <SelectInput value={values[category].source_status} onChange={(v) => set(category, 'source_status', v)} options={SOURCE_OPTIONS} />
-          </Field>
-          <Field label="Source note">
-            <input className="input" value={values[category].source_note} placeholder="e.g. Operating Model v0.1, Site Inputs H"
-              onChange={(e) => set(category, 'source_note', e.target.value)} />
-          </Field>
-        </div>
-      ))}
+        ))}
+      </div>
       {error && <div className="form-error">{error}</div>}
+      {history && history.length > 0 && (
+        <details className="budget-history">
+          <summary>Changes ({history.length === 50 ? 'the latest 50' : history.length})</summary>
+          <ul>
+            {history.map((h) => (
+              <li key={h.id}>
+                <span className="dim nowrap">{fmtDate(h.changed_at)}</span> {h.category}: {h.amount === null ? 'budget taken off' : fmtMoney(h.amount)}
+                <span className="dim">{h.source === 'monthly budgets' ? ' — from the monthly budgets' : h.source === 'import' ? ' — imported' : ''}{h.changed_by_name ? ` · ${personName(h.changed_by_name)}` : ''}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <div className="modal-foot" style={{ padding: '4px 0 14px', borderTop: 'none' }}>
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
         <button type="button" className="btn primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save budgets'}</button>
@@ -451,7 +439,7 @@ export default function Expenses() {
 
       {!view && budgets && (
         <div className="card" style={{ marginBottom: 14 }}>
-          <div className="card-title">Budgets — {month} <span className="hint">spend against each category’s budget · red is over, nothing is blocked</span></div>
+          <div className="card-title">Budgets — {month} <span className="hint">this month’s spend against each category’s monthly budget · red is over, nothing is blocked</span></div>
           <div className="card-body"><BudgetMeters budgets={budgets} /></div>
         </div>
       )}
@@ -517,7 +505,7 @@ export default function Expenses() {
         />
       )}
       {editingBudgets && budgets && (
-        <BudgetsModal month={month} site={site} budgets={budgets} onClose={() => setEditingBudgets(false)}
+        <BudgetsModal site={site} budgets={budgets} onClose={() => setEditingBudgets(false)}
           onSaved={() => { setEditingBudgets(false); refresh(); }} />
       )}
       {openExpense && (

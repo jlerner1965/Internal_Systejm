@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { get, all, run } from '../db.js';
+import { get, all, run, batch } from '../db.js';
 import { requireRole } from '../auth.js';
 import { badReq, isStr, isPos, isNonNeg, isDate, today, readBody } from '../validate.js';
 import * as svc from '../services.js';
@@ -175,6 +175,9 @@ expenses.delete('/:id', async (c) => {
 });
 
 // ---- /api/budgets -----------------------------------------------------------
+// A budget is one fixed amount per site and category, the same every month
+// until a manager changes it; every change is kept in budget_changes. The
+// month asked for is the month whose spend is set against it.
 export const budgets = new Hono();
 
 budgets.get('/', async (c) => {
@@ -185,40 +188,53 @@ budgets.get('/', async (c) => {
     const { paid, ...state } = budgetOf(site, category, month);
     return { category, ...state };
   });
-  return c.json({
-    month,
-    site,
-    categories,
-    needsNumbers: categories.filter((x) => x.source_status === 'needs_number').map((x) => x.category),
-  });
+  return c.json({ month, site, categories });
 });
+
+// The history of one site's budgets, newest first.
+budgets.get('/history', async (c) => {
+  const site = isStr(c.req.query('site')) ? c.req.query('site').trim() : 'CA-STK-01';
+  return c.json(await all(
+    `SELECT b.id, b.category, b.amount, b.source, b.changed_at, u.full_name AS changed_by_name
+       FROM budget_changes b LEFT JOIN users u ON u.id = b.changed_by
+      WHERE b.site_code = ? ORDER BY b.id DESC LIMIT 50`, site
+  ));
+});
+
+/**
+ * Sets (or, with no amount, takes off) one category's fixed budget, and writes
+ * the change down. Unchanged amounts write nothing. Shared with the import.
+ */
+export async function setFixedBudget(site, category, amount, userId, source = 'app') {
+  const had = await get('SELECT amount FROM fixed_budgets WHERE site_code = ? AND category = ?', site, category);
+  if (amount == null) {
+    if (!had) return false;
+    await batch([
+      { sql: 'DELETE FROM fixed_budgets WHERE site_code = ? AND category = ?', params: [site, category] },
+      { sql: 'INSERT INTO budget_changes (site_code, category, amount, source, changed_by) VALUES (?, ?, NULL, ?, ?)', params: [site, category, source, userId ?? null] },
+    ]);
+    return true;
+  }
+  if (had && Math.abs(had.amount - amount) < 0.005) return false;
+  await batch([
+    {
+      sql: `INSERT INTO fixed_budgets (site_code, category, amount, updated_by, updated_at) VALUES (?, ?, ?, ?, datetime('now'))
+            ON CONFLICT (site_code, category) DO UPDATE SET amount = excluded.amount, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+      params: [site, category, amount, userId ?? null],
+    },
+    { sql: 'INSERT INTO budget_changes (site_code, category, amount, source, changed_by) VALUES (?, ?, ?, ?, ?)', params: [site, category, amount, source, userId ?? null] },
+  ]);
+  return true;
+}
 
 budgets.put('/', requireRole('manager'), async (c) => {
   const b = await readBody(c);
-  if (!/^\d{4}-\d{2}$/.test(String(b.month))) throw badReq('Month must be YYYY-MM');
   if (!svc.EXPENSE_CATEGORIES.includes(b.category)) throw badReq('Unknown category');
   const site = isStr(b.site_code) ? b.site_code.trim() : 'CA-STK-01';
   if (!(await get('SELECT id FROM mine_sites WHERE code = ?', site))) throw badReq(`Unknown site code ${site}`);
-  const status = b.source_status || 'estimate';
-  if (!svc.SOURCE_STATUSES.includes(status)) throw badReq('Source status must be confirmed, estimate or needs_number');
-  if (b.amount === null || b.amount === '' || b.amount === undefined) {
-    // No amount and no placeholder wanted: remove the cap entirely.
-    if (status === 'needs_number') {
-      await run(
-        `INSERT INTO budgets (site_code, category, month, amount, source_status, source_note) VALUES (?, ?, ?, 0, 'needs_number', ?)
-         ON CONFLICT (site_code, category, month) DO UPDATE SET amount = 0, source_status = 'needs_number', source_note = excluded.source_note`,
-        site, b.category, b.month, isStr(b.source_note) ? b.source_note.trim() : null
-      );
-    } else {
-      await run('DELETE FROM budgets WHERE site_code = ? AND category = ? AND month = ?', site, b.category, b.month);
-    }
-  } else {
-    if (!isNonNeg(b.amount)) throw badReq('Amount must be a number ≥ 0');
-    await run(
-      `INSERT INTO budgets (site_code, category, month, amount, source_status, source_note) VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT (site_code, category, month) DO UPDATE SET amount = excluded.amount, source_status = excluded.source_status, source_note = excluded.source_note`,
-      site, b.category, b.month, b.amount, status, isStr(b.source_note) ? b.source_note.trim() : null
-    );
-  }
-  return c.json({ category: b.category, month: b.month, site, ...(await svc.budgetState(site, b.category, b.month)) });
+  const none = b.amount === null || b.amount === '' || b.amount === undefined;
+  if (!none && !isNonNeg(b.amount)) throw badReq('Amount must be a number ≥ 0');
+  await setFixedBudget(site, b.category, none ? null : Math.round(b.amount * 100) / 100, c.get('user').id);
+  const month = /^\d{4}-\d{2}$/.test(String(b.month)) ? String(b.month) : today().slice(0, 7);
+  return c.json({ category: b.category, site, ...(await svc.budgetState(site, b.category, month)) });
 });
