@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { get, all, run, batch, N } from '../db.js';
+import { get, all, batch, N } from '../db.js';
 import { requireRole } from '../auth.js';
 import { badReq, isStr, isPos, isNonNeg, isDate, isId, today, readBody } from '../validate.js';
 import * as svc from '../services.js';
@@ -48,7 +48,7 @@ router.post('/', requireRole('manager'), async (c) => {
   }));
   svc.assertBillable(lines);
   const id = await svc.withDocNumberRetry(async () => {
-    const number = await svc.nextDocNumber('INV', 'invoices', 'invoice_number', b.issue_date);
+    const number = await svc.nextInvoiceNumber(b.issue_date);
     // The invoice and every line in one batch (WP-4a, R16): two queries
     // however long the invoice, and never an invoice with half its lines.
     const [made] = await batch([
@@ -97,6 +97,11 @@ router.delete('/:id/payments/:paymentId', requireRole('manager'), async (c) => {
   return c.json({ ok: true });
 });
 
+// Void is the only way out of an invoice: there is no delete (WP-4b, DATA-5),
+// so a number, once given, is never given again. Voiding the invoice voids its
+// documents with it, in the same batch (DATA-4): the PDF a customer was sent
+// cannot stay live, or be emailed, for an invoice that no longer stands, and a
+// draft of it could never be issued.
 router.post('/:id/void', requireRole('manager'), async (c) => {
   const id = Number(c.req.param('id'));
   const invoice = await get('SELECT * FROM invoices WHERE id = ?', id);
@@ -105,19 +110,24 @@ router.post('/:id/void', requireRole('manager'), async (c) => {
   if (await get('SELECT id FROM payments WHERE invoice_id = ? LIMIT 1', id)) {
     return c.json({ error: 'Cannot void an invoice with recorded payments' }, 409);
   }
-  await run(`UPDATE invoices SET status = 'void' WHERE id = ?`, id);
+  // Conditional, like every state change: a payment that lands between the
+  // check above and this write keeps the invoice alive, and the batch is one
+  // transaction, so the documents go void only when the invoice did.
+  const [voided] = await batch([
+    {
+      sql: `UPDATE invoices SET status = 'void'
+             WHERE id = ? AND status != 'void' AND NOT EXISTS (SELECT 1 FROM payments WHERE invoice_id = invoices.id)`,
+      params: [id],
+    },
+    {
+      sql: `UPDATE documents SET status = 'void', voided_at = datetime('now'), voided_by = ?, void_reason = ?
+             WHERE doc_type = 'invoice' AND linked_type = 'invoice' AND linked_id = ? AND status != 'void'
+               AND (SELECT status FROM invoices WHERE id = ?) = 'void'`,
+      params: [c.get('user').id, `Invoice ${invoice.invoice_number} voided in Sales`, id, id],
+    },
+  ]);
+  if (!voided.meta.changes) return c.json({ error: 'Cannot void an invoice with recorded payments' }, 409);
   return c.json(withOverdue(await get(`${LIST_SQL} WHERE i.id = ?`, id)));
-});
-
-router.delete('/:id', requireRole('manager'), async (c) => {
-  const id = Number(c.req.param('id'));
-  const invoice = await get('SELECT * FROM invoices WHERE id = ?', id);
-  if (!invoice) return c.json({ error: 'Invoice not found' }, 404);
-  if (await get('SELECT id FROM payments WHERE invoice_id = ? LIMIT 1', id)) {
-    return c.json({ error: 'Cannot delete an invoice with recorded payments' }, 409);
-  }
-  await run('DELETE FROM invoices WHERE id = ?', id);
-  return c.json({ ok: true });
 });
 
 export default router;

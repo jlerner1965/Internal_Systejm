@@ -41,6 +41,7 @@ const asD1Row = (row) => {
 // statement of a batch; the shim counts the same way (see "Query budget").
 let queries = 0;
 let dbDown = false; // simulates a D1 outage (see "/api/health")
+let failBatchAt = null; // statement index at which the next batch fails (see "WP-4b")
 const bound = (sql, params) => ({
   _sql: sql,
   _params: params,
@@ -59,7 +60,12 @@ const DB = {
     raw.exec('BEGIN');
     try {
       const out = [];
-      for (const s of stmts) out.push(await s.run());
+      for (const [i, s] of stmts.entries()) {
+        // A failure injected part-way through a batch (see "WP-4b"): D1 rolls
+        // the whole batch back, and so does this.
+        if (failBatchAt !== null && i === failBatchAt) throw new Error('injected batch failure');
+        out.push(await s.run());
+      }
       raw.exec('COMMIT');
       return out;
     } catch (err) {
@@ -385,10 +391,15 @@ const quoteIssued = await call('POST', `/api/documents/${quote.data.id}/issue`, 
 assert.equal(quoteIssued.status, 200, JSON.stringify(quoteIssued.data));
 assert.equal(quoteIssued.data.doc_number, quoteNumber.data.doc_number, 'issued under the number it was rendered with');
 
-// voided, never deleted
-const voided = await call('POST', `/api/documents/${dDoc.data.id}/void`, { cookie: shane, body: { reason: 'Superseded' } });
+// voided, never deleted. An invoice's document is not voided on its own: the
+// invoice is voided in Sales and its document goes with it (WP-4b).
+const docAlone = await call('POST', `/api/documents/${dDoc.data.id}/void`, { cookie: shane, body: { reason: 'Superseded' } });
+assert.equal(docAlone.status, 409, JSON.stringify(docAlone.data));
+const invVoided = await call('POST', `/api/invoices/${invId}/void`, { cookie: shane });
+assert.equal(invVoided.status, 200, JSON.stringify(invVoided.data));
+const voided = await call('GET', `/api/documents/${dDoc.data.id}`, { cookie: shane });
 assert.equal(voided.data.status, 'void');
-assert.equal(voided.data.void_reason, 'Superseded');
+assert.match(voided.data.void_reason, /voided in Sales/);
 const stillThere = await call('GET', `/api/documents/${dDoc.data.id}`, { cookie: shane });
 assert.equal(stillThere.status, 200, 'the register row survives a void');
 
@@ -964,6 +975,158 @@ assert.equal(raw.prepare('SELECT status FROM invoices WHERE id = ?').get(payInv.
   const once = statuses();
   raw.exec(migration);
   assert.equal(statuses(), once, 'running it again changes nothing');
+}
+
+// WP-4b: one quote, one invoice; void together; no hard delete, no reused numbers.
+{
+  const cust = customersList[0].id;
+  const quoteFor = async (title, unitPrice = 250) => {
+    const q = await call('POST', '/api/documents', { cookie: shane, body: {
+      doc_type: 'quote', title, linked_type: 'customer', linked_id: cust, site_code: 'CA-STK-01',
+      payload: { customerId: cust, customer: { name: 'GEO', address: [] }, issueDate: '2031-08-01', validUntil: '2031-09-01', terms: 'Net 30',
+        lines: [{ description: 'Bulk', quantity: 4, unit: 't', unitPrice, amount: 4 * unitPrice }], subtotal: 4 * unitPrice, total: 4 * unitPrice, currency: 'USD' },
+    } });
+    assert.equal(q.status, 200, JSON.stringify(q.data));
+    assert.equal((await call('POST', `/api/documents/${q.data.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } })).status, 200);
+    return q.data;
+  };
+  const convert = (id) => call('POST', `/api/documents/${id}/convert`, { cookie: shane, body: { issue_date: '2031-08-02' } });
+
+  // A failure after the invoice insert leaves no orphan: the invoice, its lines
+  // and its register row are one batch.
+  const q1 = await quoteFor('One batch');
+  const invoicesBefore = raw.prepare('SELECT COUNT(*) c FROM invoices').get().c;
+  failBatchAt = 2;
+  const broken = await convert(q1.id);
+  failBatchAt = null;
+  assert.equal(broken.status, 500, JSON.stringify(broken.data));
+  assert.equal(raw.prepare('SELECT COUNT(*) c FROM invoices').get().c, invoicesBefore, 'no invoice without its document');
+  assert.equal(raw.prepare('SELECT COUNT(*) c FROM invoices WHERE quote_document_id = ?').get(q1.id).c, 0);
+  const first = await convert(q1.id);
+  assert.equal(first.status, 200, JSON.stringify(first.data));
+  assert.equal(first.data.document.status, 'draft');
+  assert.equal(first.data.document.linked_id, first.data.invoice_id, 'the register row points at the invoice');
+  assert.equal(raw.prepare('SELECT COUNT(*) c FROM invoice_items WHERE invoice_id = ?').get(first.data.invoice_id).c, 1);
+  // The quote converts exactly once, whatever happens to the document.
+  const again = await convert(q1.id);
+  assert.equal(again.status, 409, JSON.stringify(again.data));
+  assert.match(again.data.error, new RegExp(first.data.invoice_number));
+  raw.prepare(`UPDATE documents SET status = 'void' WHERE id = ?`).run(first.data.document.id);
+  assert.equal((await convert(q1.id)).status, 409, 'voiding the converted invoice’s document does not make the quote convertible again');
+  assert.equal((await call('GET', '/api/documents', { cookie: shane })).data.find((d) => d.id === q1.id).converted_to_number, first.data.invoice_number, 'and the list still says invoiced');
+  raw.prepare(`UPDATE documents SET status = 'draft' WHERE id = ?`).run(first.data.document.id);
+  assert.throws(
+    () => raw.prepare(`INSERT INTO invoices (invoice_number, customer_id, site_code, issue_date, quote_document_id) VALUES ('INV-2031-9999', ?, 'CA-STK-01', '2031-08-02', ?)`).run(cust, q1.id),
+    /UNIQUE constraint failed/, 'the database itself refuses a second live invoice for one quote'
+  );
+
+  // Voiding an invoice voids its issued document with it; nothing is made,
+  // issued or emailed for a void invoice; the document alone cannot be voided.
+  const issued = await call('POST', `/api/documents/${first.data.document.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } });
+  assert.equal(issued.status, 200, JSON.stringify(issued.data));
+  assert.equal(issued.data.doc_number, first.data.invoice_number);
+  const docAlone = await call('POST', `/api/documents/${first.data.document.id}/void`, { cookie: shane, body: { reason: 'Superseded' } });
+  assert.equal(docAlone.status, 409, JSON.stringify(docAlone.data));
+  assert.match(docAlone.data.error, /Void the invoice itself/);
+  assert.equal(raw.prepare('SELECT status FROM documents WHERE id = ?').get(first.data.document.id).status, 'issued');
+  assert.equal((await call('DELETE', `/api/invoices/${first.data.invoice_id}`, { cookie: shane })).status, 404, 'there is no delete');
+  const voided = await call('POST', `/api/invoices/${first.data.invoice_id}/void`, { cookie: shane });
+  assert.equal(voided.status, 200, JSON.stringify(voided.data));
+  assert.equal(voided.data.status, 'void');
+  const voidedDoc = raw.prepare('SELECT status, voided_by, void_reason FROM documents WHERE id = ?').get(first.data.document.id);
+  assert.equal(voidedDoc.status, 'void', 'the PDF goes with the invoice');
+  assert.equal(voidedDoc.voided_by, 4);
+  assert.match(voidedDoc.void_reason, new RegExp(`${first.data.invoice_number} voided in Sales`));
+  assert.equal((await call('POST', `/api/documents/${first.data.document.id}/email`, { cookie: shane, body: { to: 'buyer@geo.example', subject: 'Invoice', message: 'x' } })).status, 409);
+  const noDoc = await call('POST', '/api/documents', { cookie: shane, body: { doc_type: 'invoice', title: 'Again', linked_type: 'invoice', linked_id: first.data.invoice_id } });
+  assert.equal(noDoc.status, 409, JSON.stringify(noDoc.data));
+  assert.match(noDoc.data.error, /This invoice is void/);
+  assert.equal((await call('POST', `/api/invoices/${first.data.invoice_id}/void`, { cookie: shane })).status, 409, 'already void');
+  // A draft made before the void cannot be issued afterwards.
+  const q2 = await quoteFor('Draft then void');
+  const second = await convert(q2.id);
+  assert.equal(second.status, 200, JSON.stringify(second.data));
+  assert.equal((await call('POST', `/api/invoices/${second.data.invoice_id}/void`, { cookie: shane })).status, 200);
+  assert.equal(raw.prepare('SELECT status FROM documents WHERE id = ?').get(second.data.document.id).status, 'void', 'a draft of a void invoice is void too — it could never be issued');
+  raw.prepare(`UPDATE documents SET status = 'draft', voided_at = NULL, voided_by = NULL, void_reason = NULL WHERE id = ?`).run(second.data.document.id);
+  const lateIssue = await call('POST', `/api/documents/${second.data.document.id}/issue`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf' } });
+  assert.equal(lateIssue.status, 409, JSON.stringify(lateIssue.data));
+  assert.match(lateIssue.data.error, /This invoice is void/, 'and even a draft that somehow survived cannot be issued');
+  raw.prepare(`UPDATE documents SET status = 'void' WHERE id = ?`).run(second.data.document.id);
+  // A void quote-invoice frees the quote: it can be raised again, with a new number.
+  const third = await convert(q2.id);
+  assert.equal(third.status, 200, 'a voided invoice no longer holds the quote');
+  assert.notEqual(third.data.invoice_number, second.data.invoice_number, 'and never with the voided number');
+
+  // Numbers are never reused: after a void, the next invoice takes a new
+  // number; a deleted expense or sample does not hand its number on.
+  const last = await call('POST', '/api/invoices', { cookie: shane, body: { customer_id: cust, issue_date: '2031-08-03', items: [{ description: 'Bulk', quantity: 1, unit_price: 10 }] } });
+  assert.equal(last.status, 201, JSON.stringify(last.data));
+  assert.equal((await call('POST', `/api/invoices/${last.data.id}/void`, { cookie: shane })).status, 200);
+  const next = await call('POST', '/api/invoices', { cookie: shane, body: { customer_id: cust, issue_date: '2031-08-03', items: [{ description: 'Bulk', quantity: 1, unit_price: 10 }] } });
+  assert.notEqual(next.data.invoice_number, last.data.invoice_number, 'a voided number is not handed out again');
+  assert.equal(Number(next.data.invoice_number.slice(-4)), Number(last.data.invoice_number.slice(-4)) + 1);
+  const [twinA, twinB] = await Promise.all([
+    call('POST', '/api/invoices', { cookie: shane, body: { customer_id: cust, issue_date: '2031-08-03', items: [{ description: 'Bulk', quantity: 1, unit_price: 10 }] } }),
+    call('POST', '/api/invoices', { cookie: shane, body: { customer_id: cust, issue_date: '2031-08-03', items: [{ description: 'Bulk', quantity: 1, unit_price: 10 }] } }),
+  ]);
+  assert.equal(twinA.status, 201); assert.equal(twinB.status, 201);
+  assert.notEqual(twinA.data.invoice_number, twinB.data.invoice_number, 'two at once get two numbers');
+  const exp1 = await call('POST', '/api/expenses', { cookie: shane, body: { date: '2031-08-03', vendor: 'Gone', category: 'Other Operating', amount: 5, purpose: 'x', site_code: 'CA-STK-01' } });
+  assert.equal(exp1.status, 201, JSON.stringify(exp1.data));
+  assert.equal((await call('DELETE', `/api/expenses/${exp1.data.id}`, { cookie: shane })).status, 200);
+  const exp2 = await call('POST', '/api/expenses', { cookie: shane, body: { date: '2031-08-03', vendor: 'Next', category: 'Other Operating', amount: 5, purpose: 'x', site_code: 'CA-STK-01' } });
+  assert.notEqual(exp2.data.expense_number, exp1.data.expense_number, 'a deleted expense does not hand its number on');
+  const smp1 = await call('POST', '/api/samples', { cookie: andrew, body: { customer_id: cust, mineral_id: bulk.id, quantity_lb: 5, purpose: 'Trial' } });
+  assert.equal(smp1.status, 201, JSON.stringify(smp1.data));
+  assert.equal((await call('DELETE', `/api/samples/${smp1.data.id}`, { cookie: adminC })).status, 200);
+  const smp2 = await call('POST', '/api/samples', { cookie: andrew, body: { customer_id: cust, mineral_id: bulk.id, quantity_lb: 5, purpose: 'Trial' } });
+  assert.notEqual(smp2.data.sample_no, smp1.data.sample_no, 'a deleted sample does not hand its number on');
+  assert.ok(raw.prepare(`SELECT next_seq FROM doc_sequences WHERE doc_type = 'sample:CA-STK-01' AND year = 0`).get().next_seq > 1, 'the counter is kept');
+  // A counter row behind the table (the priming snapshot, or an older Worker
+  // during a rollback) never hands out a number at or below the highest in
+  // use: a gap below it was somebody's once.
+  raw.prepare(`UPDATE doc_sequences SET next_seq = 1 WHERE doc_type = 'invoice' AND year = 2031`).run();
+  const highest = raw.prepare(`SELECT MAX(CAST(substr(invoice_number, -4) AS INTEGER)) AS n FROM invoices WHERE invoice_number LIKE 'INV-2031-%'`).get().n;
+  const afterStale = await call('POST', '/api/invoices', { cookie: shane, body: { customer_id: cust, issue_date: '2031-08-04', items: [{ description: 'Bulk', quantity: 1, unit_price: 10 }] } });
+  assert.equal(afterStale.status, 201, JSON.stringify(afterStale.data));
+  assert.equal(afterStale.data.invoice_number, `INV-2031-${String(highest + 1).padStart(4, '0')}`, 'a stale counter is lifted past the highest number in use');
+  assert.ok(afterStale.queries <= 45, `a stale counter cost ${afterStale.queries} queries`);
+  assert.equal(raw.prepare(`SELECT next_seq FROM doc_sequences WHERE doc_type = 'invoice' AND year = 2031`).get().next_seq, highest + 2);
+  // The number retry is for number collisions only: any other UNIQUE failure
+  // is the caller's to explain, not something to try three more times.
+  {
+    const svc = await import(path.join(workerDir, 'src/services.js'));
+    let tries = 0;
+    await assert.rejects(svc.withDocNumberRetry(async () => { tries++; throw new Error('UNIQUE constraint failed: invoices.quote_document_id'); }), /quote_document_id/);
+    assert.equal(tries, 1, 'one invoice per quote is not retried');
+    tries = 0;
+    await assert.rejects(svc.withDocNumberRetry(async () => { tries++; throw new Error('D1_ERROR: UNIQUE constraint failed: invoices.invoice_number: SQLITE_CONSTRAINT'); }));
+    assert.equal(tries, 4, 'a number collision is retried three times');
+  }
+  // Voiding any other document still takes, and keeps, the reason typed.
+  const q3 = await quoteFor('Voided with a reason');
+  const withReason = await call('POST', `/api/documents/${q3.id}/void`, { cookie: shane, body: { reason: 'Superseded' } });
+  assert.equal(withReason.status, 200, JSON.stringify(withReason.data));
+  assert.equal(withReason.data.status, 'void');
+  assert.equal(withReason.data.void_reason, 'Superseded');
+  // An invoice voided before this change left its issued PDF live. It cannot
+  // be reissued now, and migration 0005 voids it, once, safely twice.
+  raw.prepare(`UPDATE documents SET status = 'issued', voided_at = NULL, voided_by = NULL, void_reason = NULL WHERE id = ?`).run(first.data.document.id);
+  const legacyRevise = await call('POST', `/api/documents/${first.data.document.id}/revise`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf', note: 'again' } });
+  assert.equal(legacyRevise.status, 409, JSON.stringify(legacyRevise.data));
+  assert.match(legacyRevise.data.error, /This invoice is void/);
+  const { readFileSync: readSql } = await import('node:fs');
+  const migration5 = readSql(path.join(workerDir, 'migrations/0005_void_documents_of_void_invoices.sql'), 'utf8');
+  const docStatuses = () => raw.prepare('SELECT id, status, void_reason FROM documents ORDER BY id').all().map((r) => `${r.id}:${r.status}:${r.void_reason || ''}`).join(',');
+  raw.exec(migration5);
+  const legacyDoc = raw.prepare('SELECT status, void_reason FROM documents WHERE id = ?').get(first.data.document.id);
+  assert.equal(legacyDoc.status, 'void', 'the migration voids the document of a void invoice');
+  assert.match(legacyDoc.void_reason, /before its documents went with it/);
+  const afterOnce = docStatuses();
+  raw.exec(migration5);
+  assert.equal(docStatuses(), afterOnce, 'running it again changes nothing');
+  assert.equal(raw.prepare(`SELECT status FROM documents WHERE id = ?`).get(q3.id).status, 'void', 'and it leaves other documents alone');
 }
 
 // A vault upload that fails leaves no issued document without a file.
@@ -2220,7 +2383,7 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
     assert.equal(voided.status, 200, JSON.stringify(voided.data));
     const voidSend = await call('POST', `/api/documents/${invDoc2.data.id}/email`, { cookie: shane, body: { to: 'buyer@geo.example', subject: 'Invoice', message: 'Attached.' } });
     assert.equal(voidSend.status, 409, JSON.stringify(voidSend.data));
-    assert.match(voidSend.data.error, /This invoice is void/);
+    assert.match(voidSend.data.error, /A voided document does not go to customers|This invoice is void/, 'the document went void with its invoice (WP-4b)');
 
     // Attachments: staff on their own expenses only; invoices are a manager's.
     const mine = await call('POST', '/api/expenses', { cookie: andrew, body: { date: '2031-08-07', vendor: 'Crossing', category: 'Other Operating', amount: 9, purpose: 'toll', site_code: 'CA-STK-01' } });

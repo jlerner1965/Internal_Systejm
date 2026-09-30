@@ -210,7 +210,7 @@ export const GUIDES = [
       'Managers: **Export → QB invoices CSV** and **QB payments CSV** are the files for the bookkeeper.',
     ],
     rules: [
-      'A manager can delete an invoice until it has a payment; after that it is voided instead.',
+      'An invoice is never deleted. A wrong one is voided (**Void** on the invoice, before any payment is recorded): it keeps its number, which is never used again, and its PDF is voided with it — nothing can be generated or emailed for it. Raise a new one.',
       'Money is kept to the cent: each line is rounded to the cent, the total is their sum, and an invoice is paid once its payments cover that (half a cent either way is settled). An invoice must come to more than $0.',
       'Files on an invoice — **Attach photo / PDF** — are a manager’s to add; staff attach receipts to their own expenses.',
     ],
@@ -392,8 +392,8 @@ export const guideFor = (pathname) => {
 export const FIXES = [
   ['A wrong expense', 'Open it and **Edit** the figure. A manager can delete an entry outright; you can delete your own drafts.'],
   ['A wrong payment', 'A manager deletes it — it has its own Delete on the invoice.'],
-  ['A wrong invoice', 'A manager deletes it until it has a payment. After that, it is voided instead.'],
-  ['A wrong document', 'A manager voids it, with a reason. It keeps its number and stays in the list.'],
+  ['A wrong invoice', 'A manager voids it (**Void** on the invoice, before any payment is recorded). It keeps its number, which is never reused, and its PDF is voided with it; raise a new one.'],
+  ['A wrong document', 'A manager voids it, with a reason. It keeps its number and stays in the list. An invoice’s PDF is the exception: void the invoice itself on Invoices.'],
   ['A wrong budget figure', 'Type the right number and say why in its note, or set it back to Needs a number.'],
   ['A wrong website or ad figure', 'Anyone can **Edit** that month and type the right number. A manager can delete a month entered by mistake.'],
 ];

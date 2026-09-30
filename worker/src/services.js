@@ -29,14 +29,62 @@ export async function nextDocNumber(prefix, table, column, dateStr) {
   return `${prefix}-${year}-${String(seq).padStart(4, '0')}`;
 }
 
-// Two simultaneous writers can compute the same number; retry on the UNIQUE
-// collision instead of failing the request.
+// ---- numbers that are never reused (WP-4b, DATA-5) ---------------------------
+// INV, EXP and SMP numbers come from doc_sequences, the counter the documents
+// module already keeps, not from "highest so far + 1": a voided invoice, or a
+// deleted expense or sample, never hands its number to the next one, and a
+// customer can never hold two different documents with one number. The counter
+// is seeded from the highest number in the table the first time a key is used,
+// so existing numbers continue; if the table has since gone past it (an older
+// Worker during a rollback), the counter skips what is taken. The claim is a
+// compare-and-swap: two simultaneous allocations cannot get the same number.
+async function allocateNumber({ key, year, table, column, prefix }) {
+  const format = (seq) => `${prefix}${String(seq).padStart(4, '0')}`;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    // The highest number in use, read every time: a counter row can sit behind
+    // the table (the snapshot the documents module primed from, or an older
+    // Worker allocating "highest + 1" during a rollback), and a number below
+    // the table's highest was somebody's once even if it is free now.
+    const used = await get(`SELECT MAX(CAST(substr(${column}, -4) AS INTEGER)) AS maxSeq FROM ${table} WHERE ${column} LIKE ?`, `${prefix}%`);
+    const floor = (used?.maxSeq || 0) + 1;
+    let row = await get('SELECT next_seq FROM doc_sequences WHERE doc_type = ? AND year = ?', key, year);
+    if (!row) {
+      await run('INSERT OR IGNORE INTO doc_sequences (doc_type, year, next_seq) VALUES (?, ?, ?)', key, year, floor);
+      row = await get('SELECT next_seq FROM doc_sequences WHERE doc_type = ? AND year = ?', key, year);
+      if (!row) continue;
+    }
+    const read = row.next_seq;
+    let seq = Math.max(read, floor);
+    while (await get(`SELECT 1 AS x FROM ${table} WHERE ${column} = ?`, format(seq))) seq++;
+    const claimed = await run(
+      'UPDATE doc_sequences SET next_seq = ? WHERE doc_type = ? AND year = ? AND next_seq = ?',
+      seq + 1, key, year, read
+    );
+    if (claimed.changes === 1) return format(seq);
+  }
+  throw new Error(`Could not allocate a ${prefix} number after 5 attempts`);
+}
+// The 'invoice' key per year is the one the documents module primes from the
+// invoices table (server/src/schema.js primeDocSequences), so both agree.
+export const nextInvoiceNumber = (dateStr) => {
+  const year = String(dateStr).slice(0, 4);
+  return allocateNumber({ key: 'invoice', year: Number(year), table: 'invoices', column: 'invoice_number', prefix: `INV-${year}-` });
+};
+export const nextExpenseNumber = (dateStr) => {
+  const year = String(dateStr).slice(0, 4);
+  return allocateNumber({ key: 'expense', year: Number(year), table: 'expenses', column: 'expense_number', prefix: `EXP-${year}-` });
+};
+
+// Two simultaneous writers can compute the same number; retry on that UNIQUE
+// collision, and only that one, instead of failing the request. Any other
+// UNIQUE failure (one invoice per quote, say) is the caller's to explain.
+export const NUMBER_COLLISION = /UNIQUE constraint failed: \w+\.(invoice_number|expense_number|sample_no|order_number|shipment_number)\b/;
 export async function withDocNumberRetry(fn) {
   for (let attempt = 0; ; attempt++) {
     try {
       return await fn();
     } catch (err) {
-      if (attempt < 3 && /UNIQUE constraint/.test(String(err?.message))) continue;
+      if (attempt < 3 && NUMBER_COLLISION.test(String(err?.message))) continue;
       throw err;
     }
   }
@@ -246,7 +294,7 @@ export async function createInvoiceFromOrder(orderId, { issue_date, due_date, no
   }));
   assertBillable(lines);
   return withDocNumberRetry(async () => {
-    const number = await nextDocNumber('INV', 'invoices', 'invoice_number', issue_date);
+    const number = await nextInvoiceNumber(issue_date);
     // The invoice and its lines in one batch: no invoice without lines, ever.
     const [made] = await batch([
       {
@@ -593,7 +641,7 @@ export function isLateSubmission(expenseDate, submittedISO) {
 // placeholder whose figures are still to come.
 export async function createExpense(e, userId, { draft = false } = {}) {
   return withDocNumberRetry(async () => {
-    const number = await nextDocNumber('EXP', 'expenses', 'expense_number', e.date);
+    const number = await nextExpenseNumber(e.date);
     const submittedAt = draft ? null : new Date().toISOString().replace('T', ' ').slice(0, 19);
     const r = await run(
       `INSERT INTO expenses (expense_number, date, vendor, category, amount, is_capital, purpose, site_code, receipt_ref, source_status, status, submitted_by, submitted_at, late_submission)
@@ -1001,14 +1049,10 @@ export function sampleDeduction(mineral, quantityLb, lbPerTon = LB_PER_TONNE) {
 }
 
 // SMP-<site_code>-<sequence>, one sequence per site: SMP-CA-STK-01-0001, …
-export async function nextSampleNumber(siteCode) {
-  const prefix = `SMP-${siteCode}`;
-  const row = await get(
-    `SELECT MAX(CAST(substr(sample_no, -4) AS INTEGER)) AS maxSeq FROM samples WHERE sample_no LIKE ?`,
-    `${prefix}-%`
-  );
-  return `${prefix}-${String((row?.maxSeq || 0) + 1).padStart(4, '0')}`;
-}
+// No year in the number, so the counter's year is 0 (the documents module's
+// convention for a sequence that never restarts).
+export const nextSampleNumber = (siteCode) =>
+  allocateNumber({ key: `sample:${siteCode}`, year: 0, table: 'samples', column: 'sample_no', prefix: `SMP-${siteCode}-` });
 
 export function sampleFlags(sample, nowMs = Date.now()) {
   // Days since California's day began on that date (a date, or the day a UTC
