@@ -3717,10 +3717,10 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
 }
 
 // ---- Budgets: one fixed amount a category, every month (James, 30 Sep 2026) ----
-// Migration 0008 starts each site and category from its latest monthly figure
-// (a real one, up to this month; else the earliest ahead), once; the budget
-// is then the same in every month until a manager changes it, and every
-// change is kept.
+// Migration 0008 starts each site and category from its figure now (the
+// latest month up to this one, else the earliest ahead; "Needs a number"
+// there is no budget), once; the budget is then the same in every month
+// until a manager changes it, and every change is kept.
 {
   const m8 = fs.readFileSync(path.join(workerDir, 'migrations/0008_fixed_budgets.sql'), 'utf8');
   const { today, addDays } = await import(path.join(workerDir, 'src/validate.js'));
@@ -3731,20 +3731,22 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   const monthly = raw.prepare('INSERT INTO budgets (site_code, category, month, amount, source_status) VALUES (?, ?, ?, ?, ?)');
   monthly.run(SITE, 'Marketing', monthAt(-2), 900, 'confirmed');
   monthly.run(SITE, 'Marketing', monthAt(-1), 1200, 'estimate');
-  monthly.run(SITE, 'Marketing', monthAt(1), 5000, 'confirmed');
+  monthly.run(SITE, 'Marketing', monthAt(2), 5000, 'confirmed');
   monthly.run(SITE, 'Equipment', monthAt(3), 8000, 'confirmed');
   monthly.run(SITE, 'Equipment', monthAt(2), 7000, 'confirmed');
-  monthly.run(SITE, 'Travel & Entertainment', monthAt(0), 0, 'needs_number');
+  monthly.run(SITE, 'Travel & Entertainment', monthAt(-3), 400, 'confirmed');
+  monthly.run(SITE, 'Travel & Entertainment', monthAt(-1), 0, 'needs_number');
   monthly.run(SITE, 'Other Operating', monthAt(0), 0, 'confirmed');
   raw.exec(m8);
   raw.exec(m8);
   const fixedNow = () => Object.fromEntries(raw.prepare('SELECT category, amount FROM fixed_budgets WHERE site_code = ?').all(SITE).map((r) => [r.category, r.amount]));
   assert.deepEqual(fixedNow(), { Marketing: 1200, Equipment: 7000, 'Other Operating': 0 },
-    'the latest real figure up to now; else the earliest ahead; a placeholder is no budget; a real zero is one');
+    'the latest figure up to now; else the earliest ahead; "Needs a number" there is no budget (an older figure is not brought back); a real zero is one');
   const changesOf = () => raw.prepare('SELECT category, amount, source, changed_by FROM budget_changes WHERE site_code = ? ORDER BY id').all(SITE).map((r) => ({ ...r }));
   assert.equal(changesOf().length, 3, 'each history begun once, run twice');
   assert.ok(changesOf().every((c) => c.source === 'monthly budgets'));
-  assert.equal(raw.prepare('SELECT COUNT(*) c FROM budgets WHERE site_code = ?').get(SITE).c, 7, 'the monthly rows are kept');
+  assert.equal(raw.prepare('SELECT COUNT(*) c FROM budgets WHERE site_code = ?').get(SITE).c, 8, 'the monthly rows are kept');
+  assert.ok(raw.prepare(`SELECT COUNT(*) c FROM fixed_budgets WHERE site_code = 'CA-STK-01'`).get().c > 0, 'a seeded database has its fixed budgets too');
 
   // The same budget in every month.
   for (const n of [-6, 0, 9]) {
@@ -3770,6 +3772,13 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   assert.deepEqual([set.data.budget, set.data.enforced, set.data.updated_by_name], [1500, true, raw.prepare(`SELECT full_name FROM users WHERE username = 'shane'`).get().full_name]);
   assert.equal((await setIt(shane, { category: 'Marketing', amount: 1500 })).status, 200);
   assert.equal(changesOf().length, 4, 'an unchanged amount writes nothing');
+  // Spend over a budget needs an admin's approval; with no budget, nothing is over.
+  const { effectiveRequirement } = await import(path.join(workerDir, 'src/services.js'));
+  const reqFor = (category, amount) => runWithEnv(env, () => effectiveRequirement({ site_code: SITE, category, amount, date: `${thisMonth}-10`, vendor: 'Budget test', status: 'pending', is_capital: 0 }));
+  assert.equal((await reqFor('Marketing', 1400)).overBudget, false);
+  const over = await reqFor('Marketing', 1600);
+  assert.deepEqual([over.overBudget, over.minAdmin >= 1], [true, true], 'over the fixed amount');
+  assert.equal((await reqFor('Travel & Entertainment', 90000)).overBudget, false, 'no budget, nothing to be over');
   assert.equal((await setIt(shane, { category: 'Equipment', amount: null })).status, 200);
   assert.deepEqual(fixedNow(), { Marketing: 1500, 'Other Operating': 0 });
   assert.deepEqual(changesOf().slice(-2).map((c) => [c.category, c.amount, c.source]), [['Marketing', 1500, 'app'], ['Equipment', null, 'app']]);

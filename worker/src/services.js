@@ -966,7 +966,7 @@ export async function paymentScheduleData(siteCode, month) {
 // equipment schedule and a zero obligation. It starts with no budgets (no
 // cap) until a manager sets them on Expenses & Budgets. Everything else is
 // editable afterwards from the Plan screen.
-export async function bootstrapSite({ name, code, location, manager_name, notes }, month) {
+export async function bootstrapSite({ name, code, location, manager_name, notes }) {
   if (await get('SELECT id FROM mine_sites WHERE code = ?', code)) {
     throw new ApiError(409, `Site code ${code} is already in use`);
   }

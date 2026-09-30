@@ -130,6 +130,6 @@ mark if only that was wrong.
 
 Admin → Sites → **New site (full setup)**: name it, give it a site code
 (like `CA-STK-01`), done. That creates its plan inputs (all "Needs a
-number"), zero budgets (warning until set), an empty equipment schedule and
-markets table. Expenses can be submitted against the new site code
+number"), an empty equipment schedule and markets table. It starts with no
+budgets: a manager sets them under Expenses & Budgets → **Set budgets**. Expenses can be submitted against the new site code
 immediately; every report and export filters by that code.

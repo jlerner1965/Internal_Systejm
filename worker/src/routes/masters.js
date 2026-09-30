@@ -176,7 +176,6 @@ export const sites = crudRouter({
 // against the new site code immediately.
 sites.post('/bootstrap', requireRole('admin'), async (c) => {
   const svc = await import('../services.js');
-  const { today } = await import('../validate.js');
   const b = await readBody(c);
   if (!isStr(b.name)) throw badReq('Name is required');
   if (!isStr(b.code)) throw badReq('Site code is required (e.g. TX-HOU-01)');
@@ -189,8 +188,7 @@ sites.post('/bootstrap', requireRole('admin'), async (c) => {
       location: b.location?.trim(),
       manager_name: b.manager_name?.trim(),
       notes: b.notes?.trim(),
-    },
-    today().slice(0, 7)
+    }
   );
   return c.json(await get('SELECT * FROM mine_sites WHERE id = ?', id), 201);
 });

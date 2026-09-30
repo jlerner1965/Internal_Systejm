@@ -46,7 +46,7 @@ function BudgetMeters({ budgets }) {
         const state = !b.enforced ? 'ok' : over ? 'over' : b.spent > b.budget * 0.85 ? 'warn' : 'ok';
         return (
           <div className="budget-cell" key={b.category}
-            title={b.updated_at ? `Budget set ${fmtDate(b.updated_at)}${b.updated_by_name ? ` by ${personName(b.updated_by_name)}` : ''}` : undefined}>
+            title={b.updated_by_name ? `Budget set ${fmtDate(b.updated_at)} by ${personName(b.updated_by_name)}` : b.updated_at ? 'Carried over from the monthly budgets' : undefined}>
             <div className="budget-head">
               <span className="t">{b.category}</span>
               {over && <Badge kind="danger">over budget</Badge>}
@@ -103,9 +103,9 @@ function BudgetsModal({ site, budgets, onClose, onSaved }) {
       {error && <div className="form-error">{error}</div>}
       {history && history.length > 0 && (
         <details className="budget-history">
-          <summary>Changes ({history.length})</summary>
+          <summary>Changes ({history.length === 50 ? 'the latest 50' : history.length})</summary>
           <ul>
-            {history.slice(0, 30).map((h) => (
+            {history.map((h) => (
               <li key={h.id}>
                 <span className="dim nowrap">{fmtDate(h.changed_at)}</span> {h.category}: {h.amount === null ? 'budget taken off' : fmtMoney(h.amount)}
                 <span className="dim">{h.source === 'monthly budgets' ? ' — from the monthly budgets' : h.source === 'import' ? ' — imported' : ''}{h.changed_by_name ? ` · ${personName(h.changed_by_name)}` : ''}</span>

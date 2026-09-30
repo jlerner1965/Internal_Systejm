@@ -32,6 +32,11 @@ const seeded = maybeSeed();
 // The document register's invoice sequence has to clear the numbers the seed
 // just minted, or a fresh D1 could hand out a number the demo data already uses.
 primeDocSequences(db);
+// Budgets are one fixed amount a category now (migration 0008); the seed still
+// writes the old monthly rows, so start the fixed ones from them, as the live
+// database did. The migration is marked as run in a seeded database, so it
+// has to happen here.
+db.exec(fs.readFileSync(path.join(workerDir, 'migrations', '0008_fixed_budgets.sql'), 'utf8'));
 
 // ---- re-hash passwords into the Workers PBKDF2 format -----------------------
 const ITERATIONS = 40000;
@@ -64,7 +69,7 @@ const TABLES = [
   'users', 'minerals', 'warehouses', 'mine_sites', 'customers', 'equipment',
   'maintenance_logs', 'stock_movements', 'production_records', 'orders',
   'order_items', 'invoices', 'invoice_items', 'payments', 'shipments',
-  'expenses', 'expense_approvals', 'budgets',
+  'expenses', 'expense_approvals', 'budgets', 'fixed_budgets', 'budget_changes',
   'site_inputs', 'site_markets', 'equipment_schedule', 'site_obligations',
   'contacts', 'samples', 'sample_documents', 'sample_followups',
   // Documents module. brand_config leads: documents.brand_version references

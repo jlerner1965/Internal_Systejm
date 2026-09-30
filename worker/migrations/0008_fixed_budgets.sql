@@ -3,12 +3,13 @@
 -- manager changes it. The tables are made here as well as in the schema,
 -- because migrations run before the schema step.
 --
--- Each site and category starts from the figure it had most recently: its
--- latest month up to this one that held a real number (not "Needs a number"),
--- or else its earliest month ahead. The monthly rows in budgets are left as
--- they are, unread from now on. Every fixed amount starts its history here.
--- Safe to run again: an amount already set, or a history already begun, is
--- left alone.
+-- Each site and category starts from the figure it has now: its latest month
+-- up to this one, or else its earliest month ahead. If that month says "Needs
+-- a number", the category starts with no budget (an older figure is not
+-- brought back). "This month" is California's: UTC less eight hours is never
+-- ahead of it. The monthly rows in budgets are left as they are, unread from
+-- now on. Every fixed amount starts its history here. Safe to run again: an
+-- amount already set, or a history already begun, is left alone.
 CREATE TABLE IF NOT EXISTS fixed_budgets (
   site_code TEXT NOT NULL,
   category TEXT NOT NULL,
@@ -30,16 +31,15 @@ CREATE INDEX IF NOT EXISTS idx_budget_changes ON budget_changes(site_code, categ
 
 INSERT INTO fixed_budgets (site_code, category, amount)
 SELECT site_code, category, amount FROM (
-  SELECT site_code, category, amount,
+  SELECT site_code, category, amount, source_status,
          ROW_NUMBER() OVER (
            PARTITION BY site_code, category
-           ORDER BY CASE WHEN month <= strftime('%Y-%m', 'now') THEN 0 ELSE 1 END,
-                    CASE WHEN month <= strftime('%Y-%m', 'now') THEN month END DESC,
+           ORDER BY CASE WHEN month <= strftime('%Y-%m', 'now', '-8 hours') THEN 0 ELSE 1 END,
+                    CASE WHEN month <= strftime('%Y-%m', 'now', '-8 hours') THEN month END DESC,
                     month
          ) AS n
     FROM budgets
-   WHERE source_status != 'needs_number' AND amount >= 0
-) WHERE n = 1
+) WHERE n = 1 AND source_status != 'needs_number' AND amount >= 0
 ON CONFLICT (site_code, category) DO NOTHING;
 
 INSERT INTO budget_changes (site_code, category, amount, source)

@@ -54,8 +54,8 @@ function SiteForm({ initial, onClose, onSaved }) {
 
 // Admin action for opening a site under the transferable site model: one form
 // creates the site record plus blank site inputs (all "Needs a number"), an
-// empty markets table, zero budgets that warn until an admin sets them, and
-// an empty equipment schedule. Expenses can be submitted against the new
+// empty markets table and an empty equipment schedule. It starts with no
+// budgets: a manager sets them under Expenses & Budgets. Expenses can be submitted against the new
 // site code immediately.
 function NewSiteModal({ onClose, onSaved }) {
   const [form, setForm] = useState({ name: '', code: '', location: '', manager_name: '', notes: '' });
@@ -77,8 +77,8 @@ function NewSiteModal({ onClose, onSaved }) {
     <Modal title="New site (full setup)" onClose={onClose}>
       <p className="dim" style={{ fontSize: 12.5, marginTop: 0 }}>
         Creates the site with everything the modules expect: blank site inputs (all “Needs a number”), an empty markets
-        table, zero budgets that warn until an admin sets them, and an empty equipment schedule. The site code is
-        required, unique, and goes on every expense, budget, plan row and export.
+        table and an empty equipment schedule. It starts with no budgets: a manager sets them under Expenses &amp; Budgets
+        (Set budgets). The site code is required, unique, and goes on every expense, budget, plan row and export.
       </p>
       <form onSubmit={submit}>
         <div className="form-grid">

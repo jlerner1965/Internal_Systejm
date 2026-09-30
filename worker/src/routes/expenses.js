@@ -197,7 +197,7 @@ budgets.get('/history', async (c) => {
   return c.json(await all(
     `SELECT b.id, b.category, b.amount, b.source, b.changed_at, u.full_name AS changed_by_name
        FROM budget_changes b LEFT JOIN users u ON u.id = b.changed_by
-      WHERE b.site_code = ? ORDER BY b.id DESC LIMIT 200`, site
+      WHERE b.site_code = ? ORDER BY b.id DESC LIMIT 50`, site
   ));
 });
 
