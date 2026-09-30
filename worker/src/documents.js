@@ -773,7 +773,9 @@ export async function emailDocument(id, body, user) {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id, JSON.stringify(to), cc.length ? JSON.stringify(cc) : null, subject, message, latest.version, sent ? 'sent' : 'failed', result.error ?? null, user.id
   );
-  if (!sent) throw new ApiError(502, `The mail service did not take it, so nothing went: ${result.error || 'no reason given'}`);
+  // The send log above holds it: a refusal of the mail service's, often one
+  // address, not a fault of the server's to raise as "Something failed".
+  if (!sent) throw Object.assign(new ApiError(502, `The mail service did not take it, so nothing went: ${result.error || 'no reason given'}`), { recordedElsewhere: true });
   if (doc.customer_id) {
     await addActivity(doc.customer_id, {
       kind: 'email', summary: `Emailed ${TYPE_WORDS[doc.doc_type] || 'document'} ${doc.doc_number || doc.title} to ${to.join(', ')} — “${subject}”`,

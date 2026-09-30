@@ -42,7 +42,9 @@ export const BACKUP_TABLES = [
 // ads_search_terms is replaced by every Google Ads sync; lead_nudges only
 // spaces out the going-cold reminders; connection_keys
 // holds the keys for outside services, which never leave in a download
-// (keys.js).
+// (keys.js); error_log and job_runs are the system's own recent history of
+// errors and scheduled runs (problems.js), which a restored system starts
+// afresh.
 export const NOT_IN_BACKUP = ['attachments', 'sample_documents', 'login_attempts', 'notifications', 'web_daily', 'web_pages', 'sync_runs', 'connection_keys', 'inbox_items', 'ads_search_terms', 'lead_nudges', 'error_log', 'job_runs'];
 
 // The export comes in parts of at most PART_SIZE tables — one query per

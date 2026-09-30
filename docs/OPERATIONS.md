@@ -9,9 +9,10 @@ Cloudflare** GitHub Action.
 ## What runs by itself
 
 The Worker's hourly cron (`worker/wrangler.toml`) gives each job an hour of its
-own, because D1 allows 50 queries per invocation on the Free plan
-(`worker/src/morning.js`). California is 7 hours behind UTC in summer, 8 in
-winter.
+own (`worker/src/morning.js`); the smoke test holds each hour to 45 database
+queries, well under the Workers Paid plan's 1,000. Each job's run is recorded,
+a failing one never stops the next, and Settings → Setup shows *Every nightly
+job ran*. California is 7 hours behind UTC in summer, 8 in winter.
 
 | UTC | California (summer) | What | Where to see it |
 |---|---|---|---|
@@ -21,6 +22,9 @@ winter.
 | 15:00 | 8am | Morning digest to each person who wants it | Settings → Notify → the log |
 | 16:00 | 9am | Going-cold nudges to lead owners | Each owner's Inbox |
 | 21:00 | 2pm | Notifications sweep again | Settings → Notify → the log |
+| 00:00 | 5pm | Housekeeping: the error log keeps its newest 1,000 rows | Settings → Setup |
+| every hour | | The sign-in counters' prune; the count of website enquiries past the hourly cap; last, the problems check, which emails "Something failed" at most once an hour | Settings → Setup |
+| 16:00 | 9am | The optional heartbeat, after the going-cold nudges, only if every job of the last day ran | Your outside monitor |
 
 Three things run outside the Worker:
 
@@ -67,11 +71,20 @@ there. Managers see the steps left in **Needs you** on the dashboard.
   a backup by hand on Settings → Users & Access until a night passes cleanly.
   *The hourly jobs have not run since …*: Cloudflare → Workers & Pages →
   aragocor → Settings → Trigger events must show the cron `0 * * * *`.
-- **An outside monitor.** Set `HEARTBEAT_URL` in `worker/wrangler.toml`
-  (a pull request) to a check at Healthchecks.io, Better Stack or the like: the
-  system calls it once a day after the night's jobs, only when none failed, so
-  the monitor alerts when it stops hearing from the system. Pair it with an
-  uptime check on `/api/health`, which answers 503 when the database is down.
+- **An outside monitor.** Give the Worker a `HEARTBEAT_URL` pointing at a check
+  at Healthchecks.io, Better Stack or the like, with a period of 1 day and a
+  grace of 2 hours. The system calls it at 16:00 UTC after the night's jobs,
+  only when every job of the last day ran and none failed, so the monitor
+  alerts when it stops hearing from the system: the jobs stopping altogether is
+  the one thing "Something failed" cannot email about. Set it as a secret in
+  Cloudflare (Workers & Pages → aragocor → Settings → Variables and Secrets):
+  anyone who reads the address can keep the check green, so it is better kept
+  out of the repository. Pair it with an uptime check on `/api/health`, which
+  answers 503 when the database is down.
+- **"Something failed" is too much for someone.** Untick it for that person on
+  Settings → Notifications. Migration 0006 ticked it for everyone who heard
+  about anything; the email is technical (a path and an error), meant for
+  whoever looks after the system.
 - **"Google Ads has stopped syncing"**, by email or on the Ads page. Open
   Google Ads → Tools → Bulk actions → Scripts and read the script's log. Most
   often its authorization has lapsed: open the script and press Authorize.
@@ -96,7 +109,7 @@ there. Managers see the steps left in **Needs you** on the dashboard.
   project ids are checked too (`WEBSITE_OIDC_OWNER_ID`,
   `WEBSITE_OIDC_PROJECT_IDS`); a rename keeps them, and only a move to another
   team or project needs them set. Setup turns *Website leads arrive* amber when
-  the morning check has not come in for two days. A preview deployment's form
+  the morning check has not come in for 26 hours. A preview deployment's form
   never arrives, on purpose — unless `INTERNAL_LEADS_KEY` is still set on Vercel
   for Preview, where any branch's code can read it: delete it and press **New
   key** (Setup warns until both are done). Leads from other form tools use the

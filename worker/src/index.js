@@ -150,12 +150,14 @@ app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));
 // keep a fallback for completeness.
 app.notFound((c) => (c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : c.text('Not found', 404)));
 
-// An unexpected error, or a refusal of the server's own (500 and up), is
+// An unexpected error, or a refusal of the server's own at 500 and up, is
 // written to error_log (problems.js) as well as the console: the method, the
 // path without its query string, the status and the message, never the body.
+// A refusal another log already holds (a customer address the mail service
+// would not take, in the send log) is not a server fault and is not recorded.
 app.onError(async (err, c) => {
   const status = err instanceof ApiError ? err.status : 500;
-  if (status >= 500) {
+  if (status >= 500 && !err.recordedElsewhere) {
     console.error(err);
     await recordError({ method: c.req.method, path: new URL(c.req.url).pathname, status, message: err?.message || String(err) });
   }
@@ -163,8 +165,20 @@ app.onError(async (err, c) => {
   return c.json({ error: 'Internal server error' }, 500);
 });
 
+// Hono hands onError only what was thrown as an Error; anything else thrown
+// would escape to Cloudflare's own error page, unrecorded. Caught here too.
+async function handle(request, env, ctx) {
+  try {
+    return await app.fetch(request, env, ctx);
+  } catch (err) {
+    console.error(err);
+    await recordError({ method: request.method, path: new URL(request.url).pathname, status: 500, message: err?.message || String(err) });
+    return Response.json({ error: 'Internal server error' }, { status: 500 });
+  }
+}
+
 export default {
-  fetch: (request, env, ctx) => runWithEnv(env, () => app.fetch(request, env, ctx)),
+  fetch: (request, env, ctx) => runWithEnv(env, () => handle(request, env, ctx)),
   // The hourly cron (wrangler.toml) gives each morning job an hour of its
   // own, because D1 allows 50 queries per invocation on the Free plan: the
   // notifications sweep, the Google Analytics pull, the digest, which lands

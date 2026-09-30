@@ -809,6 +809,10 @@ CREATE TABLE IF NOT EXISTS job_runs (
   message TEXT
 );
 CREATE INDEX IF NOT EXISTS job_runs_finished_at ON job_runs(finished_at);
+-- Each job's latest run (Setup, the heartbeat, the missed-run check), and the
+-- failures alone (the hourly problems check).
+CREATE INDEX IF NOT EXISTS job_runs_job_finished ON job_runs(job, finished_at);
+CREATE INDEX IF NOT EXISTS job_runs_failed ON job_runs(finished_at) WHERE ok = 0;
 
 -- ---- Google Ads, connected (ads.js) ------------------------------------------
 -- A script in the Google Ads account (Marketing → Google Ads shows it) sends

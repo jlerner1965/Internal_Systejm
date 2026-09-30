@@ -1,6 +1,7 @@
 // Setup — the Worker port of server/src/setup.js: the same checks and words
-// (composeSetup is the server's, line for line), the facts read from D1 and
-// R2 at once.
+// (composeSetup is the server's, line for line, apart from WP-7's two checks
+// and its shorter website silence; server/test/setup.test.js holds the rest
+// the same), the facts read from D1 and R2 at once.
 import * as keys from './keys.js';
 import * as notify from './notify.js';
 import * as ga4 from './ga4.js';
@@ -190,7 +191,8 @@ export function composeSetup(f) {
     at: errs.n ? errs.latestAt : null, at_label: 'latest',
   });
   const jobs = f.jobs || { runs: [] };
-  const failed = jobs.runs.filter((r) => r.failed > 0);
+  // The job that failed most recently first.
+  const failed = jobs.runs.filter((r) => r.failed > 0).sort((a, b) => String(b.failedAt).localeCompare(String(a.failedAt)));
   const stale = jobs.lastAt && hoursSince(jobs.lastAt) > 2;
   const settled = jobs.firstAt && hoursSince(jobs.firstAt) > 25;
   const missing = settled ? DAILY_JOBS.filter((j) => !jobs.runs.some((r) => r.job === j)) : [];
@@ -202,7 +204,7 @@ export function composeSetup(f) {
         : stale ? `The hourly jobs have not run since ${String(jobs.lastAt).slice(0, 16)} UTC`
           : missing.length ? `${missing.map(jobLabel).join(', ')} did not run in the last day`
             : 'Every job of the last day ran, and the hourly ones are running',
-    how: failed.length ? 'jobs_failed' : stale ? 'jobs_stopped' : 'jobs',
+    how: failed.length ? 'jobs_failed' : stale ? 'jobs_stopped' : missing.length ? 'jobs_missing' : 'jobs',
     at: jobs.lastAt, at_label: 'last run',
   });
 
@@ -274,9 +276,11 @@ const ERRORS_SQL = `SELECT COUNT(*) AS n, MAX(at) AS latest_at,
     (SELECT method || ' ' || path || ' — ' || IFNULL(message, '') FROM error_log WHERE at >= datetime('now', '-1 day') ORDER BY id DESC LIMIT 1) AS latest
   FROM error_log WHERE at >= datetime('now', '-1 day')`;
 const JOBS_SQL = `SELECT job, MAX(finished_at) AS last_at, SUM(ok = 0 AND finished_at >= datetime('now', '-1 day')) AS failed,
+    MAX(CASE WHEN ok = 0 THEN finished_at END) AS failed_at,
     (SELECT f.message FROM job_runs f WHERE f.job = j.job AND f.ok = 0 AND f.finished_at >= datetime('now', '-1 day') ORDER BY f.id DESC LIMIT 1) AS failure
   FROM job_runs j WHERE finished_at >= datetime('now', '-25 hours') GROUP BY job`;
-const JOBS_SPAN_SQL = 'SELECT MIN(finished_at) AS first_at, MAX(finished_at) AS last_at FROM job_runs';
+// Two scalar reads, so each is one step down the index rather than a scan.
+const JOBS_SPAN_SQL = 'SELECT (SELECT MIN(finished_at) FROM job_runs) AS first_at, (SELECT MAX(finished_at) FROM job_runs) AS last_at';
 
 export async function setupStatus(user) {
   const [lastMail, lastSent, mailKey, sender, recipients, inbound, ga, adsStatus, stored, team, marks, chat, me, errors, jobRuns, jobSpan] = await Promise.all([
@@ -312,7 +316,7 @@ export async function setupStatus(user) {
     chat,
     myEmail: me?.email || null,
     errors: { n: errors?.n || 0, latest: errors?.latest || null, latestAt: errors?.latest_at || null },
-    jobs: { runs: jobRuns.map((r) => ({ job: r.job, lastAt: r.last_at, failed: r.failed || 0, failure: r.failure })), firstAt: jobSpan?.first_at || null, lastAt: jobSpan?.last_at || null },
+    jobs: { runs: jobRuns.map((r) => ({ job: r.job, lastAt: r.last_at, failed: r.failed || 0, failedAt: r.failed_at, failure: r.failure })), firstAt: jobSpan?.first_at || null, lastAt: jobSpan?.last_at || null },
     today: today(),
   });
 }

@@ -268,7 +268,7 @@ nothing sent with the key alone speaks for it.
 (comma-separated) change who is trusted by name; `WEBSITE_OIDC_OWNER_ID` and
 `WEBSITE_OIDC_PROJECT_IDS` by the team and project ids, which a rename keeps
 and nobody else can take. Setup also warns when the website's morning check
-has not come in for two days. Any other form tool that can send a
+has not come in for 26 hours. Any other form tool that can send a
 web request uses the key shown on Settings → Notify, sent as the
 `X-Inbound-Key` header (never in the URL or the body), which can be rotated on
 the page; the body is read only once the caller is known, and up to 64 KB.

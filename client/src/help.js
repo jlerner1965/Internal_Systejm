@@ -333,7 +333,7 @@ export const GUIDES = [
     title: 'Notifications',
     summary: 'Who hears about what. Nothing in the system waits for an approval: when something happens that someone asked to hear about, they get an email.',
     steps: [
-      'Managers: **Add a person** — their name and email, then tick what they want to hear about: new leads, sample requests, quotes sent or accepted, spend over the review figure, ad spend past budget, invoices past due, domains about to lapse, and **Something failed** (server errors or a nightly job, at most once an hour; on for everyone unless unticked).',
+      'Managers: **Add a person** — their name and email, then tick what they want to hear about: new leads, sample requests, quotes sent or accepted, spend over the review figure, ad spend past budget, invoices past due, domains about to lapse, and **Something failed** (server errors or a nightly job, at most once an hour; ticked for everyone who hears about anything, unless unticked).',
       'Set the **spend review figure** — spend logged at or over it emails whoever ticked it. It is a heads-up, not a gate.',
       '**Finance copy of customer emails** — an address that is blind-copied on every document a manager emails to a customer. Leave it empty for none.',
       'Managers, once: connect mail. At resend.com → API Keys (the account the website’s form already uses), create a key with Sending access, paste it into **Mail service** and **Save key**. It is kept on the server and never shown again; **Remove key** takes it out.',
@@ -359,7 +359,7 @@ export const GUIDES = [
     ],
     rules: [
       'A step can turn amber after it was done — the last email failed, the Google Ads or Google Analytics script stopped, a conversion action was renamed. The page says what changed; managers see it in **Needs you** too.',
-      'Two steps watch the system itself: **No server errors in the last 24 hours** and **Every nightly job ran** (the digest, the sweeps, the backups and the rest). Either turning amber also emails whoever ticked “Something failed” on Settings → Notifications, at most once an hour.',
+      'Two steps watch the system itself: **No server errors in the last 24 hours** and **Every nightly job ran** (the digest, the sweeps, the backups and the rest). A server error, a job that failed or one that did not run at its time also emails whoever ticked “Something failed” on Settings → Notifications, at most once an hour. The hourly jobs stopping altogether shows only here: nothing is left running to send the email.',
       'The Google Ads script also sets the account up and checks it for the launch checklist: it makes any of the four conversion actions that are missing, by their exact names, and turns auto-tagging on — never changing what is already there.',
     ],
   },

@@ -62,11 +62,12 @@ APP_URL = "https://aragocor.jameslerner7.workers.dev"
 # Workers Paid plan's CPU allowance covers it; hashes made with fewer are
 # replaced on the next sign-in.
 PBKDF2_ITERATIONS = "100000"
-# Optional (WP-7): a monitor outside Cloudflare (Healthchecks.io, Better Stack
-# and the like) to call once a day after the night's jobs, only when none
-# failed, so it alerts when it stops hearing from the system. Unset, nothing
-# is called. Set it here in a pull request, e.g.
-# HEARTBEAT_URL = "https://hc-ping.com/<the check's id>"
+# Optional (WP-7): HEARTBEAT_URL, a monitor outside Cloudflare (Healthchecks.io,
+# Better Stack and the like) called once a day after the night's jobs, only
+# when every one ran, so it alerts when it stops hearing from the system.
+# Unset, nothing is called. Best set as a secret in Cloudflare (Workers & Pages
+# → aragocor → Settings → Variables and Secrets), since anyone who reads the
+# address can keep the check green; docs/OPERATIONS.md has the rest.
 
 # Secrets (set with `wrangler secret put`):
 #   JWT_SECRET      — session signing key (required)
