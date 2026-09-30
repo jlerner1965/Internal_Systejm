@@ -7,14 +7,18 @@
 //   company since (and nothing else done on it by a person), its owner is
 //   reminded; after two, the managers are too. A lead nobody owns goes to the
 //   managers at the first reminder. A second enquiry from a company still
-//   waiting does not restart the clock: the first unanswered one counts.
+//   waiting does not restart the clock: the first unanswered one counts,
+//   until the managers have been told of it; then a newer one is chased in
+//   its turn.
 // - A shipped sample whose feedback is past the date it was expected: the
 //   person who asked for the sample is reminded (the managers, if they have
 //   left), once for each date set.
 //
 // Each reminder goes out once (reminders_sent, written before it is sent), to
 // the inbox and by email, and only in California's working hours (8am to
-// 6pm, Monday to Friday), so none lands at 2am; one due overnight goes at 8am.
+// 6pm, Monday to Friday), so none lands at 2am; one due overnight goes at the
+// first run in working hours (8am, or 9am in summer, when 8am is the morning
+// digest's hour, which the reminders skip).
 // Everything is timed from one clock (`nowMs`), so the tests can set it.
 // Hourly, with the other jobs (morning.js), in a handful of queries.
 // Enquiries from before this went live were marked as reminded by migration
@@ -39,7 +43,8 @@ const ENQUIRIES_SQL = `
      AND l.closed_reason IS NULL
      AND a.id = (SELECT MIN(f.id) FROM customer_activities f
                   WHERE f.customer_id = a.customer_id AND f.kind = 'form' AND f.created_at >= ?1
-                    AND NOT EXISTS (SELECT 1 FROM customer_activities b WHERE b.customer_id = f.customer_id AND b.id > f.id AND ${ANSWER}))
+                    AND NOT EXISTS (SELECT 1 FROM customer_activities b WHERE b.customer_id = f.customer_id AND b.id > f.id AND ${ANSWER})
+                    AND NOT EXISTS (SELECT 1 FROM reminders_sent r WHERE r.kind = 'enquiry' AND r.ref_id = f.id AND r.stage = 'managers'))
      AND NOT EXISTS (SELECT 1 FROM reminders_sent r WHERE r.kind = 'enquiry' AND r.ref_id = a.id AND r.stage = 'managers')
    ORDER BY a.id LIMIT 40`;
 

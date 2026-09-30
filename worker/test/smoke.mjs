@@ -4025,7 +4025,10 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   assert.deepEqual(later.map(([u]) => u).sort((a, b) => a - b), [...new Set([...managerIds, uidOf('andrew')])].sort((a, b) => a - b), 'two business days: the managers, and the owner again');
   assert.ok(later.every(([, t]) => t === 'Enquiry waiting 2 business days: Reminder Test Unanswered'));
   assert.equal(inbox(orphan.id).length, managerIds.length, 'the unowned one is not told twice');
-  assert.equal(await run('2026-10-09T18:00:00Z'), 'nothing due');
+  // Once the managers have heard of the first, the company's second enquiry is chased in its turn.
+  assert.equal(await run('2026-10-09T18:00:00Z'), '1 reminder sent');
+  assert.deepEqual([remindedFor(twice.form), remindedFor(secondForm)], [['managers', 'owner'], ['owner']], 'the second enquiry, after the first was escalated');
+  assert.equal(await run('2026-10-09T19:00:00Z'), 'nothing due');
 
   // A shipped sample: delivered on, feedback expected by; late feedback chased once a date.
   const shipped = raw.prepare(`SELECT id, shipped_at, created_by FROM samples WHERE status = 'shipped' AND shipped_at IS NOT NULL ORDER BY id LIMIT 1`).get();
