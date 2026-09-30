@@ -216,12 +216,14 @@ export async function importedSpendDone(body, user) {
   const lines = over.slice(0, 25).map((e) => `  • ${e.expense_number} · ${e.date} · ${e.vendor} · ${e.category} · ${dollars(e.amount)}`);
   if (over.length > 25) lines.push(`  …and ${over.length - 25} more`);
   const file = text(body?.file, 120);
-  await notify.raise('spend.over', {
-    ref: { type: 'expense', id: over[0].id },
+  // Once: asked again for the same lines, it sends nothing.
+  const sent = await notify.raise('spend.over', {
+    once: true,
+    ref: { type: 'expense_import', id: over[0].id },
     subject: `Spend to review: ${over.length} imported line${over.length === 1 ? '' : 's'} at or over ${dollars(figure)}`,
     body: `${user.full_name} imported spend${file ? ` from ${file}` : ''}; ${over.length} line${over.length === 1 ? ' is' : 's are'} at or over the ${dollars(figure)} review figure, ${dollars(total)} in all:\n${lines.join('\n')}\n\nOpen them: ${notify.link('/expenses')}`,
   });
-  return { raised: over.length };
+  return { raised: sent ? over.length : 0 };
 }
 
 // ---- leads & customers --------------------------------------------------------

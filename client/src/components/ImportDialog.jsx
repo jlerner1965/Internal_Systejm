@@ -107,7 +107,7 @@ export default function ImportDialog({ kind, site, onClose, onDone }) {
   }, [progress]);
 
   const pick = async (f, sheet = null) => {
-    if (!f) return;
+    if (!f || !ctx) return;
     setError(null);
     setResults(null);
     setReading(true);
@@ -277,7 +277,7 @@ export default function ImportDialog({ kind, site, onClose, onDone }) {
           className={`import-drop ${dragging ? 'over' : ''}`}
           onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
           onDragLeave={() => setDragging(false)}
-          onDrop={(e) => { e.preventDefault(); setDragging(false); pick(e.dataTransfer.files?.[0]); }}
+          onDrop={(e) => { e.preventDefault(); setDragging(false); if (ctx && !reading) pick(e.dataTransfer.files?.[0]); }}
         >
           <Icon name="upload" size={22} />
           <FilePicker label={reading ? 'Reading the file…' : 'Choose an Excel or CSV file'} className="btn primary" onPick={pick} disabled={reading || !ctx} inputRef={input} />
@@ -310,7 +310,11 @@ export default function ImportDialog({ kind, site, onClose, onDone }) {
       footer={
         <>
           <button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn primary" onClick={runImport} disabled={!ready.length || missing.length > 0}>
+          <button className="btn primary" disabled={!ready.length || missing.length > 0}
+            onClick={() => {
+              if (toChoose > 0 && !window.confirm(`${toChoose} value${toChoose === 1 ? '' : 's'} under Match the values ${toChoose === 1 ? 'has' : 'have'} nothing chosen yet, and the rows with ${toChoose === 1 ? 'it' : 'them'} are not imported. Import the ${ready.length} ready now?`)) return;
+              runImport();
+            }}>
             {ready.length ? `Import ${ready.length} ${ready.length === 1 ? def.noun : def.nouns}` : 'Nothing to import'}
           </button>
         </>

@@ -32,7 +32,11 @@ export function decodeText(bytes) {
 }
 
 // ---- CSV ----------------------------------------------------------------------
-/** Rows of a CSV (or semicolon- or tab-separated) text, quotes respected; `truncated` when it went past what is read. */
+/**
+ * The rows of a CSV (or semicolon- or tab-separated) text that have anything
+ * in them, quotes respected, with each one's row number; `truncated` when
+ * rows with something in them go on past what is read.
+ */
 export function parseCsvRows(text) {
   const s = String(text).replace(/^﻿/, '');
   const firstLine = s.slice(0, s.search(/\r?\n/) >>> 0 || s.length);
@@ -47,9 +51,15 @@ export function parseCsvRows(text) {
   };
   const delim = [',', ';', '\t'].sort((a, b) => count(b) - count(a))[0];
   const rows = [];
+  const numbers = [];
+  let record = 0;
   let row = [];
   let cell = '';
   let quoted = false;
+  const keep = (r) => {
+    record += 1;
+    if (r.some((v) => v.trim() !== '')) { rows.push(r); numbers.push(record); }
+  };
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (quoted) {
@@ -60,12 +70,12 @@ export function parseCsvRows(text) {
     else if (c === delim) { row.push(cell); cell = ''; }
     else if (c === '\n' || c === '\r') {
       if (c === '\r' && s[i + 1] === '\n') i++;
-      row.push(cell); rows.push(row); row = []; cell = '';
-      if (rows.length >= READ_ROWS) return { rows, truncated: i < s.length - 1 };
+      row.push(cell); keep(row); row = []; cell = '';
+      if (rows.length >= READ_ROWS) return { rows, numbers, truncated: /[^\s,;"]/.test(s.slice(i + 1)) };
     } else cell += c;
   }
-  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
-  return { rows, truncated: false };
+  if (cell !== '' || row.length) { row.push(cell); keep(row); }
+  return { rows, numbers, truncated: false };
 }
 export const parseCsv = (text) => parseCsvRows(text).rows;
 
@@ -183,7 +193,10 @@ export async function parseXlsx(buffer, wanted = null) {
   const read = async (sheet) => {
     const xml = await zip.text(sheet.path);
     if (!xml) return null;
+    // Only rows with something in them, each with its row number: a sheet
+    // formatted down to row 200,000 costs nothing.
     const rows = [];
+    const numbers = [];
     let truncated = false;
     for (const r of xml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
       const cells = [];
@@ -204,14 +217,14 @@ export async function parseXlsx(buffer, wanted = null) {
         while (cells.length < i) cells.push('');
         cells[i] = value;
       }
-      const at = Number(attr(`<row ${r[1] || ''}>`, 'r')) || rows.length + 1;
-      while (rows.length < at - 1) rows.push([]);
-      rows.push(cells);
+      if (!cells.some((v) => String(v).trim() !== '')) continue;
       if (rows.length >= READ_ROWS) { truncated = true; break; }
+      rows.push(cells);
+      numbers.push(Number(attr(`<row ${r[1] || ''}>`, 'r')) || (numbers.length ? numbers[numbers.length - 1] + 1 : 1));
     }
-    return { rows, truncated };
+    return { rows, numbers, truncated };
   };
-  const filled = (got) => got && got.rows.some((row) => row.some((v) => String(v).trim() !== ''));
+  const filled = (got) => got && got.rows.length > 0;
   const names = visible.map((s) => s.name);
   const order = wanted != null
     ? all.filter((s) => s.name === wanted)
@@ -220,7 +233,7 @@ export async function parseXlsx(buffer, wanted = null) {
     const got = await read(sheet);
     if (filled(got)) return { sheet: sheet.name, sheets: names, ...got };
   }
-  return { sheet: wanted, sheets: names, rows: [], truncated: false };
+  return { sheet: wanted, sheets: names, rows: [], numbers: [], truncated: false };
 }
 
 /**
@@ -244,7 +257,7 @@ export async function readSheet(file, wantedSheet = null) {
   let first = clean.findIndex((r, i) => i < 20 && filled(r) >= 2);
   if (first < 0) first = clean.findIndex((r) => filled(r));
   const header = clean[first];
-  const body = clean.map((r, i) => [r, i + 1]).slice(first + 1).filter(([r]) => r.some((v) => v !== ''));
+  const body = clean.map((r, i) => [r, got.numbers[i]]).slice(first + 1).filter(([r]) => r.some((v) => v !== ''));
   if (!body.length) throw new Error('The file has a header row and nothing under it');
   return {
     sheet: got.sheet, sheets: got.sheets, header,

@@ -103,7 +103,8 @@ export function parseDate(v, order = 'mdy') {
   if (m && MONTHS.includes(m[2].slice(0, 3).toLowerCase())) return ymd(+m[3], MONTHS.indexOf(m[2].slice(0, 3).toLowerCase()) + 1, +m[1]);
   m = /^([a-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/i.exec(s);
   if (m && MONTHS.includes(m[1].slice(0, 3).toLowerCase())) return ymd(+m[3], MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()) + 1, +m[2]);
-  if (/^\d{5}(\.\d+)?$/.test(s) && +s > 30000 && +s < 80000) {
+  // An Excel day number: 32874 is 1 Jan 1990, 73415 is 31 Dec 2100.
+  if (/^\d{5}(\.\d+)?$/.test(s) && +s >= 32874 && +s <= 73415) {
     return new Date(Date.UTC(1899, 11, 30) + Math.floor(+s) * 86400000).toISOString().slice(0, 10);
   }
   return null;
@@ -180,6 +181,7 @@ export function matchPerson(v, people) {
 const yes = (v) => ['yes', 'y', 'true', '1', 'x', 'capital', 'bought', 'boughtoutright', 'purchase', 'purchased', 'owned'].includes(squash(v));
 const plain = (max) => (v) => ({ value: String(v ?? '').trim().slice(0, max) });
 const said = (v) => String(v ?? '').trim();
+const words = (v) => said(v).replace(/\s+/g, ' ').toLowerCase();
 
 // ---- the three imports ----------------------------------------------------------
 // Each field: the key the server takes, its label on screen, whether a row
@@ -260,7 +262,8 @@ export const IMPORT_KINDS = {
         read: (v) => ({ value: yes(v) }) },
     ],
     // The same purchase twice in the file: the second is shown, and not taken.
-    key: (r) => [r.date, squash(r.vendor), r.category, Math.round(r.amount * 100), r.site_code, squash(r.purpose)].join('|'),
+    // Compared as the server compares them: case and runs of spaces do not count.
+    key: (r) => [r.date, words(r.vendor), r.category, Math.round(r.amount * 100), r.site_code, words(r.purpose)].join('|'),
     twice: () => 'The same as an earlier row (date, vendor, category, amount, site and what it was for)',
   },
   customers: {
@@ -324,8 +327,9 @@ export function guessColumns(kind, header) {
   return map;
 }
 
-/** A header with a column for each month: the monthly amount is one of them, to be chosen. */
-export const monthColumns = (header) => header.filter((h) => MONTHS.includes(squash(h).slice(0, 3)) && /^[a-z]{3,9}(\d{2,4})?$/.test(squash(h)));
+/** A header with a column for each month (Jan, February, Mar 2026…): the monthly amount is one of them, to be chosen. */
+const MONTH_HEADER = /^(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?)(\d{2}|\d{4})?$/;
+export const monthColumns = (header) => header.filter((h) => MONTH_HEADER.test(squash(h)));
 
 /**
  * The different values in each mapped choice column, with what each starts
@@ -375,7 +379,9 @@ export function readRows(kind, rows, map, ctx) {
       let got;
       if (f.choice) {
         const v = said(cell);
-        const chosen = v ? ctx.choices?.[f.key]?.[squash(v) || v] : f.choice.blank(ctx);
+        const picked = ctx.choices?.[f.key];
+        const k = squash(v) || v;
+        const chosen = v ? (picked && Object.hasOwn(picked, k) ? picked[k] : undefined) : f.choice.blank(ctx);
         if (v && chosen === LEAVE_OUT) got = { error: `Left out: “${v}” under ${f.label}` };
         else if (chosen === undefined) got = { error: v ? `Choose what “${v}” is, under ${f.label} in Match the values` : `No ${f.label.toLowerCase()}` };
         else got = { value: chosen };

@@ -41,16 +41,17 @@ await check('CSV text: Windows-1252 from Excel on Windows, UTF-16 with its mark,
 });
 
 await check('XLSX: the first sheet with anything, dates as dates, rich text, booleans, gaps kept', async () => {
-  const { sheet, rows } = await parseXlsx(fixture('spend.xlsx'));
+  const { sheet, rows, numbers } = await parseXlsx(fixture('spend.xlsx'));
   assert.equal(sheet, 'Spend');
+  assert.deepEqual(numbers, [1, 3, 4, 5, 7, 8], 'rows with something in them, with their numbers');
   assert.equal(rows[0][0], 'Spend log 2026');
-  assert.deepEqual(rows[2], ['Date', 'Vendor', 'Category', 'Amount ($)', 'Memo', 'Site', 'Bought outright']);
-  assert.deepEqual(rows[3], ['2026-09-03', 'Harbor Freight', 'equipment', '1234.5', 'Pallet jack', 'CA-STK-01', 'yes']);
-  assert.equal(rows[4][1], 'Acme & Sons "Supply"');
-  assert.equal(rows[6][0], '2026-09-20', 'a date and time is its date');
-  assert.equal(rows[6][1], 'Delta Air', 'rich text reads as one');
-  assert.equal(rows[7][0], '46000', 'a number with no date format stays a number');
-  assert.equal(rows[7][4], 'TRUE');
+  assert.deepEqual(rows[1], ['Date', 'Vendor', 'Category', 'Amount ($)', 'Memo', 'Site', 'Bought outright']);
+  assert.deepEqual(rows[2], ['2026-09-03', 'Harbor Freight', 'equipment', '1234.5', 'Pallet jack', 'CA-STK-01', 'yes']);
+  assert.equal(rows[3][1], 'Acme & Sons "Supply"');
+  assert.equal(rows[4][0], '2026-09-20', 'a date and time is its date');
+  assert.equal(rows[4][1], 'Delta Air', 'rich text reads as one');
+  assert.equal(rows[5][0], '46000', 'a number with no date format stays a number');
+  assert.equal(rows[5][4], 'TRUE');
 });
 
 await check('XLSX: a workbook dated from 1904 (older Mac Excel)', async () => {
@@ -62,7 +63,7 @@ await check('XLSX: shared strings with an empty one, an empty row written <row/>
   const got = await parseXlsx(fixture('crafted.xlsx'));
   assert.equal(got.sheet, 'Spend', 'the active sheet, not the hidden one before it');
   assert.deepEqual(got.sheets, ['Notes', 'Spend'], 'hidden sheets are not offered');
-  assert.deepEqual(got.rows, [['Company', 'Email'], [], ['Acme Farms', 'a@b.co'], ['Nestlé & Co', '']], 'row numbers kept; an empty shared string shifts nothing');
+  assert.deepEqual([got.rows, got.numbers], [[['Company', 'Email'], ['Acme Farms', 'a@b.co'], ['Nestlé & Co', '']], [1, 3, 4]], 'row numbers kept; an empty shared string shifts nothing');
   const read = await readSheet(asFile('crafted.xlsx', fixture('crafted.xlsx')));
   assert.deepEqual([read.header, read.lines], [['Company', 'Email'], [3, 4]]);
   const notes = await readSheet(asFile('crafted.xlsx', fixture('crafted.xlsx')), 'Notes');
@@ -91,6 +92,8 @@ await check('a file past 5,000 rows says so: the first 5,000 are read and "more"
   assert.equal(parseCsvRows(lines).truncated, true);
   const exact = await readSheet(asFile('exact.csv', text(['Company,Email', ...Array.from({ length: MAX_ROWS }, (_, i) => `Co ${i},c${i}@x.co`)].join('\n'))));
   assert.equal(exact.more, false);
+  const blanks = await readSheet(asFile('blanks.csv', text(`Company,Email\nAcme,a@b.co\n${',\n'.repeat(8000)}`)));
+  assert.deepEqual([blanks.rows.length, blanks.more], [1, false], 'empty lines are not rows');
 });
 
 await check('money: symbols, thousands, brackets for minus, European commas', () => {
@@ -155,7 +158,8 @@ await check('columns by name; each once; never an annual figure for the monthly 
     assert.equal(guessColumns('budgets', header).amount, undefined, header.join());
   }
   assert.equal(guessColumns('budgets', ['Category', 'Monthly budget', 'Annual budget']).amount, 1);
-  assert.deepEqual(monthColumns(['Category', 'Jan', 'Feb', 'March', 'Total']), ['Jan', 'Feb', 'March']);
+  assert.deepEqual(monthColumns(['Category', 'Jan', 'Feb', 'March', 'Sept 2026', 'Total']), ['Jan', 'Feb', 'March', 'Sept 2026']);
+  assert.deepEqual(monthColumns(['Marketing', 'Market', 'Decision', 'Junior', 'Mayor']), [], 'words that start like a month are not months');
   for (const kind of Object.keys(IMPORT_KINDS)) {
     const [header] = parseCsv(templateCsv(kind));
     const map = guessColumns(kind, header);
@@ -190,8 +194,10 @@ await check('match the values: every different value listed, exact ones filled i
 
 await check('rows: the same purchase twice, the same company twice, a budget twice, a missing column', () => {
   const dup = [['2026-09-01', 'Acme', 'Marketing', '10', 'Ads'], ['2026-09-01', 'ACME', 'Marketing', '10.00', 'ads'], ['2026-09-01', 'Acme', 'Marketing', '10', 'Flyers']];
-  const spend = readRows('expenses', dup, { date: 0, vendor: 1, category: 2, amount: 3, purpose: 4 }, ctxFor({ choices: { category: { marketing: 'Marketing' } } }));
-  assert.deepEqual(spend.map((r) => r.error && r.error.slice(0, 15)), [null, 'The same as an ', null], 'a different purpose is a different purchase');
+  const spend = readRows('expenses', [...dup, ['2026-09-01', 'Acme', 'Marketing', '10', 'Ads, flyers'], ['2026-09-01', 'Acme', 'Marketing', '10', 'Ads flyers']],
+    { date: 0, vendor: 1, category: 2, amount: 3, purpose: 4 }, ctxFor({ choices: { category: { marketing: 'Marketing' } } }));
+  assert.deepEqual(spend.map((r) => r.error && r.error.slice(0, 15)), [null, 'The same as an ', null, null, null], 'a different purpose is a different purchase, as the server sees it');
+  assert.equal(readRows('budgets', [['constructor', '5']], { category: 0, amount: 1 }, ctxFor({ choices: { category: {} } }))[0].error.slice(0, 11), 'Choose what', 'only values of the file count as chosen');
   const people = [{ id: 7, full_name: 'Shane Carter' }];
   const map = { name: 0, owner_id: 1, stage: 2 };
   const cells = [['Acme', 'shane', 'Client'], ['acme ', '', ''], ['', 'x', ''], ['Beta', 'Zed', 'Frozen']];

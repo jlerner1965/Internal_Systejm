@@ -3893,6 +3893,8 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   assert.match(mail[0].subject, /^Spend to review: 2 imported lines at or over \$/);
   assert.ok(mail[0].body.includes(bigNumbers[0]) && mail[0].body.includes(bigNumbers[1]) && !mail[0].body.includes(bigNumbers[2]));
   assert.equal((await imp('expenses/done', shane, { numbers: bigNumbers })).data.raised, 0, 'only the importer’s own lines');
+  assert.equal((await imp('expenses/done', andrew, { numbers: bigNumbers })).data.raised, 0, 'asked again: nothing sent twice');
+  assert.equal(spendMails().length, mailsBefore + 1);
 
   // Leads & customers: added as Add a company adds them; one already here is left alone.
   const existingName = raw.prepare('SELECT name FROM customers ORDER BY id LIMIT 1').get().name;
