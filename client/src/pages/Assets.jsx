@@ -16,6 +16,7 @@ import {
   useLoad, PageHeader, PageTabs, ASSETS_TABS, Modal, Field, SelectInput, SearchBox, EmptyState, Icon, RenewalBadge, useUrlSearch,
 } from '../components/ui.jsx';
 import { toBase64 } from '../components/Attachments.jsx';
+import { PdfThumb } from '../components/PdfThumb.jsx';
 import { fmtDate, personName } from '../format.js';
 
 // Starting shelves. Both are free text; these are only suggestions, offered
@@ -32,6 +33,50 @@ const MAX_BYTES = 25 * 1024 * 1024;
 const IMAGE = new Set(['png', 'jpg', 'jpeg', 'webp']);
 const fmtBytes = (n) => (n == null ? '' : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`);
 const fileUrl = (f) => `/api/documents/${f.document_id}/file`;
+
+// A picture shows itself and a PDF its first page (as Google Drive does);
+// anything else — or a PDF that cannot be drawn — has no preview box, rather
+// than a box with its format written in it. The preview is named by when the
+// file last changed, so a replaced file never shows the old one's.
+function FilePreview({ file: f, onFail }) {
+  const preview = `${fileUrl(f)}?v=${encodeURIComponent(f.updated_at || '')}`;
+  if (IMAGE.has(f.file_format)) {
+    return (
+      <a className="asset-preview" href={fileUrl(f)} target="_blank" rel="noopener noreferrer" tabIndex={-1} aria-hidden="true">
+        <img src={preview} alt="" loading="lazy" />
+      </a>
+    );
+  }
+  if (f.file_format !== 'pdf') return null;
+  return (
+    <a className="asset-preview doc" href={fileUrl(f)} target="_blank" rel="noopener noreferrer" tabIndex={-1} aria-hidden="true">
+      <PdfThumb url={preview} onFail={onFail} />
+    </a>
+  );
+}
+
+function FileCard({ file: f, canEdit, copied, onCopy, onEdit, onDelete }) {
+  const [noPreview, setNoPreview] = useState(false);
+  return (
+    <div className="asset" title={lastChanged(f)}>
+      {!noPreview && <FilePreview file={f} onFail={() => setNoPreview(true)} />}
+      <div className="asset-body">
+        <a className="asset-title" href={fileUrl(f)} target="_blank" rel="noopener noreferrer">{f.title}</a>
+        <div className="meta">
+          {String(f.file_format || '').toUpperCase()}{f.file_size ? ` · ${fmtBytes(f.file_size)}` : ''}{f.owner ? ` · ${f.owner}` : ''}
+        </div>
+        {f.notes && <div className="notes">{f.notes}</div>}
+        {f.tags && <div className="tags">{f.tags.split(',').map((t) => t.trim()).filter(Boolean).map((t) => <span key={t}>{t}</span>)}</div>}
+      </div>
+      <div className="asset-actions">
+        <a className="btn small ghost" href={`${fileUrl(f)}?download=1`} download title="Download">Download</a>
+        <button className="btn small ghost" onClick={onCopy} title="Copy a link colleagues can open">{copied ? 'Copied' : 'Copy link'}</button>
+        <button className="btn small ghost" onClick={onEdit}>Edit</button>
+        {canEdit && <button className="btn small ghost" onClick={onDelete}>Delete</button>}
+      </div>
+    </div>
+  );
+}
 
 const lastChanged = (row) =>
   row.updated_by_name ? `Last changed ${fmtDate(row.updated_at)} by ${personName(row.updated_by_name)}` : undefined;
@@ -373,31 +418,11 @@ export default function Assets() {
           <h3>{shelf.name} <span className="count">{shelf.items.length}</span></h3>
           <div className="asset-grid">
             {shelf.items.map((f) => (
-              <div className="asset" key={f.id} title={lastChanged(f)}>
-                <a className="asset-preview" href={fileUrl(f)} target="_blank" rel="noopener noreferrer">
-                  {IMAGE.has(f.file_format)
-                    ? <img src={fileUrl(f)} alt="" loading="lazy" />
-                    : <span className="asset-ext">{String(f.file_format || 'file').toUpperCase()}</span>}
-                </a>
-                <div className="asset-body">
-                  <a className="asset-title" href={fileUrl(f)} target="_blank" rel="noopener noreferrer">{f.title}</a>
-                  <div className="meta">
-                    {String(f.file_format || '').toUpperCase()}{f.file_size ? ` · ${fmtBytes(f.file_size)}` : ''}{f.owner ? ` · ${f.owner}` : ''}
-                  </div>
-                  {f.notes && <div className="notes">{f.notes}</div>}
-                  {f.tags && <div className="tags">{f.tags.split(',').map((t) => t.trim()).filter(Boolean).map((t) => <span key={t}>{t}</span>)}</div>}
-                </div>
-                <div className="asset-actions">
-                  <a className="btn small ghost" href={`${fileUrl(f)}?download=1`} download title="Download">Download</a>
-                  <button className="btn small ghost" onClick={() => copyLink(f)} title="Copy a link colleagues can open">{copied === f.id ? 'Copied' : 'Copy link'}</button>
-                  <button className="btn small ghost" onClick={() => setEditingFile(f)}>Edit</button>
-                  {canEdit && (
-                    <button className="btn small ghost" onClick={() => remove(
-                      `/locker/files/${f.id}`, `Take “${f.title}” off the shelf? The file itself stays in Documents.`, files.reload
-                    )}>Delete</button>
-                  )}
-                </div>
-              </div>
+              <FileCard
+                key={`${f.id}:${f.updated_at}`} file={f} canEdit={canEdit} copied={copied === f.id}
+                onCopy={() => copyLink(f)} onEdit={() => setEditingFile(f)}
+                onDelete={() => remove(`/locker/files/${f.id}`, `Take “${f.title}” off the shelf? The file itself stays in Documents.`, files.reload)}
+              />
             ))}
           </div>
         </section>
