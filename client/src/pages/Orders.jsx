@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, Modal, Field, SelectInput, StatusBadge, EmptyState, num } from '../components/ui.jsx';
 import { fmtMoney, fmtNum, fmtDate, todayISO } from '../format.js';
+import { DeleteRecord } from '../components/DeleteRecord.jsx';
 
 function OrderForm({ initial, customers, warehouses, minerals, onClose, onSaved }) {
   const isNew = !initial?.id;
@@ -171,17 +172,17 @@ function OrderDetail({ orderId, onClose, onChanged, onEdit }) {
           {s === 'fulfilled' && !order.invoice && (
             <button className="btn primary" onClick={() => act(`/orders/${order.id}/invoice`)}>Create invoice</button>
           )}
-          {(s === 'draft' || s === 'cancelled') && (
-            <button className="btn ghost" onClick={async () => {
-              if (window.confirm('Delete this order?')) {
-                try {
-                  await api(`/orders/${order.id}`, { method: 'DELETE' });
-                  onChanged();
-                  onClose();
-                } catch (err) { setActionError(err.message); }
-              }
-            }}>Delete</button>
-          )}
+        </div>
+      )}
+      {(can('admin') || (can('manager') && (s === 'draft' || s === 'cancelled'))) && (
+        <div className="delete-row">
+          <DeleteRecord
+            inline path={`/orders/${order.id}`} label={order.order_number}
+            what={can('admin')
+              ? `The order, whatever its status (${s}), and its lines. An invoice, shipment or sample raised from it stays, no longer tied to it; stock it moved stays moved.`
+              : 'The order and its lines.'}
+            onDeleted={() => { onChanged(); onClose(); }}
+          />
         </div>
       )}
     </Modal>

@@ -213,6 +213,7 @@ export const GUIDES = [
       '**+ Log follow-up** after each call or email, then **Close with outcome…** — spec approved, trial order, rejected, or no response.',
     ],
     rules: [
+      'Admins can **Delete** any sample request, whatever its status: its documents, follow-ups and discussion go with it, a copy is kept under Users & Access → Deleted records, and its number is not used again.',
       'Nobody approves their own request.',
       'No COA, no shipping.',
       'A rejection needs its reason — spec, price, freight, timing or competitor. That market intelligence is what the program is for.',
@@ -230,6 +231,7 @@ export const GUIDES = [
       'Managers: **Export → QB invoices CSV** and **QB payments CSV** are the files for the bookkeeper.',
     ],
     rules: [
+      'Admins can **Delete** an invoice outright, payments included: a copy is kept under Users & Access → Deleted records, its PDF stays in Documents, and its number is not used again. To keep the record but take it off the books, **Void** it instead.',
       'An invoice is never deleted. A wrong one is voided (**Void** on the invoice, before any payment is recorded): it keeps its number, which is never used again, and its PDF is voided with it — nothing can be generated or emailed for it. Raise a new one.',
       'Money is kept to the cent: each line is rounded to the cent, the total is their sum, and an invoice is paid once its payments cover that (half a cent either way is settled). An invoice must come to more than $0.',
       'Files on an invoice — **Attach photo / PDF** — are a manager’s to add; staff attach receipts to their own expenses.',
@@ -246,6 +248,7 @@ export const GUIDES = [
       'When the customer answers, mark it **Accepted** or **Declined…** with the reason. **Raise invoice** turns an accepted quote into a real invoice with the same lines, freight as a line of its own, the due date from the quote’s terms (“Net 30” means 30 days from the invoice date; otherwise set one) and the customer’s reference as the PO number on the invoice.',
     ],
     rules: [
+      'Admins can **Delete** a quote, whatever its state: a copy is kept under Users & Access → Deleted records, and an invoice raised from it stays.',
       '**Win / loss** at the top: how many answered quotes are won, what was won and lost, what waits, and the reasons quotes are declined — sorted by their words into price, freight, spec, timing and competitor, with what to do about the biggest.',
       'A quote with no answer for a week, or about to run out, shows in **Needs you** for whoever drafted it — and for managers.',
       'Declined needs the reason — spec, price, freight, timing, competitor. That is the market intelligence.',
@@ -264,6 +267,7 @@ export const GUIDES = [
       'Managers: **New data sheet** — a technical data sheet. It needs a technical review before it is issued.',
     ],
     rules: [
+      'Admins can **Delete** any document, whatever its status: a copy of it, and of where its files are kept, goes under Users & Access → Deleted records.',
       'Documents are never deleted. A wrong one is voided (by a manager, with a reason) and stays in the list, struck through.',
       'A number is given when a document is issued, so abandoned drafts leave no gaps.',
       'A quote or invoice is signed off by a manager before it goes out.',
@@ -415,6 +419,7 @@ export const GUIDES = [
       '**Download backup** makes a copy right now — before a big change, say.',
     ],
     rules: [
+      '**Deleted records** lists what admins deleted — samples, orders, shipments, invoices, quotes and documents — with when, who and why. Each has a full copy in the database and the backups, so it can be put back by hand.',
       'Since 30 Sep 2026 a backup never holds the keys for outside services (mail, Google, the website form) or anyone’s real password (the nightly copies from before then still do, until they age out): after a restore the keys are set again on their pages, one admin is let back in by hand (the restore guide says how), and that admin resets everyone else’s password here.',
       'If the latest whole nightly backup is more than two days old, or a night is missing a part, the page says so. Download one by hand and tell whoever looks after the system.',
     ],
@@ -435,6 +440,7 @@ export const FIXES = [
   ['A wrong expense', 'Open it and **Edit** the figure. A manager can delete an entry outright; you can delete your own drafts.'],
   ['A wrong payment', 'A manager deletes it — it has its own Delete on the invoice.'],
   ['A wrong invoice', 'A manager voids it (**Void** on the invoice, before any payment is recorded). It keeps its number, which is never reused, and its PDF is voided with it; raise a new one.'],
+  ['Something deleted by mistake', 'Users & Access → **Deleted records** lists everything an admin deleted, each with a full copy: it can be put back by hand. Its number is never given to anything else.'],
   ['A wrong document', 'A manager voids it, with a reason. It keeps its number and stays in the list. An invoice’s PDF is the exception: void the invoice itself on Invoices.'],
   ['A wrong budget figure', 'Type the right number and say why in its note, or set it back to Needs a number.'],
   ['A wrong website or ad figure', 'Anyone can **Edit** that month and type the right number. A manager can delete a month entered by mistake.'],

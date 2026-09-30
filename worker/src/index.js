@@ -36,6 +36,7 @@ import { push as gaPush } from './routes/ga4.js';
 import setupRoutes from './routes/setup.js';
 import { router as websiteRoutes } from './routes/website.js';
 import { router as websiteHistoryRoutes } from './routes/website-history.js';
+import { router as deletedRoutes } from './routes/deleted.js';
 
 const app = new Hono();
 
@@ -118,6 +119,7 @@ app.route('/api/equipment', equipment);
 app.route('/api/locker/domains', domains);
 app.route('/api/locker/links', links);
 app.route('/api/locker/files', assetFiles);
+app.route('/api/deleted', deletedRoutes);
 app.route('/api/website/history', websiteHistoryRoutes);
 app.route('/api/website', websiteRoutes);
 app.route('/api/marketing/web-reports', webReports);

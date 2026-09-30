@@ -8,6 +8,7 @@ import { loadActiveBrand, loadBrandVersion } from '../brand.js';
 import * as notify from '../notify.js';
 import * as leads from '../leads.js';
 import { round2 } from '../money.js';
+import * as deletion from '../deletion.js';
 
 const router = new Hono();
 
@@ -310,6 +311,14 @@ async function quoteTold(doc, outcome, reason, user) {
     });
   }
 }
+
+// An admin can delete a document (a quote too) whatever its status (James,
+// 30 Sep 2026): a copy of its register row, versions, approvals and emails is
+// kept in deleted_records, and its files stay in R2. Its number is not reused.
+router.delete('/:id{[0-9]+}', requireRole('admin'), async (c) => {
+  const b = await c.req.json().catch(() => ({}));
+  return c.json({ ok: true, ...(await deletion.remove('document', Number(c.req.param('id')), c.get('user').id, b?.reason)) });
+});
 
 router.post('/:id/void', requireRole('manager'), async (c) => {
   const b = await readBody(c).catch(() => ({}));

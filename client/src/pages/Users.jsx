@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, Modal, Field, SelectInput, Badge, EmptyState, Icon } from '../components/ui.jsx';
-import { fmtDate, todayISO } from '../format.js';
+import { fmtDate, todayISO, personName } from '../format.js';
 
 const ROLE_OPTIONS = [
   { value: 'admin', label: 'Admin — full access, user management, expense overrides' },
@@ -162,6 +162,44 @@ async function downloadStored(kind, b) {
 
 const size = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
+// What was deleted (samples, orders, shipments, invoices, quotes and other
+// documents — an admin's, whatever their status), newest first. Each has a
+// full copy in the database and the backups, to put back by hand if needed.
+const KIND_LABEL = { sample: 'Sample', order: 'Order', shipment: 'Shipment', invoice: 'Invoice', document: 'Document' };
+function DeletedRecords() {
+  const { data, error } = useLoad(() => api('/deleted'));
+  if (error) return <div className="banner error">{error}</div>;
+  if (!data) return null;
+  return (
+    <section className="card">
+      <div className="card-title">
+        <span className="card-title-main"><Icon name="archive" size={15} />Deleted records</span>
+        <span className="hint">each with a full copy, to put back by hand if needed</span>
+      </div>
+      <div className="card-body">
+        {data.length === 0 ? <EmptyState>Nothing has been deleted.</EmptyState> : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>What</th><th>Was</th><th>Deleted</th><th>By</th><th>Why</th></tr></thead>
+              <tbody>
+                {data.map((d) => (
+                  <tr key={d.id}>
+                    <td><span className="strong">{d.label}</span><div className="cell-sub">{KIND_LABEL[d.kind] || d.kind}</div></td>
+                    <td className="dim">{d.status ? d.status.replace('_', ' ') : '—'}</td>
+                    <td className="dim nowrap">{fmtDate(d.deleted_at)}</td>
+                    <td>{personName(d.deleted_by_name) || '—'}</td>
+                    <td className="dim" style={{ maxWidth: 320 }}>{d.reason || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function NightlyBackups() {
   const { data, error } = useLoad(() => api('/backup/stored'));
   const [busy, setBusy] = useState(null);
@@ -279,6 +317,7 @@ export default function Users() {
         </table>
       </div>
       <NightlyBackups />
+      <DeletedRecords />
       {editing && <UserForm initial={editing} profile={editing.id ? profileOf(editing.id) : null} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); reloadPeople(); }} />}
       {resetting && <ResetPasswordModal user={resetting} onClose={() => setResetting(null)} />}
     </>

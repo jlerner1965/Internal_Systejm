@@ -19,6 +19,7 @@ import { Collaboration } from '../components/hub.jsx';
 import EmailDocument from '../components/EmailDocument.jsx';
 import { fmtDate, todayISO, personName } from '../format.js';
 import { prepareFile, toBase64 } from '../components/Attachments.jsx';
+import { DeleteRecord } from '../components/DeleteRecord.jsx';
 
 // The builder pulls in @react-pdf/renderer; keep it out of the main bundle.
 const QuoteBuilder = lazy(() => import('../components/QuoteBuilder.jsx'));
@@ -515,6 +516,13 @@ export default function Documents() {
 
                   {can('manager') && d.status === 'issued' && !(d.doc_type === 'invoice' && d.linked_type === 'invoice') && (
                     <button className="btn small danger" onClick={() => setVoiding(d)} title="Void — reason required">Void</button>
+                  )}
+                  {can('admin') && (
+                    <DeleteRecord
+                      small path={`/documents/${d.id}`} label={d.doc_number || `“${d.title}”`}
+                      what={`The document, whatever its status (${d.status.replace('_', ' ')}), from the register, with its approvals and emails. Its files stay in storage; a copy of where they are is kept.${d.doc_type === 'invoice' ? ' The invoice itself stays on Invoices.' : ''}`}
+                      onDeleted={reload}
+                    />
                   )}
                 </td>
               </tr>

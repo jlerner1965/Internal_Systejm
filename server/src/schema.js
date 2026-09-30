@@ -1044,6 +1044,24 @@ CREATE TABLE IF NOT EXISTS site_file_versions (
   UNIQUE (file_id, sha256)
 );
 
+-- Every record an admin deleted (worker/src/deletion.js): what it was, and a
+-- copy of it and of everything that went with it or let go of it (lines,
+-- payments, follow-ups, versions, discussion, links), as JSON, written in the
+-- same batch as the deletion. Files that were held in the database are copied
+-- to R2 under deleted/ first; the snapshot names where.
+CREATE TABLE IF NOT EXISTS deleted_records (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL CHECK (kind IN ('sample','order','shipment','invoice','document')),
+  record_id INTEGER NOT NULL,
+  label TEXT NOT NULL,                  -- SMP-…, ORD-…, INV-…, a document's number or title
+  status TEXT,                          -- what it was when it went
+  reason TEXT,
+  snapshot TEXT NOT NULL,
+  deleted_by INTEGER REFERENCES users(id),
+  deleted_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_deleted_records_kind ON deleted_records(kind, record_id);
+
 -- The website's history (Marketing → Website history, worker/src/site-audit.js).
 -- Each page on the sitemap as the nightly check last read it, with what it is
 -- missing (issues, a JSON list of codes) and its score out of 100.
