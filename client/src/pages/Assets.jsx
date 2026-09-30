@@ -9,7 +9,7 @@
 // passwords: a login lives in a password manager, and this page says who
 // holds it.
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import {
@@ -390,7 +390,7 @@ export default function Assets() {
     <>
       <PageHeader
         title="Assets"
-        sub="Everything AragoCor reaches for — logos, photos, brochures and certificates; links to where things live; the domains we own"
+        sub={<>Reusable files anyone can reach for (logos, photos, brochures, certificates, the website’s files), links to where things live, and the domains we own. Numbered business papers such as quotes, invoices and COAs are in <Link to="/documents">Documents</Link>.</>}
         actions={
           <>
             <SearchBox value={q} onChange={setQ} placeholder="Search files, links and domains…" />

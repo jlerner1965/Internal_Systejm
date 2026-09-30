@@ -68,15 +68,16 @@ export const GUIDES = [
     title: 'Dashboard',
     summary: 'Where your day starts: what is waiting on you, then the whole company at a glance.',
     steps: [
-      '**Needs you** lists what is waiting on you — your leads’ next steps, samples to move, follow-ups and outcomes for your own samples, documents to sign off, drafts to finish, the month’s marketing figures, and for managers new leads with no owner, invoices past due and domains to renew. Click a line to go straight to those items.',
+      '**Needs you** lists what is waiting on you — your leads’ next steps, samples to move, follow-ups, late feedback and outcomes for your own samples, documents to sign off, drafts to finish, the month’s marketing figures, and for managers new leads with no owner, invoices past due and domains to renew. Click a line to go straight to those items.',
       'A line marked **late** is past its deadline. Late lines come first.',
       'The buttons under it start the everyday jobs: log spend, request a sample, file a document.',
-      'Below it, **The company at a glance**: the accounts at each pipeline stage, samples out, quotes waiting on an answer, money customers owe, last month’s website and ad figures, and this month’s spend. Click a tile to open its page.',
+      'Below it, **The company at a glance**: the accounts at each pipeline stage, samples out, quotes waiting on an answer, money customers owe, the website and Google Ads figures for the last full month (each says which month, and when its figures were last updated), and this month’s spend so far with the drafts still waiting. Click a tile to open its page.',
       'Further down, the website’s visitors by month, **What’s happening** — the newest lines on every company’s timeline: a lead arriving, a sample requested, a quote sent or answered, a call logged — and how many samples turned into a trial order.',
     ],
     rules: [
       'A tile turns red only when something late in it is yours to act on — so it is also a late line in **Needs you**. The small print on a tile is the company-wide picture.',
       'Every late sample, whoever it is waiting on, is listed on Samples under **Overdue**.',
+      'A month with no figures says so (“No Google Ads figures for August yet”), and shows as a dashed mark on the visitors chart; a zero is only ever a real zero.',
     ],
   },
   {
@@ -142,7 +143,7 @@ export const GUIDES = [
   {
     id: 'locker', path: '/assets', section: 'Getting around',
     title: 'Assets',
-    summary: 'Everything AragoCor reaches for, on one page: the files (logos, product photos, website images, brochures, certificates), links to where things live (the RFP tracker, the audit history, shared folders), and every domain the company owns.',
+    summary: 'Reusable files anyone can reach for (logos, product photos, website images, brochures, certificates), links to where things live (the RFP tracker, the audit history, shared folders), and every domain the company owns. Numbered business papers (quotes, invoices, COAs) are in Documents.',
     steps: [
       '**Add file** puts a file on a shelf — Brand, Website, Product photos, Sales material, Certifications, or a shelf you name. Give it the name people will look for, and tags search will find.',
       'Click a file to open it; **Download** saves it; **Copy link** copies an address any signed-in colleague can open — paste it in a message instead of attaching the file. A picture shows itself and a PDF its first page; other files show their name only.',
@@ -197,6 +198,7 @@ export const GUIDES = [
     rules: [
       'Every open lead has a **score** out of 100 — hot from 60, warm from 35 — from where it came from, a company email and a named contact, a sample asked for or passed, a quote waiting, and how recently anyone talked to them. **Why it scores** on the company lists every point, so nobody has to trust a number they cannot read.',
       'A lead of yours with no call, email or note for two weeks and nothing planned is **going cold**: it lands in your inbox (once a fortnight at most), your morning email and **Needs you**. A dated next step keeps it off.',
+      'A website enquiry nobody has answered (no call, email, meeting or note logged on the company since it came in) reminds its owner after one business day, and the managers after two, in the inbox and by email. The clock starts when it came in, or at 8am on the next working day if that was outside working hours; reminders go out between 8am and 6pm, Monday to Friday. A lead nobody owns goes to the managers at the first reminder, after one business day.',
       'The stage moves by itself: a sample request makes a lead Sampling; a spec approval or a trial order moves it on to Customer. Nobody edits it by hand.',
       'Not a fit keeps the company and its history; it just leaves the active list. **Reopen** brings it back.',
       'A company with invoices or samples cannot be deleted; mark it not a fit instead.',
@@ -211,11 +213,13 @@ export const GUIDES = [
       'Approval: 50 lb or less of a standard grade approves itself. Anything bigger, or a specialty grade, waits for a manager to **Approve** or **Reject…**.',
       'Managers: **Record the pull…** — the lot number, which goes on the COA. The material is valued at list price as marketing spend; stock is not adjusted.',
       'Managers: **Mark shipped…** — attach the COA first, then the carrier and tracking number. The first follow-up is scheduled 7 days later.',
+      'When it arrives, **Record delivery** on the sample: **Delivered on**, and **Feedback expected by** (two weeks later unless you set a date).',
       '**+ Log follow-up** after each call or email, then **Close with outcome…** — spec approved, trial order, rejected, or no response.',
     ],
     rules: [
       'Admins can **Delete** any sample request, whatever its status: its documents, follow-ups and discussion go with it, a copy is kept under Users & Access → Deleted records, and its number is not used again.',
       'Nobody approves their own request.',
+      'Feedback past the date it was expected, with the sample still open, is **feedback past due**: whoever asked for the sample is reminded (inbox and email, once for each date) and it is a late line in their **Needs you**. **Change the dates** if the customer needs longer.',
       'No COA, no shipping.',
       'A rejection needs its reason — spec, price, freight, timing or competitor. That market intelligence is what the program is for.',
       'A late step shows red here, and as a late line in **Needs you** for whoever has to take it.',
@@ -259,7 +263,7 @@ export const GUIDES = [
   {
     id: 'documents', path: '/documents', section: 'Sales & marketing',
     title: 'Documents',
-    summary: 'Every document the company produces or files: invoices, quotations, data sheets — and outside files such as COAs, certificates and signed contracts.',
+    summary: 'The company’s numbered business papers: invoices, quotations, data sheets, and outside papers filed against a record, such as COAs, certificates and signed contracts. Reusable files like logos and brochures are in Assets.',
     steps: [
       'Search, or filter by type, status, customer or date. Click a row to see its approvals, every saved version and a preview.',
       '**Add a file** — file a COA, a certificate, a signed contract or a presentation, as a PDF or a photo. Anyone can; filing one against an invoice is a manager’s.',
@@ -277,9 +281,10 @@ export const GUIDES = [
   {
     id: 'website', path: '/marketing/website', section: 'Sales & marketing',
     title: 'Website analytics',
-    summary: 'How the website did — visitors, how they found us, the enquiries it brought in, the last 90 days by day and the pages people read — pulled from Google Analytics every morning once it is connected. It is the Website analytics tab of Marketing.',
+    summary: 'What marketing brought in, then how the website did: the month’s enquiries, sample requests, quotes and wins first; under them visitors, how they found us, the last 90 days by day and the pages people read, pulled from Google Analytics every morning once it is connected. It is the Website analytics tab of Marketing.',
     steps: [
-      'The **Google Analytics** card says whether it is connected. Connecting is once, by a manager, with a **Google script** — no key file: **Copy the script**, paste it into a new project at script.google.com, add the **Google Analytics Data API** under Services, and run **setUp** as the Google account that can see Google Analytics. The card lists the steps (about five minutes). After that it sends the figures every morning by itself. The property id (555034543) is already filled in.',
+      '**Business results** leads the page: **Website enquiries**, **Sample requests**, **Quotes sent** and **Wins** (quotes accepted), for the last full month, or this month so far against the same days of the month before. Click a tile to open its list.',
+      'The **Google Analytics** card says whether it is connected; once it is, and sending, it is one line (**Details** opens it). Connecting is once, by a manager, with a **Google script** — no key file: **Copy the script**, paste it into a new project at script.google.com, add the **Google Analytics Data API** under Services, and run **setUp** as the Google account that can see Google Analytics. The card lists the steps (about five minutes). After that it sends the figures every morning by itself. The property id (555034543) is already filled in.',
       'The card also takes a Google service-account **key file** instead, collapsed under the script. Google organisations made since May 2024 block key files by default (“Service account key creation is disabled”) — then use the script. With a key file a manager can press **Sync now** at any time. To move from the script to a key file, press **stop using the script** first.',
       'Until it is connected, **Add a month by hand** early each month and copy last month’s figures; **Typing a month in by hand**, on the page, says where each one is in Google Analytics.',
       'The tiles set the latest month against the month before: green is better, red is worse, and the arrow says which way it moved.',

@@ -3,7 +3,7 @@
 // first and groups dependent writes into an atomic batch() where partial
 // writes would corrupt state.
 import { get, all, run, batch, N } from './db.js';
-import { today, businessDate, startOfBusinessDay } from './validate.js';
+import { today, businessDate, startOfBusinessDay, addDays } from './validate.js';
 import * as leads from './leads.js';
 import * as ads from './ads.js';
 import { round2, LINE_TOTAL, INVOICE_TOTAL, INVOICE_PAID, CENT_TOLERANCE } from './money.js';
@@ -1014,6 +1014,9 @@ export const SAMPLE_FOLLOWUP_DAYS = SAMPLE_FOLLOWUP_LADDER_DAYS[0];
 // Overdue thresholds per stage — the program's SLAs: approval within a day
 // (Nick), pull and ship within a day each (operations).
 export const SAMPLE_OVERDUE_RULES = { approvalHours: 24, pullDays: 1, shipDays: 1, outcomeDays: 30 };
+// The customer's feedback is expected this many days after the sample reached
+// them, unless a date is given (30 Sep 2026).
+export const SAMPLE_FEEDBACK_DAYS = 14;
 
 // Account pipeline ladder — advanced automatically by sample activity, never
 // walked backwards: requesting a sample marks the account sampling; a
@@ -1070,6 +1073,8 @@ export function sampleFlags(sample, nowMs = Date.now()) {
     overdueReason = `pulled over ${dayWord(SAMPLE_OVERDUE_RULES.shipDays)}, not shipped`;
   } else if (sample.status === 'shipped' && sample.next_followup_at && daysSince(sample.next_followup_at) > 0) {
     overdueReason = 'follow-up past due';
+  } else if (sample.status === 'shipped' && sample.feedback_due_at && daysSince(sample.feedback_due_at) > 1) {
+    overdueReason = 'feedback past due';
   }
   const stale = sample.status === 'shipped' && daysSince(sample.shipped_at) > SAMPLE_OVERDUE_RULES.outcomeDays;
   return { overdue: !!overdueReason, overdueReason, stale };
@@ -1191,6 +1196,25 @@ export async function shipSample(id, { ship_to, carrier, tracking_number, date }
     userId, date, date, `+${SAMPLE_FOLLOWUP_DAYS} day`, id
   );
   await ads.milestone(sample.customer_id, 'sample_shipped');
+}
+
+/**
+ * When a shipped sample reached the customer, and by when their feedback is
+ * expected: the date given, or SAMPLE_FEEDBACK_DAYS after delivery. The
+ * reminders (reminders.js) chase it once that date has passed.
+ */
+export async function setSampleDelivery(id, { delivered_at, feedback_due_at }) {
+  const sample = await get('SELECT * FROM samples WHERE id = ?', id);
+  if (!sample) throw new ApiError(404, 'Sample not found');
+  if (sample.status !== 'shipped') throw new ApiError(409, 'Delivery and feedback dates are for a sample that has shipped and is not closed yet');
+  if (delivered_at && sample.shipped_at && delivered_at < String(sample.shipped_at).slice(0, 10)) {
+    throw new ApiError(400, `It cannot have been delivered before it shipped (${sample.shipped_at})`);
+  }
+  if (delivered_at && delivered_at > today()) throw new ApiError(400, 'The delivery date is in the future');
+  const due = feedback_due_at || (delivered_at ? addDays(delivered_at, SAMPLE_FEEDBACK_DAYS) : null);
+  if (due && delivered_at && due < delivered_at) throw new ApiError(400, 'Feedback cannot be expected before the sample was delivered');
+  if (due && sample.shipped_at && due < String(sample.shipped_at).slice(0, 10)) throw new ApiError(400, 'Feedback cannot be expected before the sample shipped');
+  await run('UPDATE samples SET delivered_at = ?, feedback_due_at = ? WHERE id = ?', N(delivered_at), N(due), id);
 }
 
 export async function closeSample(id, { outcome, rejection_reason, outcome_notes, order_id, date }, userId) {

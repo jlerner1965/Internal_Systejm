@@ -308,6 +308,7 @@ textarea.input { resize: vertical; min-height: 60px; }
 /* KPI figures: Geist 26/30, 600, tabular — not monospace. */
 .stat .value { font-family: var(--font-sans); font-size: var(--text-kpi); line-height: var(--lh-kpi); font-weight: 600; margin-top: 8px; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
 .stat .sub { font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ink-3); margin-top: 4px; }
+.stat .sub.note { font-size: var(--text-xs); line-height: var(--lh-xs); margin-top: 6px; }
 .stat.alert { border-color: #efc4be; }
 .stat.alert .value { color: var(--danger-ink); }
 /* Headline tiles open the page behind them. */
@@ -1048,3 +1049,9 @@ p.ads-checks { display: block; color: var(--warn-ink); }
   .import-summary { grid-template-columns: 1fr; }
   .import-count b { display: inline; margin-right: 6px; font-size: var(--text-title); }
 }
+
+/* Marketing: Google Analytics connected and well, as one line */
+.ga-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 14px; margin: 4px 0 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ink-2); }
+.ga-line > svg { color: var(--ok-ink); flex: none; }
+.ga-line > span { flex: 1; min-width: 0; }
+.ga-line strong { color: var(--ink); }

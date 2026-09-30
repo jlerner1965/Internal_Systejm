@@ -69,6 +69,24 @@ export function startOfBusinessDay(ymd) {
   return Date.UTC(y, m - 1, d) - offset;
 }
 
+/** California's clock at an instant: its date, weekday (0 Sunday … 6 Saturday) and hour. */
+export function businessClock(ms = Date.now()) {
+  const p = partsAt(ms);
+  const date = `${p.year}-${p.month}-${p.day}`;
+  return { date, weekday: new Date(`${date}T00:00:00Z`).getUTCDay(), hour: Number(p.hour) % 24 };
+}
+
+/** The instant n business days (Monday to Friday, in California) after another: a day that lands on a weekend does not count. */
+export function businessDaysAfter(ms, n) {
+  let t = ms;
+  for (let left = n; left > 0;) {
+    t += 86400000;
+    const { weekday } = businessClock(t);
+    if (weekday !== 0 && weekday !== 6) left -= 1;
+  }
+  return t;
+}
+
 /** A date plus (or minus) whole days. */
 export function addDays(ymd, days) {
   const [y, m, d] = String(ymd).slice(0, 10).split('-').map(Number);

@@ -44,6 +44,13 @@ export function monthLabel(ym) {
   return MONTHS[(m || 1) - 1];
 }
 
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+// "2026-08" → "August".
+export function monthName(ym) {
+  const [, m] = String(ym).split('-').map(Number);
+  return MONTH_NAMES[(m || 1) - 1];
+}
+
 // "2026-09" → "Sep 2026".
 export function fmtMonth(ym) {
   const [y, m] = String(ym || '').split('-').map(Number);

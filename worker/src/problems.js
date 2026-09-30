@@ -18,6 +18,7 @@ const BACKUP_JOBS = Array.from({ length: PARTS }, (_, i) => backupJob(i));
 export const JOBS = {
   login_attempts: 'Sign-in counters',
   enquiries: 'Website enquiry count',
+  reminders: 'Reminders: unanswered enquiries and late sample feedback',
   sweep: 'Notifications sweep',
   ga4: 'Google Analytics pull',
   digests: 'Morning digest',

@@ -2,17 +2,20 @@
 // Filled in each morning once connected (server ga4.js) — by the Google script,
 // which needs no key file, or a service-account key file; typed in by hand
 // until then, with the exported report filed in Documents.
-// One report per month; the newest leads, set against the month before it;
-// under it the last 90 days by day and last month's top pages.
+// What the month brought in leads the page (enquiries, sample requests,
+// quotes sent and won); the traffic is under it: one report per month, the
+// newest set against the month before, then the last 90 days by day and last
+// month's top pages. Once Google Analytics is connected and well, its card is
+// one line.
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, PageTabs, MARKETING_TABS, Modal, Field, EmptyState, Delta, Icon, num } from '../components/ui.jsx';
 import { toBase64 } from '../components/Attachments.jsx';
 import { ColumnChart } from '../components/Charts.jsx';
 import { analyticsScript } from '../analyticsScript.js';
-import { fmtCount, fmtCountShort, fmtDate, fmtMonth, monthLabel, prevMonth, todayISO, personName } from '../format.js';
+import { fmtCount, fmtCountShort, fmtDate, fmtMonth, fmtMoneyCompact, monthLabel, monthName, prevMonth, todayISO, personName } from '../format.js';
 
 // What the vault takes for an exported report, by file extension.
 const FORMATS = { pdf: 'pdf', csv: 'csv', xlsx: 'xlsx', png: 'png', jpg: 'jpg', jpeg: 'jpg', webp: 'webp' };
@@ -95,6 +98,7 @@ function ScriptSetup() {
 // property id is typed in once. Either way can be undone from here.
 function GoogleCard({ status, onChange }) {
   const { can } = useAuth();
+  const [open, setOpen] = useState(false);
   const [propertyId, setPropertyId] = useState(status.property_id || '');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(null);
@@ -162,6 +166,19 @@ function GoogleCard({ status, onChange }) {
     }
     setBusy(false);
   };
+
+  // Connected and sending (a pull in the last day and a half, however it is
+  // connected): one line, the details a click away.
+  const well = status.mode && last && last.ok && hoursSince(last.ran_at) <= 36 && (byScript || status.configured);
+  if (well && !open && !showScript) {
+    return (
+      <div className="ga-line">
+        <Icon name="check" size={15} />
+        <span><strong>Google Analytics</strong> connected{byScript ? ' (the Google script)' : ''} · last pull {fmtDate(last.ran_at)}: {last.message}</span>
+        <button className="link-btn" onClick={() => setOpen(true)}>Details</button>
+      </div>
+    );
+  }
 
   return (
     <section className="card">
@@ -254,8 +271,55 @@ function GoogleCard({ status, onChange }) {
           </div>
         </div>
         {note && <div className={note.ok ? 'form-ok' : 'form-error'}>{note.text}</div>}
+        {well && open && <button className="link-btn" onClick={() => setOpen(false)} style={{ marginTop: 8 }}>Show as one line</button>}
       </div>
     </section>
+  );
+}
+
+// What marketing brought in: the month's enquiries, sample requests, quotes
+// sent and quotes won, each against the month before, each opening its list.
+function Results() {
+  const thisMonth = todayISO().slice(0, 7);
+  const [month, setMonth] = useState(prevMonth(thisMonth));
+  const { data: loaded, error } = useLoad(() => api(`/marketing/results?month=${month}`), [month]);
+  // The month just asked for, not the one still on screen from before.
+  const data = loaded?.month === month ? loaded : null;
+  // This month so far is set against the same days of the month before.
+  const vs = data?.through ? `${monthLabel(data.before)} 1–${data.before_through}` : monthLabel(prevMonth(month));
+  const state = error ? '—' : '…';
+  return (
+    <>
+      <div className="locker-head">
+        <h2>Business results <span className="count">{month === thisMonth ? `${monthName(month)} so far` : `${monthName(month)}, the last full month`}</span></h2>
+        <div className="seg" role="group" aria-label="Month">
+          <button type="button" className={month !== thisMonth ? 'active' : ''} aria-pressed={month !== thisMonth} onClick={() => setMonth(prevMonth(thisMonth))}>{monthName(prevMonth(thisMonth))}</button>
+          <button type="button" className={month === thisMonth ? 'active' : ''} aria-pressed={month === thisMonth} onClick={() => setMonth(thisMonth)}>{monthName(thisMonth)} so far</button>
+        </div>
+      </div>
+      {error && <div className="banner error">The business results could not be loaded: {error}</div>}
+      <div className="stat-grid kpis results-grid">
+        <ResultTile to="/customers" label="Website enquiries" value={data?.enquiries} before={data?.enquiries_before} vs={vs} empty={state}
+          note="forms sent from the website" />
+        <ResultTile to="/samples" label="Sample requests" value={data?.samples} before={data?.samples_before} vs={vs} empty={state}
+          note="asked for, from any source" />
+        <ResultTile to="/quotes" label="Quotes sent" value={data?.quotes} before={data?.quotes_before} vs={vs} empty={state}
+          note={data && data.quotes > 0 ? `${fmtMoneyCompact(data.quoted)} quoted` : 'issued in the month'} />
+        <ResultTile to="/quotes" label="Wins" value={data?.wins} before={data?.wins_before} vs={vs} empty={state}
+          note={data && data.wins > 0 ? `${fmtMoneyCompact(data.won)} accepted` : 'quotes accepted in the month'} />
+      </div>
+    </>
+  );
+}
+
+function ResultTile({ to, label, value, before, vs, note, empty }) {
+  return (
+    <Link to={to} className="stat stat-link">
+      <div className="label">{label}</div>
+      <div className="value">{value == null ? empty : fmtCount(value)}</div>
+      <div className="sub">{value != null && <Delta now={value} before={before} vs={vs} />}</div>
+      <div className="sub note">{note}</div>
+    </Link>
   );
 }
 
@@ -453,15 +517,17 @@ export default function Website() {
     <>
       <PageHeader
         title="Marketing"
-        sub="Each month from Google Analytics — who visited, how they found us, and the enquiries the site brought in"
+        sub="What each month brought in (enquiries, sample requests, quotes and wins), then the website’s traffic from Google Analytics"
         actions={<button className={`btn ${ga?.configured ? '' : 'primary'}`} onClick={() => setEditing({})}>Add a month by hand</button>}
       />
       <PageTabs label="Marketing" tabs={MARKETING_TABS} />
       {(error || banner) && <div className="banner error">{error || banner}</div>}
 
+      <Results />
+
       {latest && (
         <>
-          <div className="locker-head"><h2>{fmtMonth(latest.month)}</h2></div>
+          <div className="locker-head"><h2>Website traffic <span className="count">{fmtMonth(latest.month)}, from Google Analytics</span></h2></div>
           <div className="stat-grid">
             <Tile label="Users" value={fmtCountShort(latest.users)} now={latest.users} before={was('users')} vs={vs} />
             <Tile label="Sessions" value={fmtCountShort(latest.sessions)} now={latest.sessions} before={was('sessions')} vs={vs} />

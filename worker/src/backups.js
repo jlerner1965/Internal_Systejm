@@ -34,6 +34,8 @@ export const BACKUP_TABLES = [
   'site_files', 'site_file_versions', 'site_pages', 'site_audits', 'site_changes',
   // What an admin deleted, with a copy of it (deletion.js).
   'deleted_records',
+  // Which reminders already went out (reminders.js): restored, none is sent twice.
+  'reminders_sent',
 ];
 
 // Left out on purpose. These hold file bytes inside the row (receipt photos,

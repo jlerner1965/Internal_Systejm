@@ -3838,7 +3838,8 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   // Spend: logged as Log spend logs it, numbered from the counter; anyone who can log spend.
   const expCount = () => raw.prepare('SELECT COUNT(*) c FROM expenses').get().c;
   const before = expCount();
-  const year = today().slice(0, 4);
+  // Last year's dates: always in the past, and always "logged late", whatever today is.
+  const year = String(Number(today().slice(0, 4)) - 1);
   const spendRow = (n, extra = {}) => ({ date: `${year}-01-${String((n % 28) + 1).padStart(2, '0')}`, vendor: `Import vendor ${n}`, category: 'Processing Supplies', amount: 10 + n, purpose: `Bags ${n}`, site_code: SITE, ...extra });
   const spend = await imp('expenses', andrew, { file: 'spend.xlsx', rows: [
     spendRow(1, { category: 'Equipment', is_capital: true, receipt_ref: 'R-1' }),
@@ -3925,6 +3926,146 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   assert.ok(many.queries <= 45, `50 companies took ${many.queries} queries`);
   assert.equal(raw.prepare(`SELECT COUNT(*) c FROM lead_details l JOIN customers c ON c.id = l.customer_id WHERE c.name LIKE 'Import Batch Co %'`).get().c, 50);
   assert.equal((await imp('customers', null, { rows: [{ name: 'Nobody' }] })).status, 401);
+}
+
+// ---- Review items James approved (30 Sep 2026) --------------------------------
+// Marketing's business results; a sample's delivery and feedback dates; and the
+// reminders of an unanswered website enquiry and of late sample feedback.
+{
+  const { runWithEnv } = await import(path.join(workerDir, 'src/db.js'));
+  const { reminders, enquiryStage, workingHours, workingStart, businessDaysWaited } = await import(path.join(workerDir, 'src/reminders.js'));
+  const { businessDaysAfter, businessClock } = await import(path.join(workerDir, 'src/validate.js'));
+  const uidOf = (u) => raw.prepare('SELECT id FROM users WHERE username = ?').get(u).id;
+  const at = (iso) => Date.parse(iso);
+
+  // What marketing brought in, by California month, with the month before.
+  const custId = raw.prepare('SELECT id FROM customers ORDER BY id LIMIT 1').get().id;
+  const mineralId = raw.prepare('SELECT id FROM minerals ORDER BY id LIMIT 1').get().id;
+  const brand = raw.prepare('SELECT MAX(version) AS v FROM brand_config').get().v;
+  const act = raw.prepare(`INSERT INTO customer_activities (customer_id, kind, summary, happened_at, created_at) VALUES (?, 'form', 'Website form', ?, ?)`);
+  act.run(custId, '2019-03-10', '2019-03-10 18:00:00');
+  act.run(custId, '2019-03-31', '2019-04-01 05:00:00');
+  act.run(custId, '2019-02-11', '2019-02-11 18:00:00');
+  const smp = raw.prepare(`INSERT INTO samples (sample_no, customer_id, mineral_id, quantity_lb, status, created_at) VALUES (?, ?, ?, 5, 'closed', ?)`);
+  smp.run('SMP-TEST-1903A', custId, mineralId, '2019-03-05 12:00:00');
+  smp.run('SMP-TEST-1903B', custId, mineralId, '2019-04-01 06:30:00'); // 31 Mar in California
+  smp.run('SMP-TEST-1904', custId, mineralId, '2019-04-01 09:00:00');
+  const quote = raw.prepare(`INSERT INTO documents (doc_type, title, brand_version, status, created_by, issued_at, amount) VALUES ('quote', ?, ?, ?, ?, ?, ?)`);
+  const q1 = quote.run('Test quote A', brand, 'issued', uidOf('shane'), '2019-03-07 12:00:00', 1000).lastInsertRowid;
+  quote.run('Test quote B', brand, 'issued', uidOf('shane'), '2019-03-08 12:00:00', 500);
+  quote.run('Test quote void', brand, 'void', uidOf('shane'), '2019-03-08 12:00:00', 9999);
+  raw.prepare(`INSERT INTO quote_outcomes (document_id, outcome, decided_at, created_at) VALUES (?, 'accepted', '2019-03-20', '2019-03-20 18:00:00')`).run(q1);
+  const res = await call('GET', '/api/marketing/results?month=2019-03', { cookie: andrew });
+  assert.equal(res.status, 200);
+  assert.deepEqual(
+    [res.data.month, res.data.before, res.data.enquiries, res.data.enquiries_before, res.data.samples, res.data.quotes, res.data.quoted, res.data.wins, res.data.won],
+    ['2019-03', '2019-02', 2, 1, 2, 2, 1500, 1, 1000], 'counted on California’s calendar; a void quote is not'
+  );
+  assert.ok(res.queries <= 5);
+  const current = (await call('GET', '/api/marketing/results?month=nonsense', { cookie: andrew })).data;
+  assert.deepEqual([current.month, current.through], [today().slice(0, 7), Number(today().slice(8, 10))], 'this month so far, against the same days of the one before');
+  assert.ok(current.before_through <= current.through);
+
+  // California's clock and business days.
+  assert.deepEqual(businessClock(at('2026-10-02T22:00:00Z')), { date: '2026-10-02', weekday: 5, hour: 15 });
+  assert.equal(new Date(businessDaysAfter(at('2026-10-02T22:00:00Z'), 1)).toISOString(), '2026-10-05T22:00:00.000Z', 'Friday afternoon, then Monday afternoon');
+  assert.equal(new Date(businessDaysAfter(at('2026-10-03T17:00:00Z'), 1)).toISOString(), '2026-10-05T17:00:00.000Z', 'Saturday, then Monday');
+  assert.equal(new Date(businessDaysAfter(at('2026-10-01T17:00:00Z'), 2)).toISOString(), '2026-10-05T17:00:00.000Z', 'Thursday, two business days on: Monday');
+  assert.deepEqual([at('2026-10-05T15:00:00Z'), at('2026-10-05T14:59:00Z'), at('2026-10-03T18:00:00Z'), at('2026-10-06T01:00:00Z')].map((t) => workingHours(t)),
+    [true, false, false, false], '8am to 6pm, Monday to Friday, in California');
+  const row = { created_at: '2026-10-02 22:00:00', owner_id: 1, sent: null };
+  assert.deepEqual([at('2026-10-05T21:59:00Z'), at('2026-10-05T22:00:00Z'), at('2026-10-06T22:00:00Z')].map((t) => enquiryStage(row, t)), [null, 'owner', 'managers']);
+  assert.equal(enquiryStage({ ...row, sent: 'owner' }, at('2026-10-05T23:00:00Z')), null, 'once');
+  assert.equal(enquiryStage({ ...row, owner_id: null }, at('2026-10-05T22:00:00Z')), 'managers', 'nobody owns it: the managers');
+
+  // The clock starts at the next working hour; a weekend or evening enquiry is not chased early.
+  const iso = (t) => new Date(t).toISOString();
+  assert.equal(iso(workingStart(at('2026-10-10T16:00:00Z'))), '2026-10-12T15:00:00.000Z', 'Saturday 9am: from Monday 8am');
+  assert.equal(iso(workingStart(at('2026-10-03T01:00:00Z'))), '2026-10-05T15:00:00.000Z', 'Friday 6pm: from Monday 8am');
+  assert.equal(iso(workingStart(at('2026-10-05T14:00:00Z'))), '2026-10-05T15:00:00.000Z', 'Monday 7am: from 8am');
+  assert.equal(iso(workingStart(at('2026-10-05T17:00:00Z'))), '2026-10-05T17:00:00.000Z', 'in working hours: as it came');
+  assert.deepEqual([at('2026-10-13T14:59:00Z'), at('2026-10-13T15:00:00Z')].map((t) => enquiryStage({ created_at: '2026-10-10 16:00:00', owner_id: 1 }, t)),
+    [null, 'owner'], 'a Saturday enquiry: its owner hears on Tuesday at 8am, not Monday');
+  assert.equal(businessDaysWaited('2026-10-07 17:00:00', at('2026-10-14T17:00:00Z')), 5);
+
+  // Unanswered enquiries, on one fixed clock: only these, not the ones earlier tests left.
+  raw.exec(`INSERT INTO reminders_sent (kind, ref_id, stage) SELECT 'enquiry', id, 'managers' FROM customer_activities WHERE kind = 'form' ON CONFLICT DO NOTHING`);
+  raw.exec(`INSERT INTO reminders_sent (kind, ref_id, stage) SELECT 'sample_feedback', id, IFNULL(feedback_due_at, '') FROM samples WHERE true ON CONFLICT DO NOTHING`);
+  const CAME = '2026-10-07 17:00:00'; // Wednesday, 10am in California
+  const form = raw.prepare(`INSERT INTO customer_activities (customer_id, kind, summary, happened_at, created_at) VALUES (?, 'form', 'Website form', ?, ?)`);
+  const company = (name, owner, came = CAME) => {
+    const id = raw.prepare(`INSERT INTO customers (name, pipeline_stage) VALUES (?, 'prospect')`).run(name).lastInsertRowid;
+    raw.prepare('INSERT INTO lead_details (customer_id, source, owner_id) VALUES (?, ?, ?)').run(id, 'website', owner);
+    return { id: Number(id), form: Number(form.run(id, came.slice(0, 10), came).lastInsertRowid) };
+  };
+  const waiting = company('Reminder Test Unanswered', uidOf('andrew'));
+  const answered = company('Reminder Test Answered', uidOf('andrew'));
+  raw.prepare(`INSERT INTO customer_activities (customer_id, kind, summary, happened_at, created_by, created_at) VALUES (?, 'call', 'Called back', '2026-10-07', ?, '2026-10-07 18:00:00')`).run(answered.id, uidOf('andrew'));
+  const orphan = company('Reminder Test Unowned', null);
+  const closed = company('Reminder Test Closed', uidOf('andrew'));
+  raw.prepare(`UPDATE lead_details SET closed_reason = 'price' WHERE customer_id = ?`).run(closed.id);
+  const twice = company('Reminder Test Twice', uidOf('andrew'));
+  const secondForm = Number(form.run(twice.id, '2026-10-08', '2026-10-08 16:00:00').lastInsertRowid);
+  const inbox = (customerId) => raw.prepare(`SELECT user_id, title FROM inbox_items WHERE entity_type = 'customer' AND entity_id = ? ORDER BY id`).all(customerId).map((r) => [r.user_id, r.title]);
+  const remindedFor = (formId) => raw.prepare(`SELECT stage FROM reminders_sent WHERE kind = 'enquiry' AND ref_id = ? ORDER BY stage`).all(formId).map((r) => r.stage);
+  const run = (iso) => runWithEnv(env, () => reminders(at(iso)));
+  assert.equal(await run('2026-10-10T18:00:00Z'), 'outside working hours', 'Saturday');
+  assert.equal(await run('2026-10-07T21:00:00Z'), 'nothing due', 'the same afternoon: not yet a business day');
+  queries = 0;
+  assert.equal(await run('2026-10-08T17:00:00Z'), '3 reminders sent', 'Thursday 10am: one business day');
+  assert.ok(queries <= 20, `the reminders took ${queries} queries`);
+  assert.deepEqual(inbox(waiting.id), [[uidOf('andrew'), 'Enquiry not answered: Reminder Test Unanswered']], 'the owner, after a business day');
+  const managerIds = raw.prepare(`SELECT id FROM users WHERE active = 1 AND role IN ('manager', 'admin') ORDER BY id`).all().map((u) => u.id);
+  assert.deepEqual(inbox(orphan.id).map(([u]) => u).sort((a, b) => a - b), managerIds, 'no owner: the managers at the first reminder');
+  assert.deepEqual([inbox(answered.id), inbox(closed.id)], [[], []], 'a call logged, or not a fit: no reminder');
+  assert.deepEqual([remindedFor(twice.form), remindedFor(secondForm)], [['owner'], []], 'writing again does not restart the clock');
+  assert.equal(await run('2026-10-08T18:00:00Z'), 'nothing due', 'once');
+  await run('2026-10-09T17:00:00Z');
+  const later = inbox(waiting.id).slice(1);
+  assert.deepEqual(later.map(([u]) => u).sort((a, b) => a - b), [...new Set([...managerIds, uidOf('andrew')])].sort((a, b) => a - b), 'two business days: the managers, and the owner again');
+  assert.ok(later.every(([, t]) => t === 'Enquiry waiting 2 business days: Reminder Test Unanswered'));
+  assert.equal(inbox(orphan.id).length, managerIds.length, 'the unowned one is not told twice');
+  // Once the managers have heard of the first, the company's second enquiry is chased in its turn.
+  assert.equal(await run('2026-10-09T18:00:00Z'), '1 reminder sent');
+  assert.deepEqual([remindedFor(twice.form), remindedFor(secondForm)], [['managers', 'owner'], ['owner']], 'the second enquiry, after the first was escalated');
+  assert.equal(await run('2026-10-09T19:00:00Z'), 'nothing due');
+
+  // A shipped sample: delivered on, feedback expected by; late feedback chased once a date.
+  const shipped = raw.prepare(`SELECT id, shipped_at, created_by FROM samples WHERE status = 'shipped' AND shipped_at IS NOT NULL ORDER BY id LIMIT 1`).get();
+  assert.ok(shipped, 'a shipped sample from the tests above');
+  const delivery = (body, cookie = andrew) => call('POST', `/api/samples/${shipped.id}/delivery`, { cookie, body });
+  assert.equal((await delivery({ delivered_at: '2000-01-01' })).status, 400, 'not before it shipped');
+  assert.equal((await delivery({ delivered_at: addDays(today(), 1) })).status, 400, 'not in the future');
+  assert.equal((await delivery({ delivered_at: 'soon' })).status, 400);
+  assert.equal((await delivery({ delivered_at: today(), feedback_due_at: addDays(today(), -1) })).status, 400, 'feedback not before delivery');
+  assert.equal((await delivery({ feedback_due_at: '2000-01-01' })).status, 400, 'nor before it shipped');
+  const set = await delivery({ delivered_at: today() });
+  assert.equal(set.status, 200, JSON.stringify(set.data));
+  assert.deepEqual([set.data.delivered_at, set.data.feedback_due_at], [today(), addDays(today(), 14)], 'feedback expected two weeks after delivery');
+  assert.equal((await delivery({ delivered_at: today(), feedback_due_at: addDays(today(), 3) })).data.feedback_due_at, addDays(today(), 3));
+  const closedSample = raw.prepare(`SELECT id FROM samples WHERE status = 'closed' ORDER BY id LIMIT 1`).get();
+  assert.equal((await call('POST', `/api/samples/${closedSample.id}/delivery`, { cookie: andrew, body: { delivered_at: today() } })).status, 409);
+  raw.prepare(`UPDATE samples SET next_followup_at = NULL, delivered_at = ?, feedback_due_at = ? WHERE id = ?`).run(addDays(today(), -10), addDays(today(), -3), shipped.id);
+  assert.equal((await call('GET', `/api/samples/${shipped.id}`, { cookie: andrew })).data.overdueReason, 'feedback past due');
+  const sampleInbox = () => raw.prepare(`SELECT user_id, title FROM inbox_items WHERE entity_type = 'sample' AND entity_id = ? ORDER BY id`).all(shipped.id);
+  raw.prepare('UPDATE samples SET delivered_at = ?, feedback_due_at = ? WHERE id = ?').run('2026-10-01', '2026-10-05', shipped.id);
+  await run('2026-10-06T17:00:00Z');
+  assert.equal(sampleInbox().length, 1);
+  assert.equal(sampleInbox()[0].user_id, shipped.created_by || managerIds[0]);
+  assert.match(sampleInbox()[0].title, /^Sample feedback late: /);
+  await run('2026-10-06T18:00:00Z');
+  assert.equal(sampleInbox().length, 1, 'once for that date');
+  raw.prepare('UPDATE samples SET feedback_due_at = ? WHERE id = ?').run('2026-10-06', shipped.id);
+  await run('2026-10-07T17:00:00Z');
+  assert.equal(sampleInbox().length, 2, 'a new date, passed too: chased again');
+  // Whoever asked for it has left: the managers hear instead.
+  raw.prepare('UPDATE samples SET feedback_due_at = ? WHERE id = ?').run('2026-10-07', shipped.id);
+  const asker = shipped.created_by;
+  if (asker) raw.prepare('UPDATE users SET active = 0 WHERE id = ?').run(asker);
+  await run('2026-10-08T17:30:00Z');
+  if (asker) raw.prepare('UPDATE users SET active = 1 WHERE id = ?').run(asker);
+  const managersNow = raw.prepare(`SELECT id FROM users WHERE active = 1 AND role IN ('manager', 'admin') AND id != ? ORDER BY id`).all(asker ?? -1).map((u) => u.id);
+  assert.deepEqual(sampleInbox().slice(2).map((r) => r.user_id).sort((a, b) => a - b), managersNow, 'not the one who has left');
 }
 
 // ---- Backup: every table, in an order that restores -------------------------
