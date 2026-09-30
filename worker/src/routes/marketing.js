@@ -134,6 +134,18 @@ export const adResults = crudRouter({
     if (b.clicks > b.impressions) throw badReq('Clicks can’t be more than impressions — check the two weren’t swapped');
     if (!isNonNeg(b.cost)) throw badReq('Cost must be a number ≥ 0');
     if (!isNonNeg(b.conversions)) throw badReq('Conversions must be a number ≥ 0');
+    // A month the sync filled in stays the sync's when only its notes change
+    // (WP-9): typing figures in is what makes a month "typed in by hand",
+    // which the sync then leaves alone until it has every day of the month.
+    let updatedBy = c.get('user').id;
+    const id = Number(c.req.param('id'));
+    if (id) {
+      const had = await get('SELECT campaign_id, month, impressions, clicks, cost, conversions, updated_by FROM ad_results WHERE id = ?', id);
+      const same = had && had.updated_by == null && had.campaign_id === b.campaign_id && had.month === b.month
+        && had.impressions === b.impressions && had.clicks === b.clicks
+        && Math.abs(had.cost - b.cost) < 0.005 && Math.abs(had.conversions - b.conversions) < 1e-9;
+      if (same) updatedBy = null;
+    }
     return {
       campaign_id: b.campaign_id,
       month: b.month,
@@ -142,7 +154,7 @@ export const adResults = crudRouter({
       cost: b.cost,
       conversions: b.conversions,
       notes: b.notes?.trim(),
-      updated_by: c.get('user').id,
+      updated_by: updatedBy,
       updated_at: sqlNow(),
     };
   },

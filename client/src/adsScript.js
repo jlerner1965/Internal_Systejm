@@ -50,10 +50,13 @@ function main() {
   }
   var terms = searchTerms(errors);
   var span = syncSpan(todo.first_sync === true);
+  var before = errors.length;
+  var days = campaignDays(span, errors);
   var result = talk('post', {
     account: account(errors),
-    days: campaignDays(span, errors),
-    window: { from: span.from, to: span.to },
+    days: days,
+    // Which days were asked for, only when all of them arrived.
+    window: errors.length === before ? { from: span.from, to: span.to } : undefined,
     search_terms: terms, // left out if the report failed, so the last ones stay
     clicks: findClicks(todo.clicks || [], errors),
     sent: sent,
