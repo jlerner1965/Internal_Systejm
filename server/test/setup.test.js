@@ -215,7 +215,9 @@ test('the Worker’s checks say exactly the same', async () => {
   const WORKER_ONLY = ['errors', 'jobs'];
   const asServer = (out) => {
     const items = out.items.filter((i) => !WORKER_ONLY.includes(i.key))
-      .map((i) => (i.key === 'website' ? { ...i, detail: i.detail.replace('for over a day', 'for two days') } : i));
+      .map((i) => (i.key === 'website' ? { ...i, detail: i.detail.replace('for over a day', 'for two days') } : i))
+      // WP-8 judges backups by the newest night saved whole, and says so.
+      .map((i) => (i.key === 'backups' ? { ...i, detail: i.detail.replace('The latest whole one is', 'The latest is') } : i));
     const counted = items.filter((i) => ['essentials', 'team'].includes(i.group));
     const done = counted.filter((i) => i.state === 'done').length;
     return { items, done, total: counted.length, left: counted.length - done };

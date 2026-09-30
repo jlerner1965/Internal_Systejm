@@ -4,7 +4,7 @@
 // that replayed them would fail on "duplicate column". Run the output against
 // that database once, before its first deploy:
 //
-//   npm run migrations:mark-applied > mark-applied.sql
+//   npm run --silent migrations:mark-applied > mark-applied.sql   (--silent: npm's own lines stay out of the file)
 //   npx wrangler d1 execute <database> --remote -y --file mark-applied.sql
 //
 // The table is the one wrangler keeps (d1_migrations, its default name and

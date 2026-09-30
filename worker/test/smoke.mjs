@@ -1630,6 +1630,8 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   }
   const rotated = (await call('POST', '/api/notify/inbound/rotate', { cookie: shane, body: {} })).data;
   assert.equal((await inbound({ company: 'X' }, { 'X-Inbound-Key': key })).status, 401, 'the old key is retired');
+  assert.equal(raw.prepare(`SELECT value FROM connection_keys WHERE name = 'inbound_key'`).get().value, rotated.key, 'kept with the other keys (WP-8)');
+  assert.equal(raw.prepare(`SELECT COUNT(*) c FROM settings WHERE key = 'inbound_key'`).get().c, 0, 'not in settings, which a backup carries');
   assert.equal((await inbound({ company: 'Rotated Co' }, { 'X-Inbound-Key': rotated.key })).status, 201);
 }
 
@@ -1840,7 +1842,7 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.equal((await call('GET', '/api/notify/inbound', { cookie: shane })).data.website_via, 'vercel');
   // Deleted there, but the key from before the token still works.
   raw.prepare(`UPDATE settings SET value = datetime('now', '-1 days') WHERE key = 'inbound_signed_since'`).run();
-  raw.prepare(`UPDATE settings SET updated_at = datetime('now', '-2 days') WHERE key = 'inbound_key'`).run();
+  raw.prepare(`UPDATE connection_keys SET updated_at = datetime('now', '-2 days') WHERE name = 'inbound_key'`).run();
   assert.equal((await post('check', undefined, bearer())).status, 200);
   site = await siteItem();
   assert.deepEqual([site.state, site.how], ['warn', 'website_old_key']);
@@ -2621,7 +2623,15 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   const recentFirst = `${month}-01`;
   const old = `${month}-15`;
   const ancientFirst = `${addDays(day, -420).slice(0, 7)}-01`;
-  for (const d of [recentFirst, old, ancientFirst]) await VAULT.put(`backups/${d}/part-1-of-${backupsMod.PARTS}.json`, Buffer.from('{}'), {});
+  const wholeNight = async (d) => { for (let i = 1; i <= backupsMod.PARTS; i++) await VAULT.put(`backups/${d}/part-${i}-of-${backupsMod.PARTS}.json`, Buffer.from('{}'), {}); };
+  for (const d of [recentFirst, old, ancientFirst]) await wholeNight(d);
+  // A month whose first night is missing a part keeps its first whole night
+  // instead (WP-8): a partial night could not be restored.
+  const partMonth = addDays(day, -100).slice(0, 7);
+  const brokenFirst = `${partMonth}-01`;
+  const wholeSecond = `${partMonth}-02`;
+  await VAULT.put(`backups/${brokenFirst}/part-1-of-${backupsMod.PARTS}.json`, Buffer.from('{}'), {});
+  await wholeNight(wholeSecond);
   for (let part = 0; part < backupsMod.PARTS; part++) {
     queries = 0;
     await runWithEnv(env, () => morningJob(backupsMod.FIRST_HOUR + part));
@@ -2636,11 +2646,41 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.ok(!kept.has(old), 'past a month, and not its first: gone');
   assert.ok(kept.has(recentFirst), 'the first of a recent month: kept');
   assert.ok(!kept.has(ancientFirst), 'over a year: gone');
+  assert.ok(!kept.has(brokenFirst), 'a month’s first night missing a part is not its copy');
+  assert.ok(kept.has(wholeSecond), 'its first whole night is');
+  assert.deepEqual([...backupsMod.keepDays(['2031-01-01', '2031-01-02'], '2031-06-01', ['2031-01-02'])], ['2031-01-02']);
+  assert.equal(backupsMod.isComplete([`part-1-of-2.json`]), false);
+  assert.equal(backupsMod.isComplete([`part-2-of-2.json`, `part-1-of-2.json`]), true);
+  assert.equal(backupsMod.isComplete([`part-1-of-2.json`, `part-2-of-3.json`, `part-3-of-3.json`]), false, 'parts of different exports do not make a whole');
 
   const stored = await call('GET', '/api/backup/stored', { cookie: adminC });
   assert.equal(stored.status, 200);
   assert.equal(stored.data.backups[0].day, day);
   assert.equal(stored.data.backups[0].complete, true);
+  // A newer night with only part 1 is not the latest whole backup (WP-8).
+  const tomorrow = addDays(day, 1);
+  await VAULT.put(`backups/${tomorrow}/part-1-of-${backupsMod.PARTS}.json`, Buffer.from('{}'), {});
+  const withPartial = (await call('GET', '/api/backup/stored', { cookie: adminC })).data.backups;
+  assert.deepEqual([withPartial[0].day, withPartial[0].complete, withPartial[0].overdue], [tomorrow, false, false], 'listed, partial, and not yet due');
+  const backupItem = (await call('GET', '/api/setup', { cookie: andrew })).data.items.find((i) => i.key === 'backups');
+  assert.deepEqual([backupItem.state, backupItem.at], ['done', day], 'judged by the latest whole night');
+  objects.delete(`backups/${tomorrow}/part-1-of-${backupsMod.PARTS}.json`);
+  const recentBroken = addDays(day, -3);
+  await VAULT.put(`backups/${recentBroken}/part-1-of-${backupsMod.PARTS}.json`, Buffer.from('{}'), {});
+  const pastPartial = (await call('GET', '/api/backup/stored', { cookie: adminC })).data.backups.find((b) => b.day === recentBroken);
+  assert.deepEqual([pastPartial.complete, pastPartial.overdue], [false, true], 'a past night missing a part is overdue');
+  objects.delete(`backups/${recentBroken}/part-1-of-${backupsMod.PARTS}.json`);
+  // The newest night still missing a part after every part was due is said.
+  {
+    const { composeSetup } = await import(path.join(workerDir, 'src/setup.js'));
+    const facts = { recipients: [], ga: {}, ads: {}, team: [], marks: {}, chat: {}, today: '2031-06-05' };
+    const said = (f) => composeSetup({ ...facts, ...f }).items.find((i) => i.key === 'backups');
+    assert.deepEqual([said({ latestBackup: '2031-06-04', partialBackup: '2031-06-05' }).state, said({ latestBackup: '2031-06-04', partialBackup: '2031-06-05' }).detail],
+      ['warn', 'The night of 2031-06-05 is missing a part — the latest whole one is 2031-06-04']);
+    assert.match(said({ latestBackup: null, partialBackup: '2031-06-05' }).detail, /^No night has been saved whole yet/);
+    assert.equal(said({ latestBackup: '2031-06-04', partialBackup: null }).state, 'done');
+    assert.match(said({ latestBackup: '2031-06-01', partialBackup: null }).detail, /^The latest whole one is 4 days old/);
+  }
   assert.equal((await call('GET', '/api/backup/stored', { cookie: nick })).status, 403, 'an admin’s');
   const partRes = await worker.fetch(new Request(`https://aragocor.test/api/backup/stored/${day}/${stored.data.backups[0].files[0].name}`, { headers: { Cookie: adminC } }), env, {});
   assert.equal(partRes.status, 200);
@@ -2694,9 +2734,10 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   const { runWithEnv } = await import(path.join(workerDir, 'src/db.js'));
   const { morningJob } = await import(path.join(workerDir, 'src/morning.js'));
   const setupItem = async (key) => (await call('GET', '/api/setup', { cookie: andrew })).data.items.find((i) => i.key === key);
-  // A clean slate: what earlier blocks broke on purpose is a day old.
-  raw.prepare(`UPDATE error_log SET at = datetime('now', '-2 days')`).run();
-  raw.prepare(`UPDATE job_runs SET started_at = datetime('now', '-2 days'), finished_at = datetime('now', '-2 days')`).run();
+  // A clean slate: what earlier blocks broke on purpose is older than the last
+  // alert (a day before it, so a slow second between the two cannot matter).
+  raw.prepare(`UPDATE error_log SET at = datetime('now', '-3 days')`).run();
+  raw.prepare(`UPDATE job_runs SET started_at = datetime('now', '-3 days'), finished_at = datetime('now', '-3 days')`).run();
   raw.prepare(`UPDATE notifications SET created_at = datetime('now', '-2 days') WHERE event = 'system.problem'`).run();
   assert.equal((await setupItem('errors')).state, 'done');
   assert.equal((await setupItem('jobs')).state, 'warn', 'nothing has run for two days');
@@ -2744,8 +2785,8 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.equal(noSecret.data.error, 'Server is missing JWT_SECRET');
   const secretRow = raw.prepare('SELECT path, status, message FROM error_log ORDER BY id DESC LIMIT 1').get();
   assert.deepEqual({ ...secretRow }, { path: '/api/auth/login', status: 500, message: 'Server is missing JWT_SECRET' });
-  // Back to one error for what follows.
-  raw.prepare(`UPDATE error_log SET at = datetime('now', '-2 days') WHERE message IN ('a bare string', 'Server is missing JWT_SECRET')`).run();
+  // Back to one error for what follows (before the last alert, whatever the clock).
+  raw.prepare(`UPDATE error_log SET at = datetime('now', '-3 days') WHERE message IN ('a bare string', 'Server is missing JWT_SECRET')`).run();
 
   // A failing job is written down with its message, and the next job in the
   // same hour still runs; then whoever ticked "Something failed" hears, once.
@@ -2886,6 +2927,23 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.match(raw.prepare(`SELECT message FROM job_runs WHERE job = 'housekeeping' ORDER BY id DESC LIMIT 1`).get().message, /old error rows removed/);
 }
 
+// ---- WP-8: the inbound key moved; nothing secret in a backup ------------------
+// Migration 0007 copies a key still in settings into connection_keys, once,
+// and leaves the settings row (a rolled-back Worker still finds it there).
+const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name = 'inbound_key'`).get().value;
+{
+  const m7 = fs.readFileSync(path.join(workerDir, 'migrations/0007_inbound_key_to_connection_keys.sql'), 'utf8');
+  raw.prepare(`DELETE FROM connection_keys WHERE name = 'inbound_key'`).run();
+  raw.prepare(`INSERT INTO settings (key, value) VALUES ('inbound_key', 'legacy-inbound-key-from-settings')`).run();
+  raw.exec(m7);
+  raw.exec(m7);
+  assert.equal(raw.prepare(`SELECT value FROM connection_keys WHERE name = 'inbound_key'`).get().value, 'legacy-inbound-key-from-settings', 'copied');
+  assert.equal(raw.prepare(`SELECT value FROM settings WHERE key = 'inbound_key'`).get().value, 'legacy-inbound-key-from-settings', 'and left where it was');
+  raw.prepare(`UPDATE connection_keys SET value = ? WHERE name = 'inbound_key'`).run(liveInboundKey);
+  raw.exec(m7);
+  assert.equal(raw.prepare(`SELECT value FROM connection_keys WHERE name = 'inbound_key'`).get().value, liveInboundKey, 'a key already moved is not overwritten');
+}
+
 // ---- Backup: every table, in an order that restores -------------------------
 // The JSON export is the restore path on D1, and for a while it left out the
 // whole document register. So rather than check tables one at a time, check
@@ -2919,8 +2977,19 @@ for (let part = 0; part < backupInfo.parts; part++) {
 }
 assert.deepEqual(Object.keys(backup.data.tables), BACKUP_TABLES);
 for (const table of BACKUP_TABLES) {
-  assert.equal(backup.data.tables[table].length, raw.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get().c,
-    `${table} is exported whole`);
+  const expected = table === 'settings'
+    ? raw.prepare(`SELECT COUNT(*) AS c FROM settings WHERE key != 'inbound_key'`).get().c
+    : raw.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get().c;
+  assert.equal(backup.data.tables[table].length, expected, `${table} is exported whole`);
+}
+// No real password hash, and no inbound key, old or new (WP-8).
+{
+  const { RESTORED_PASSWORD } = await import(path.join(workerDir, 'src/backups.js'));
+  assert.ok(backup.data.tables.users.length > 0 && backup.data.tables.users.every((u) => u.password_hash === RESTORED_PASSWORD), 'every hash is the placeholder');
+  assert.ok(!backup.data.tables.settings.some((r) => r.key === 'inbound_key'), 'the old settings row stays out');
+  const whole = JSON.stringify(backup.data.tables);
+  assert.ok(!whole.includes(liveInboundKey) && !whole.includes('legacy-inbound-key-from-settings'), 'neither key appears anywhere');
+  assert.ok(!/pbkdf2:\d+:[0-9a-f]{32}:/.test(whole), 'no hash anywhere');
 }
 // The walk above filled the register, the locker and marketing, so these are
 // real rows.
@@ -2946,7 +3015,66 @@ assert.equal((await call('GET', '/api/backup?part=0', { cookie: nick })).status,
     assert.equal(restored.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get().c, backup.data.tables[table].length, `${table} restores whole`);
   }
   assert.deepEqual(restored.prepare('PRAGMA foreign_key_check').all(), [], 'and every reference holds');
+  // Nobody signs in with a restored placeholder; the script lets one admin back in (WP-8).
+  const { verifyPassword } = await import(path.join(workerDir, 'src/auth.js'));
+  const { adminPasswordSql } = await import(path.join(workerDir, 'scripts/admin-password-sql.mjs'));
+  const hashOf = (name) => restored.prepare('SELECT password_hash FROM users WHERE username = ?').get(name).password_hash;
+  assert.equal(await verifyPassword('admin123', hashOf('admin')), false, 'a restored placeholder matches no password');
+  assert.throws(() => adminPasswordSql('admin', 'short'), /at least 12/);
+  assert.throws(() => adminPasswordSql("admin' OR '1'='1", 'a fine long passphrase'), /username/);
+  restored.exec(adminPasswordSql('admin', 'a fine long passphrase'));
+  assert.equal(await verifyPassword('a fine long passphrase', hashOf('admin')), true, 'the admin is back in');
+  restored.exec(adminPasswordSql('andrew', 'a fine long passphrase'));
+  assert.equal(await verifyPassword('a fine long passphrase', hashOf('andrew')), false, 'only an admin account is touched');
   restored.close();
+}
+
+// The off-site copy (WP-8) is `wrangler d1 export`: the whole database as SQL,
+// one INSERT per row, receipts and COAs included. D1 refuses a statement over
+// 100 KB, so scripts/offsite-to-d1.mjs rewrites it into statements that fit.
+// Here: a dump of this whole database in that shape, with a receipt photo, a
+// COA and a long text too big for one statement, back into an empty database
+// with foreign keys on: every row, byte for byte, and the id counters.
+{
+  const { toD1Statements, D1_MAX_STATEMENT } = await import(path.join(workerDir, 'scripts/offsite-to-d1.mjs'));
+  const { randomBytes } = await import('node:crypto');
+  const photo = randomBytes(700 * 1024);
+  photo[0] = 0; photo[1] = 0xff;
+  const adminId = raw.prepare(`SELECT id FROM users WHERE username = 'admin'`).get().id;
+  raw.prepare(`INSERT INTO attachments (parent_type, parent_id, filename, mime, size, data, uploaded_by) VALUES ('expense', (SELECT MIN(id) FROM expenses), 'r.jpg', 'image/jpeg', ?, ?, ?)`).run(photo.length, photo, adminId);
+  raw.prepare(`INSERT INTO sample_documents (sample_id, doc_type, filename, mime, size, data, uploaded_by) VALUES ((SELECT MIN(id) FROM samples), 'coa', 'c.pdf', 'application/pdf', 800 * 1024, randomblob(800 * 1024), ?)`).run(adminId);
+  raw.prepare(`INSERT INTO settings (key, value) VALUES ('wp8_long_text', ?)`).run(`it's ✓\n${"é'".repeat(60000)}`);
+  // The dump, as sqlite3's .dump (and so wrangler d1 export) writes it.
+  const tablesOf = (db) => db.prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid`).all();
+  const dump = ['PRAGMA defer_foreign_keys=TRUE;'];
+  for (const t of tablesOf(raw)) {
+    dump.push(`${t.sql};`);
+    const cols = raw.prepare('SELECT name FROM pragma_table_info(?)').all(t.name).map((c) => `quote("${c.name}")`);
+    for (const r of raw.prepare(`SELECT ${cols.join(` || ',' || `)} AS v FROM "${t.name}"`).all()) dump.push(`INSERT INTO "${t.name}" VALUES(${r.v});`);
+  }
+  dump.push('DELETE FROM sqlite_sequence;');
+  for (const q of raw.prepare('SELECT name, seq FROM sqlite_sequence').all()) dump.push(`INSERT INTO sqlite_sequence VALUES('${q.name}',${q.seq});`);
+  for (const i of raw.prepare(`SELECT sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL`).all()) dump.push(`${i.sql};`);
+  assert.ok(dump.some((line) => Buffer.byteLength(line) > D1_MAX_STATEMENT), 'as exported, the file rows are too long for D1');
+  const statements = [...toD1Statements(dump.join('\n'))];
+  const longest = Math.max(...statements.map((st) => Buffer.byteLength(st)));
+  assert.ok(longest < D1_MAX_STATEMENT, `every statement fits D1 (the longest is ${longest} bytes)`);
+  const back = new DatabaseSync(':memory:');
+  back.exec('PRAGMA foreign_keys = ON');
+  back.exec('BEGIN');
+  for (const st of statements) back.exec(st);
+  back.exec('COMMIT');
+  assert.deepEqual(back.prepare('PRAGMA foreign_key_check').all(), [], 'every reference holds');
+  const rowsOf = (db, table) => db.prepare(`SELECT * FROM "${table}" ORDER BY rowid`).all()
+    .map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v instanceof Uint8Array ? `x${Buffer.from(v).toString('hex')}` : v])));
+  assert.deepEqual(tablesOf(back).map((t) => t.name), tablesOf(raw).map((t) => t.name), 'every table');
+  for (const { name } of tablesOf(raw)) assert.deepEqual(rowsOf(back, name), rowsOf(raw, name), `${name} comes back exactly`);
+  assert.equal(back.prepare('SELECT typeof(data) AS t FROM attachments ORDER BY id DESC LIMIT 1').get().t, 'blob', 'a file is still a file');
+  const seqs = (db) => db.prepare('SELECT name, seq FROM sqlite_sequence ORDER BY name').all().map((q) => ({ ...q }));
+  assert.deepEqual(seqs(back), seqs(raw), 'no id is handed out twice');
+  const indexes = (db) => db.prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name`).all().map((q) => ({ ...q }));
+  assert.deepEqual(indexes(back), indexes(raw), 'and the indexes');
+  back.close();
 }
 
 console.log('WORKER SMOKE TEST PASSED');

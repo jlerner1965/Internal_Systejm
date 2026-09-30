@@ -146,12 +146,11 @@ there. Managers see the steps left in **Needs you** on the dashboard.
 
 ## Getting everything back
 
-Three layers, from quickest to most complete:
+Four layers, from quickest to most complete:
 
 1. **D1 Time Travel.** Brings the whole database back to any minute in the last
-   7 days on Cloudflare's Free plan (30 on Workers Paid), in place. This is the
-   answer to "something was deleted by mistake this morning". From `worker/`,
-   with a Cloudflare API token:
+   30 days (Workers Paid), in place. This is the answer to "something was
+   deleted by mistake this morning". From `worker/`, with a Cloudflare API token:
 
    ```bash
    npx wrangler d1 time-travel info aragocor                  # the current bookmark
@@ -159,46 +158,133 @@ Three layers, from quickest to most complete:
    ```
 
    Everything written after that minute is lost, so note what changed since and
-   redo it.
+   redo it. Each deploy's summary also prints the bookmark from just before it.
 
-2. **A nightly copy, or a downloaded backup.** This is the export of every table
-   (JSON on Cloudflare), kept 30 days, plus the first of each month for a year.
-   Download one from Users & Access, then turn it back into SQL and load it into
-   a new, empty database:
+2. **The off-site copy** (WP-8, once James has set it up: see below). Every day
+   at 11:30 UTC, outside Cloudflare: the whole database as SQL (receipt photos,
+   sample COAs, password hashes and the keys for outside services included, so
+   keep the destination as private as the Cloudflare account), and every
+   document file. This is the copy for losing the Cloudflare account, or R2.
+   D1 refuses any one statement over 100 KB, and a row holding a receipt or a
+   COA is longer than that as exported, so the file is first rewritten into
+   statements that fit, on your own computer. To restore it into a new
+   database (James; the wrangler commands act on the live Cloudflare account):
 
    ```bash
    cd worker
+   npm run offsite-to-d1 -- aragocor-2026-09-28.sql.gz restore.sql
+   npx wrangler d1 create aragocor-restored
+   npx wrangler d1 execute aragocor-restored --remote --file=restore.sql
+   npx wrangler d1 execute aragocor-restored --remote --command "SELECT name FROM d1_migrations"
+   ```
+
+   The export carries D1's own record of which migrations ran (`d1_migrations`);
+   the last command shows it, and the first deploy then applies only the ones
+   added since the copy was made. If that table is missing, record the ones
+   that had run by then: `npm run --silent migrations:mark-applied >
+   mark-applied.sql`, take out of that file any migration merged after the
+   copy's date, and run it with `npx wrangler d1 execute aragocor-restored
+   --remote -y --file mark-applied.sql`. The documents go back into R2 with
+   `rclone copy <destination>/documents r2:aragocor-documents/documents`, with
+   an R2 token that can write (the backup's own can only read). Point
+   `database_id` in `worker/wrangler.toml` at the new database (a pull
+   request) and deploy. Everyone's password works as before: this copy holds
+   the real hashes.
+
+   To look something up without restoring anything (one receipt, say): unzip
+   the day's file and open it as an ordinary SQLite database,
+   `sqlite3 lookup.db < aragocor-2026-09-28.sql`.
+
+3. **A nightly copy, or a downloaded backup.** The JSON export of every table
+   but the ones listed below, made every night into R2 in two parts an hour
+   apart and kept 30 days, plus the first whole night of each month for a
+   year. Users & Access marks a night missing a part **partial**: it could not
+   be restored, so use the latest whole one. Download it there, then:
+
+   ```bash
+   cd worker
+   npm run seed:sql                        # writes schema.sql (it is generated, not in git)
    node scripts/backup-to-sql.js ~/Downloads/aragocor-backup-2026-09-28.json > restore.sql
    npx wrangler d1 create aragocor-restored
    npx wrangler d1 execute aragocor-restored --remote --file=schema.sql
    npx wrangler d1 execute aragocor-restored --remote --file=restore.sql
+   npm run --silent migrations:mark-applied > mark-applied.sql
+   npx wrangler d1 execute aragocor-restored --remote -y --file mark-applied.sql
    ```
 
+   The last step matters: `schema.sql` already has every migration's changes,
+   so the restored database must record them as applied, or its first deploy
+   replays them and fails on "duplicate column" (Rule 2 in the launch brief).
    Then point `database_id` in `worker/wrangler.toml` at the new database and
-   deploy. The smoke test proves this round trip on every run: every table comes
-   back whole and every reference holds.
+   deploy. The smoke test proves this round trip on every run: every table
+   comes back whole and every reference holds.
+
+   **Nobody can sign in at first.** A backup never carries a real password hash:
+   every account comes back with a placeholder no password matches. Let one
+   admin back in:
+
+   ```bash
+   cd worker
+   npm run admin-password -- <admin username>   # asks for the new password, not shown
+   npx wrangler d1 execute aragocor-restored --remote --command "<the UPDATE it printed>"
+   ```
+
+   That admin signs in and, on Users & Access, uses **Reset password** for
+   everyone else.
 
    A backup leaves out, on purpose:
-   - the keys for outside services (set them again on the pages above; the
-     Google Analytics script is copied again from its card and pasted over the
-     old one);
-   - the sign-in back-off;
-   - the mail log;
-   - what the nightly pulls fill in again by themselves.
+   - every password hash (above);
+   - the keys for outside services, the website's inbound key among them (set
+     them again on their pages; the Google Analytics script is copied again from
+     its card and pasted over the old one; other form tools get the new inbound
+     key from Settings → Notifications);
+   - receipt photos and sample COAs, which are stored inside database rows (the
+     off-site copy and Time Travel have them);
+   - the sign-in counters, the mail log, the error log and the job runs, and
+     what the nightly pulls fill in again by themselves.
 
-   Receipt photos and sample COAs are stored inside database rows and are
-   covered by Time Travel. Document files live in R2 and are not deleted when
-   the database is restored.
+   Document files live in R2 and are not touched when the database is restored.
 
-3. **Somewhere else entirely.** Once a month, download the latest nightly copy
-   and put it in the company Google Drive. Then even losing the Cloudflare
-   account would not lose the business.
+4. **By hand, until the off-site copy runs.** Once a month, download the latest
+   whole nightly copy from Users & Access and put it in the company Google
+   Drive.
 
 On a self-hosted Express server, a backup is the database file itself. To
 restore it:
 1. Stop the server.
 2. Put the copy at `DB_PATH` (default `server/data/aragocor.db`).
 3. Start the server again.
+
+### Setting up the off-site copy (James, once)
+
+The workflow is `docs/launch/backup-offsite.yml`. It does not run in this
+repository on purpose: this one is reachable by AI coding sessions, and the
+backup's credentials must not be.
+
+1. Create a private GitHub repository only the owners can reach (say
+   `aragocor-backup`), and put the file there as
+   `.github/workflows/backup-offsite.yml`.
+2. Pick the destination: the company Google Drive (a shared drive, with a
+   Google service account added to it as a Content manager; a service account
+   has no storage of its own, so not a folder in someone's My Drive), or a
+   Backblaze B2 or S3 bucket, ideally with object lock. Set the repository
+   variable `DEST_KIND` to `gdrive` or `s3`.
+3. Create the credentials, each as narrow as it can be, and add them as that
+   repository's secrets (the file's header lists them):
+   - a Cloudflare API token for this account only, with D1 Read and nothing
+     else: `BACKUP_CF_API_TOKEN`, with `CF_ACCOUNT_ID`. Cloudflare does not say
+     whether the export needs more; if the first run is refused for
+     permission, raise the token to D1 Edit;
+   - an R2 API token with Object Read only, on `aragocor-documents` only:
+     `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`;
+   - the destination's: for Google Drive, the service account's key file as
+     `GDRIVE_SERVICE_ACCOUNT_JSON` and the shared drive's id (the last part of
+     its address) as `GDRIVE_SHARED_DRIVE_ID`.
+4. Run it once by hand (Actions → Off-site backup → Run workflow), and check
+   that `aragocor-backups/d1/` holds today's `.sql.gz` and that
+   `aragocor-backups/documents/` has the files.
+5. From then on it runs every day at 11:30 UTC. GitHub emails a failed run to
+   whoever last changed the workflow file.
 
 ## Where things are
 

@@ -3,6 +3,7 @@
 import { get, all, run, batch, N } from './db.js';
 import { today, businessDate } from './validate.js';
 import * as notify from './notify.js';
+import * as keys from './keys.js';
 import { INVOICE_TOTAL } from './money.js';
 
 export const LEAD_SOURCES = [
@@ -303,9 +304,12 @@ export async function reopenCompany(customerId, userId) {
   await addActivity(customerId, { kind: 'system', summary: 'Reopened' }, userId);
 }
 
+// The key other form tools send (the website sends Vercel's token). Kept with
+// the other keys in connection_keys, which never leaves in a backup (WP-8);
+// migration 0007 copied the one that was in settings.
 export async function inboundKey() {
-  const row = await get(`SELECT value FROM settings WHERE key = 'inbound_key'`);
-  if (row) return row.value;
+  const stored = await keys.stored('inbound_key');
+  if (stored) return stored;
   return rotateInboundKey(null);
 }
 
@@ -341,11 +345,7 @@ export async function noteInboundCheck(via) {
 export async function rotateInboundKey(userId) {
   const bytes = crypto.getRandomValues(new Uint8Array(24));
   const key = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  await run(
-    `INSERT INTO settings (key, value, updated_by, updated_at) VALUES ('inbound_key', ?, ?, datetime('now'))
-     ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
-    key, userId ?? null
-  );
+  await keys.setKey('inbound_key', key, userId);
   return key;
 }
 

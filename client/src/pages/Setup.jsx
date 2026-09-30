@@ -68,8 +68,9 @@ const HOW = {
     'If a name here differs from a conversion action you already have, change it on Marketing → Google Ads (Script & settings) to match. This ticks itself after the script’s next run.',
   ],
   backups: [
-    'Nothing to do: a copy is made every night by itself.',
-    'Once a month, download the latest from Users & Access and keep it in the company Google Drive.',
+    'Nothing to do: a copy is made every night by itself, in two parts an hour apart; a night missing a part could not be restored, so the latest whole one is what counts.',
+    'A night missing a part: download a backup by hand on Users & Access, and look at Every nightly job ran below for why.',
+    'Until the off-site copy runs (James sets it up once), download the latest from Users & Access once a month and keep it in the company Google Drive.',
   ],
   errors: [
     'The detail names the latest: what was asked for, and what went wrong. Whoever ticked “Something failed” on Settings → Notifications hears about it by email, once mail is connected.',
