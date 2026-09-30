@@ -2,7 +2,7 @@
 
 The autopilot (`AUTOPILOT.md`) keeps this file up to date in each pull request, and James reads it. To tick something off, edit this file on GitHub or tell the autopilot.
 
-Last updated: 30 Sep 2026, first autopilot session: WP-1, WP-12, WP-11, WP-2, WP-3, WP-4a, WP-4b and WP-5 done and live; WP-6 in progress.
+Last updated: 30 Sep 2026, first autopilot session: WP-1, WP-12, WP-11, WP-2, WP-3, WP-4a, WP-4b, WP-5 and WP-6 done and live; WP-7 in progress.
 
 ## Session capabilities
 
@@ -34,8 +34,8 @@ States: Not started · In progress · Done · Done, with notes · Blocked · Ski
 | 6 | WP-4a Invoice integrity, part 1 | Done | [#30](https://github.com/jlerner1965/Internal_Systejm/pull/30) | [#53](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36647257540) | 29 Sep 2026. Merge `5cb41bd` deployed itself: migration 0004 re-rated every invoice to the cent, verified. Money to the cent, the payments race closed, lines in one batch, confirmations on Void and payment Delete. **One read-only query after the deploy is due now** (Needs James). |
 | 7 | WP-4b Invoice integrity, part 2 | Done | [#31](https://github.com/jlerner1965/Internal_Systejm/pull/31) | [#54](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36649323351) | 30 Sep 2026. Merge `d59263c` deployed itself: the one-invoice-per-quote index was created (no duplicate in the live data), migration 0005 applied, verified. One quote one invoice, void together, no hard delete, numbers never reused. |
 | 8 | WP-5 Website lead intake | Done | [#32](https://github.com/jlerner1965/Internal_Systejm/pull/32) | [#55](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36651211465) | 30 Sep 2026. Merge `22e1dc9` deployed itself and verified. Enquiries named and matched properly, existing records never changed by the form, first-touch attribution, throttled notifications; keys on headers only, bodies capped. **Two things for James now:** the free-mail companies to split, and any other form tool sending `?key=` (Needs James). |
-| 9 | WP-6 Sign-in hardening | In progress | (opening) | | Branch `claude/confident-curie-8h25z7` |
-| 10 | WP-7 Know when something breaks | Not started | | | |
+| 9 | WP-6 Sign-in hardening | Done | [#33](https://github.com/jlerner1965/Internal_Systejm/pull/33) | [#56](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36652932430) | 30 Sep 2026. Merge `3de7b0f` deployed itself and verified. Per-account and per-/64 sign-in limits, 12-character passwords not on the common list, 100,000 PBKDF2 rounds (each hash upgraded at its owner's next sign-in), deploy verification ready for Access. **Cloudflare Access is due now** (Needs James). |
+| 10 | WP-7 Know when something breaks | In progress | (opening) | | Branch `claude/confident-curie-8h25z7` |
 | 11 | WP-8 A copy outside Cloudflare | Not started | | | |
 | 12 | WP-9 Google Ads page and sync | Not started | | | |
 | 13 | WP-10 Billing address | Not started | | | |
@@ -64,12 +64,12 @@ These need a person: they delete something, involve passwords or accounts, or ha
 - [ ] **Invoices a few cents short after the cent rule — DUE NOW (WP-4a deployed 29 Sep 2026, run #53).** In the Cloudflare dashboard (D1 → aragocor → Console) run the read-only query in [#30](https://github.com/jlerner1965/Internal_Systejm/pull/30) under "Left for James". It lists any invoice that was paid to the figure the old screen showed but now reads partial by a cent or two; record the cents as a "rounding" payment, or leave it. It may well list nothing.
 - [ ] **Check the invoices converted before WP-3 — DUE NOW (WP-3 deployed 29 Sep 2026, run #52).** In the Cloudflare dashboard (D1 → aragocor → Console) run the read-only query in [#29](https://github.com/jlerner1965/Internal_Systejm/pull/29) under "Left for James". It lists each invoice raised from a quote before this change beside its quote's total; one that lost its freight or due date is voided in the app and keyed again.
 - [ ] **The Resend key — DUE NOW (WP-2 deployed 29 Sep 2026, run #51).** Add it on Settings → Notifications → Mail service. Optionally set the **Finance copy** address on the same page (every document emailed to a customer is blind-copied there).
-- [ ] **Cloudflare Access, after WP-6 deploys.** It is free for up to 50 users. Do the steps in this order, so deploys keep verifying:
+- [ ] **Cloudflare Access — DUE NOW (WP-6 deployed 30 Sep 2026, run #56).** It is free for up to 50 users. Do the steps in this order, so deploys keep verifying (turned on before the two secrets exist, the next deploy's Verify is sent to the Access login page, fails, and the deploy rolls itself back):
   1. Create an Access service token, and add its ID and secret to GitHub Actions secrets as `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`.
   2. Create an Access application for `aragocor.jameslerner7.workers.dev` with two policies: Allow for the team's email addresses, and Service Auth for that token.
   3. Add Bypass for the paths that authenticate themselves: `/api/inbound/*`, `/api/ads/sync`, `/api/ga4/push` and `/api/health`.
   4. Test a real website lead, a Google Ads script Preview and the Google Analytics script.
-- [ ] **An uptime monitor.** Use any free service, on `https://aragocor.jameslerner7.workers.dev/api/health` and `https://www.aragocorminerals.com/api/health`, alerting James and one company admin. After WP-7 the health check also tests the database.
+- [ ] **An uptime monitor.** Use any free service, on `https://aragocor.jameslerner7.workers.dev/api/health` and `https://www.aragocorminerals.com/api/health`, alerting James and one company admin. The system's health check tests the database (503 when it is down). After WP-7, optionally a heartbeat check too (period 1 day, grace 2 hours), its address set as the Worker secret `HEARTBEAT_URL`: it hears from the system once a day only when every nightly job ran (docs/OPERATIONS.md).
 - [ ] **The off-site copy, after WP-8.**
   1. Pick the destination: company Google Drive, or a Backblaze B2 or S3 bucket with object lock.
   2. Make a separate private repository that only the owners can reach.
@@ -95,6 +95,7 @@ The autopilot adds each default it applies (see `AUTOPILOT.md`, section 5).
 - **WP-11, payment details:** bank, routing, account, cheque payee, remit-to address, default terms, tax note and invoice footer start empty; nothing real is in code or tests. The server refuses to issue an invoice document until the bank name, routing number and account number are in (the same three the template's `paymentGaps()` names). Cheque payee and remit-to fall back to the legal name and company address on the PDF.
 - **WP-11, "Prepared by" on data sheets:** always "AragoCor Technical"; the person who typed it stays on the record only.
 - **WP-3, the quote link on an invoice:** `invoices.quote_document_id` is a plain `INTEGER`, not the `REFERENCES documents(id)` the brief writes. A foreign key from invoices to documents would need documents restored before invoices, the reverse of the order the JSON backup exports and restores them in (the smoke test's restore-order rule fails on it). Documents are never deleted, and WP-4b's one-invoice-per-quote index goes on the same column, so the link loses nothing.
+- **WP-7, the new "Something failed" alert:** on by default, as the brief asks, which on this system means ticked for new people *and*, through migration 0006, for everyone already on Settings → Notifications who hears about anything (an entry switched off, or with nothing ticked, is left alone), so somebody hears the first time something breaks. The email is technical; untick it there for anyone who does not look after the system. It comes at most once an hour, and only once mail is connected.
 - **WP-12, input and button outlines:** `--border-strong` stays at the SPEC's #8A948F. It is 3.13:1 on white but about 2.85:1 where a control stands on the bone page ground (search boxes and filter selects in page headers), under the 3:1 that WCAG 1.4.11 asks for control boundaries. Not a regression (the old outline was 2.21:1), so it was left as the design direction decided; a slightly darker token (about #85908B) would clear 3:1 on bone if James wants it.
 
 ## Log
@@ -109,3 +110,4 @@ The autopilot adds each default it applies (see `AUTOPILOT.md`, section 5).
 - 29 Sep 2026: WP-4a merged (#30) and deployed (run #53, verified; migration 0004 applied). The cents query is due now. WP-4b started.
 - 30 Sep 2026: WP-4b merged (#31) and deployed (run #54, verified; the unique index created cleanly, migration 0005 applied). Nothing new for James. WP-5 started.
 - 30 Sep 2026: WP-5 merged (#32) and deployed (run #55, verified). The free-mail split query and the `?key=` check are due now. WP-6 started.
+- 30 Sep 2026: WP-6 merged (#33) and deployed (run #56, verified). Cloudflare Access is due now. WP-7 started.

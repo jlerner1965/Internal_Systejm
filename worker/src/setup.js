@@ -1,6 +1,7 @@
 // Setup — the Worker port of server/src/setup.js: the same checks and words
-// (composeSetup is the server's, line for line), the facts read from D1 and
-// R2 at once.
+// (composeSetup is the server's, line for line, apart from WP-7's two checks
+// and its shorter website silence; server/test/setup.test.js holds the rest
+// the same), the facts read from D1 and R2 at once.
 import * as keys from './keys.js';
 import * as notify from './notify.js';
 import * as ga4 from './ga4.js';
@@ -9,6 +10,7 @@ import * as hub from './hub.js';
 import * as backups from './backups.js';
 import { get, all, currentEnv } from './db.js';
 import { today } from './validate.js';
+import { DAILY_JOBS, jobLabel } from './problems.js';
 
 const CHAT_NAMES = { slack: 'Slack', google: 'Google Chat', teams: 'Microsoft Teams', discord: 'Discord' };
 export const MANUAL = ['passwords'];
@@ -91,7 +93,8 @@ export function composeSetup(f) {
   const via = wayIn(f);
   const signed = via === 'vercel' || via === 'vercel+key';
   const rotatedSince = heard && !signed && f.inboundKeyAt && f.inboundKeyAt > viaAt;
-  const quietSite = f.inboundCheckedAt && hoursSince(f.inboundCheckedAt) > 50;
+  // A missed morning is enough to say so (WP-7): 26 hours, not two days.
+  const quietSite = f.inboundCheckedAt && hoursSince(f.inboundCheckedAt) > 26;
   const keyOnVercel = via === 'vercel+key';
   const oldKey = f.inboundSignedSince && f.inboundKeyAt && f.inboundKeyAt < f.inboundSignedSince;
   add({
@@ -99,7 +102,7 @@ export function composeSetup(f) {
     state: !heard ? 'todo' : rotatedSince || quietSite || keyOnVercel || oldKey ? 'warn' : 'done',
     detail: !heard ? 'The website has not reached the system yet — it checks in by itself each morning, and this ticks when it does'
       : rotatedSince ? 'The key was changed after the website last came in with it — put the new one in INTERNAL_LEADS_KEY on Vercel'
-        : quietSite ? 'The website’s morning check has not come in for two days — www.aragocorminerals.com/api/health says why, under checks.internal'
+        : quietSite ? 'The website’s morning check has not come in for over a day — www.aragocorminerals.com/api/health says why, under checks.internal'
           : keyOnVercel ? 'INTERNAL_LEADS_KEY is still set on Vercel — delete it there, then make a new key'
             : oldKey ? 'The website no longer needs the key, but the one it had still works — delete INTERNAL_LEADS_KEY on Vercel, then make a new key'
               : signed ? 'The website’s form reaches the system — Vercel signs each request, so there is no key to keep in step'
@@ -177,6 +180,34 @@ export function composeSetup(f) {
     at: f.latestBackup, at_label: 'latest',
   });
 
+  // Server errors, and the hourly jobs (WP-7, problems.js).
+  const errs = f.errors || { n: 0 };
+  add({
+    key: 'errors', group: 'essentials', title: 'No server errors in the last 24 hours', link: null,
+    state: errs.n ? 'warn' : 'done',
+    detail: errs.n
+      ? `${errs.n} in the last day — the latest: ${errs.latest}`
+      : 'Every request in the last day was answered without one',
+    at: errs.n ? errs.latestAt : null, at_label: 'latest',
+  });
+  const jobs = f.jobs || { runs: [] };
+  // The job that failed most recently first.
+  const failed = jobs.runs.filter((r) => r.failed > 0).sort((a, b) => String(b.failedAt).localeCompare(String(a.failedAt)));
+  const stale = jobs.lastAt && hoursSince(jobs.lastAt) > 2;
+  const settled = jobs.firstAt && hoursSince(jobs.firstAt) > 25;
+  const missing = settled ? DAILY_JOBS.filter((j) => !jobs.runs.some((r) => r.job === j)) : [];
+  add({
+    key: 'jobs', group: 'essentials', title: 'Every nightly job ran', link: null,
+    state: !jobs.firstAt ? 'todo' : failed.length || stale || missing.length ? 'warn' : 'done',
+    detail: !jobs.firstAt ? 'The hourly jobs report here from their first run — within the hour'
+      : failed.length ? `${failed.map((r) => jobLabel(r.job)).join(', ')} failed in the last day: ${failed[0].failure || 'no message'}`
+        : stale ? `The hourly jobs have not run since ${String(jobs.lastAt).slice(0, 16)} UTC`
+          : missing.length ? `${missing.map(jobLabel).join(', ')} did not run in the last day`
+            : 'Every job of the last day ran, and the hourly ones are running',
+    how: failed.length ? 'jobs_failed' : stale ? 'jobs_stopped' : missing.length ? 'jobs_missing' : 'jobs',
+    at: jobs.lastAt, at_label: 'last run',
+  });
+
   // The team.
   const noEmail = f.team.filter((p) => !p.email);
   add({
@@ -239,8 +270,20 @@ export function inboundFacts(rows) {
 // Settings → Notify says from this whether the website uses the key.
 export const websiteVia = async () => wayIn(inboundFacts(await all(INBOUND_SQL)));
 
+// Server errors in the last day, and the hourly jobs' runs (WP-7): three
+// queries, all small (error_log keeps 1,000 rows; job_runs is indexed by when).
+const ERRORS_SQL = `SELECT COUNT(*) AS n, MAX(at) AS latest_at,
+    (SELECT method || ' ' || path || ' — ' || IFNULL(message, '') FROM error_log WHERE at >= datetime('now', '-1 day') ORDER BY id DESC LIMIT 1) AS latest
+  FROM error_log WHERE at >= datetime('now', '-1 day')`;
+const JOBS_SQL = `SELECT job, MAX(finished_at) AS last_at, SUM(ok = 0 AND finished_at >= datetime('now', '-1 day')) AS failed,
+    MAX(CASE WHEN ok = 0 THEN finished_at END) AS failed_at,
+    (SELECT f.message FROM job_runs f WHERE f.job = j.job AND f.ok = 0 AND f.finished_at >= datetime('now', '-1 day') ORDER BY f.id DESC LIMIT 1) AS failure
+  FROM job_runs j WHERE finished_at >= datetime('now', '-25 hours') GROUP BY job`;
+// Two scalar reads, so each is one step down the index rather than a scan.
+const JOBS_SPAN_SQL = 'SELECT (SELECT MIN(finished_at) FROM job_runs) AS first_at, (SELECT MAX(finished_at) FROM job_runs) AS last_at';
+
 export async function setupStatus(user) {
-  const [lastMail, lastSent, mailKey, sender, recipients, inbound, ga, adsStatus, stored, team, marks, chat, me] = await Promise.all([
+  const [lastMail, lastSent, mailKey, sender, recipients, inbound, ga, adsStatus, stored, team, marks, chat, me, errors, jobRuns, jobSpan] = await Promise.all([
     get(`SELECT status, error, created_at FROM notifications WHERE status IN ('sent', 'failed') ORDER BY id DESC LIMIT 1`),
     get(`SELECT created_at FROM notifications WHERE status = 'sent' ORDER BY id DESC LIMIT 1`),
     keys.keyValue('resend_api_key'),
@@ -254,6 +297,9 @@ export async function setupStatus(user) {
     manualMarks(),
     notify.chatStatus(),
     hub.person(user.id),
+    get(ERRORS_SQL),
+    all(JOBS_SQL),
+    get(JOBS_SPAN_SQL),
   ]);
   return composeSetup({
     mailKey: !!mailKey,
@@ -269,6 +315,8 @@ export async function setupStatus(user) {
     marks,
     chat,
     myEmail: me?.email || null,
+    errors: { n: errors?.n || 0, latest: errors?.latest || null, latestAt: errors?.latest_at || null },
+    jobs: { runs: jobRuns.map((r) => ({ job: r.job, lastAt: r.last_at, failed: r.failed || 0, failedAt: r.failed_at, failure: r.failure })), firstAt: jobSpan?.first_at || null, lastAt: jobSpan?.last_at || null },
     today: today(),
   });
 }

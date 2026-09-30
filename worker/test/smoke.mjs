@@ -42,13 +42,19 @@ const asD1Row = (row) => {
 let queries = 0;
 let dbDown = false; // simulates a D1 outage (see "/api/health")
 let failBatchAt = null; // statement index at which the next batch fails (see "WP-4b")
+let failQueryMatching = null; // a statement whose SQL matches this fails (see "WP-7")
+let failQueryThrows = null; // what it throws, when not an Error
+const refuse = (sql) => {
+  if (dbDown) throw new Error('D1 is unavailable');
+  if (failQueryMatching && failQueryMatching.test(sql)) throw failQueryThrows ?? new Error('injected query failure');
+};
 const bound = (sql, params) => ({
   _sql: sql,
   _params: params,
-  first: async () => { if (dbDown) throw new Error('D1 is unavailable'); queries += 1; return asD1Row(raw.prepare(sql).get(...params)) ?? null; },
-  all: async () => { if (dbDown) throw new Error('D1 is unavailable'); queries += 1; return { results: raw.prepare(sql).all(...params).map(asD1Row) }; },
+  first: async () => { refuse(sql); queries += 1; return asD1Row(raw.prepare(sql).get(...params)) ?? null; },
+  all: async () => { refuse(sql); queries += 1; return { results: raw.prepare(sql).all(...params).map(asD1Row) }; },
   run: async () => {
-    if (dbDown) throw new Error('D1 is unavailable');
+    refuse(sql);
     queries += 1;
     const r = raw.prepare(sql).run(...params);
     return { meta: { changes: r.changes, last_row_id: Number(r.lastInsertRowid) } };
@@ -2649,7 +2655,7 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.equal(s.status, 200, JSON.stringify(s.data));
   assert.ok(s.queries <= QUERY_CAP, `setup took ${s.queries} queries`);
   const item = (key, data = s.data) => data.items.find((i) => i.key === key);
-  assert.deepEqual(s.data.items.map((i) => i.key), ['mail', 'alerts', 'website', 'analytics', 'ads', 'ads_actions', 'backups', 'emails', 'passwords', 'chat', 'my_email']);
+  assert.deepEqual(s.data.items.map((i) => i.key), ['mail', 'alerts', 'website', 'analytics', 'ads', 'ads_actions', 'backups', 'errors', 'jobs', 'emails', 'passwords', 'chat', 'my_email']);
   assert.equal(item('website').state, 'done', 'the website’s way in was used above');
   assert.equal(item('ads').state, 'warn', 'the script above then went quiet for three days');
   assert.equal(item('backups').state, 'done', 'last night’s parts are in R2');
@@ -2671,6 +2677,213 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.equal(item('ads', after).state, 'done', 'it ran just now');
   assert.equal(item('ads_actions', after).state, 'warn');
   assert.match(item('ads_actions', after).detail, /not in Google Ads: “AragoCor - Customer paid”/, 'the renamed one counts; the missing one is named');
+
+  // WP-7: the website's morning check is missed after 26 hours, not two days.
+  const checkedAt = raw.prepare(`SELECT value FROM settings WHERE key = 'inbound_checked_at'`).get().value;
+  const siteState = async () => item('website', (await call('GET', '/api/setup', { cookie: andrew })).data);
+  raw.prepare(`UPDATE settings SET value = datetime('now', '-30 hours') WHERE key = 'inbound_checked_at'`).run();
+  assert.deepEqual([(await siteState()).state, (await siteState()).how], ['warn', 'website_quiet']);
+  assert.match((await siteState()).detail, /for over a day/);
+  raw.prepare(`UPDATE settings SET value = datetime('now', '-20 hours') WHERE key = 'inbound_checked_at'`).run();
+  assert.equal((await siteState()).state, 'done', 'one morning is not missed yet');
+  raw.prepare(`UPDATE settings SET value = ? WHERE key = 'inbound_checked_at'`).run(checkedAt);
+}
+
+// ---- WP-7: knowing when something breaks ---------------------------------------
+{
+  const { runWithEnv } = await import(path.join(workerDir, 'src/db.js'));
+  const { morningJob } = await import(path.join(workerDir, 'src/morning.js'));
+  const setupItem = async (key) => (await call('GET', '/api/setup', { cookie: andrew })).data.items.find((i) => i.key === key);
+  // A clean slate: what earlier blocks broke on purpose is a day old.
+  raw.prepare(`UPDATE error_log SET at = datetime('now', '-2 days')`).run();
+  raw.prepare(`UPDATE job_runs SET started_at = datetime('now', '-2 days'), finished_at = datetime('now', '-2 days')`).run();
+  raw.prepare(`UPDATE notifications SET created_at = datetime('now', '-2 days') WHERE event = 'system.problem'`).run();
+  assert.equal((await setupItem('errors')).state, 'done');
+  assert.equal((await setupItem('jobs')).state, 'warn', 'nothing has run for two days');
+  assert.match((await setupItem('jobs')).detail, /have not run since/);
+
+  // A route that throws: the JSON 500, and a row with what was asked for and
+  // what went wrong, never the body or the query string.
+  failQueryMatching = /INSERT INTO expenses/;
+  const broke = await call('POST', '/api/expenses?token=do-not-log-me', { cookie: shane, body: { date: '2031-08-06', vendor: 'SECRET-BODY-TEXT', category: 'Other Operating', amount: 12, purpose: 'x', site_code: 'CA-STK-01' } });
+  failQueryMatching = null;
+  assert.equal(broke.status, 500);
+  assert.deepEqual(broke.data, { error: 'Internal server error' });
+  const logged = raw.prepare('SELECT * FROM error_log ORDER BY id DESC LIMIT 1').get();
+  assert.deepEqual([logged.method, logged.path, logged.status, logged.message], ['POST', '/api/expenses', 500, 'injected query failure']);
+  assert.ok(!JSON.stringify(logged).includes('SECRET-BODY-TEXT') && !JSON.stringify(logged).includes('do-not-log-me'), 'no body, no query string');
+  const errorsItem = await setupItem('errors');
+  assert.equal(errorsItem.state, 'warn');
+  assert.match(errorsItem.detail, /^1 in the last day — the latest: POST \/api\/expenses — injected query failure$/);
+  // A refusal the app means (a 4xx) is not an error.
+  assert.equal((await call('POST', '/api/expenses', { cookie: shane, body: {} })).status, 400);
+  assert.equal(raw.prepare(`SELECT COUNT(*) c FROM error_log WHERE at >= datetime('now', '-1 hour')`).get().c, 1);
+  // The row itself can fail to go in: the answer is still the JSON 500.
+  failQueryMatching = /INSERT INTO expenses|INSERT INTO error_log/;
+  const doubleFault = await call('POST', '/api/expenses', { cookie: shane, body: { date: '2031-08-06', vendor: 'V', category: 'Other Operating', amount: 12, purpose: 'x', site_code: 'CA-STK-01' } });
+  failQueryMatching = null;
+  assert.equal(doubleFault.status, 500);
+  assert.deepEqual(doubleFault.data, { error: 'Internal server error' });
+  assert.equal(raw.prepare(`SELECT COUNT(*) c FROM error_log WHERE at >= datetime('now', '-1 hour')`).get().c, 1);
+  // Something thrown that is not an Error gets the same answer, and a row.
+  failQueryMatching = /FROM orders WHERE status IN/;
+  failQueryThrows = 'a bare string';
+  const bare = await call('GET', '/api/dashboard', { cookie: shane });
+  failQueryMatching = null;
+  failQueryThrows = null;
+  assert.equal(bare.status, 500);
+  assert.deepEqual(bare.data, { error: 'Internal server error' });
+  const bareRow = raw.prepare('SELECT method, path, status, message FROM error_log ORDER BY id DESC LIMIT 1').get();
+  assert.deepEqual({ ...bareRow }, { method: 'GET', path: '/api/dashboard', status: 500, message: 'a bare string' });
+  // A refusal of the server's own at 500 is recorded (no session key to sign with).
+  const sessionSecret = env.JWT_SECRET;
+  delete env.JWT_SECRET;
+  const noSecret = await call('POST', '/api/auth/login', { body: { username: 'andrew', password: 'andrew123' } });
+  env.JWT_SECRET = sessionSecret;
+  assert.equal(noSecret.status, 500);
+  assert.equal(noSecret.data.error, 'Server is missing JWT_SECRET');
+  const secretRow = raw.prepare('SELECT path, status, message FROM error_log ORDER BY id DESC LIMIT 1').get();
+  assert.deepEqual({ ...secretRow }, { path: '/api/auth/login', status: 500, message: 'Server is missing JWT_SECRET' });
+  // Back to one error for what follows.
+  raw.prepare(`UPDATE error_log SET at = datetime('now', '-2 days') WHERE message IN ('a bare string', 'Server is missing JWT_SECRET')`).run();
+
+  // A failing job is written down with its message, and the next job in the
+  // same hour still runs; then whoever ticked "Something failed" hears, once.
+  const recipient = await call('POST', '/api/notify/recipients', { cookie: shane, body: { name: 'Ops', email: 'ops@aragocorminerals.example', events: ['system.problem'] } });
+  assert.equal(recipient.status, 201, JSON.stringify(recipient.data));
+  failQueryMatching = /DELETE FROM login_attempts/;
+  queries = 0;
+  await runWithEnv(env, () => morningJob(15));
+  failQueryMatching = null;
+  assert.ok(queries <= 45, `the 15:00 job with a failure took ${queries} queries`);
+  const hourRuns = raw.prepare(`SELECT job, ok, message FROM job_runs WHERE finished_at >= datetime('now', '-1 hour') ORDER BY id`).all().map((r) => ({ ...r }));
+  assert.deepEqual(hourRuns.map((r) => [r.job, r.ok]), [['login_attempts', 0], ['enquiries', 1], ['digests', 1], ['problems', 1]], JSON.stringify(hourRuns));
+  assert.equal(hourRuns[0].message, 'injected query failure');
+  const alert = raw.prepare(`SELECT * FROM notifications WHERE event = 'system.problem' ORDER BY id DESC LIMIT 1`).get();
+  assert.ok(alert && alert.created_at >= raw.prepare(`SELECT datetime('now', '-1 minute') AS t`).get().t, 'raised');
+  assert.equal(alert.subject, 'Something failed: 1 server error and 1 failed job');
+  assert.match(alert.body, /The latest: POST \/api\/expenses — injected query failure/);
+  assert.match(alert.body, /- Sign-in counters: injected query failure/);
+  assert.deepEqual(JSON.parse(alert.to_emails), ['ops@aragocorminerals.example']);
+  const jobsItem = await setupItem('jobs');
+  assert.equal(jobsItem.state, 'warn');
+  assert.equal(jobsItem.how, 'jobs_failed');
+  assert.match(jobsItem.detail, /^Sign-in counters failed in the last day: injected query failure$/);
+  // At most once an hour, however much more breaks.
+  failQueryMatching = /DELETE FROM login_attempts/;
+  await runWithEnv(env, () => morningJob(16));
+  failQueryMatching = null;
+  assert.equal(raw.prepare(`SELECT COUNT(*) c FROM notifications WHERE event = 'system.problem' AND created_at >= datetime('now', '-1 hour')`).get().c, 1, 'once an hour');
+
+  // A Google Analytics pull that fails is a failed job, not a quiet success.
+  {
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const keyJson = JSON.stringify({ type: 'service_account', client_email: 'wp7@test.iam.gserviceaccount.com', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) });
+    assert.equal((await call('PUT', '/api/marketing/ga/key', { cookie: shane, body: { key_json: keyJson } })).status, 200);
+    raw.prepare(`UPDATE sync_runs SET ran_at = datetime('now', '-3 days') WHERE source = 'ga4'`).run();
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async (url, opts) => (String(url).includes('googleapis.com') ? new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 }) : realFetch(url, opts));
+    try {
+      await runWithEnv(env, () => morningJob(14));
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    const pull = raw.prepare(`SELECT ok, message FROM job_runs WHERE job = 'ga4' ORDER BY id DESC LIMIT 1`).get();
+    assert.equal(pull.ok, 0, JSON.stringify(pull));
+    assert.ok(pull.message, 'with the reason the pull gave');
+    assert.equal((await call('DELETE', '/api/marketing/ga/key', { cookie: shane })).status, 200);
+  }
+
+  // The optional heartbeat: after the night's jobs, only when every one ran
+  // and none failed since the last heartbeat.
+  const { DAILY_JOBS } = await import(path.join(workerDir, 'src/problems.js'));
+  const pinged = [];
+  let answer = 200;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => { if (String(url).startsWith('https://hc.example/')) { pinged.push(String(url)); return new Response('OK', { status: answer }); } return realFetch(url, opts); };
+  env.HEARTBEAT_URL = 'https://hc.example/ping/abc';
+  const lastHeartbeat = () => raw.prepare(`SELECT ok, message FROM job_runs WHERE job = 'heartbeat' ORDER BY id DESC LIMIT 1`).get();
+  try {
+    await runWithEnv(env, () => morningJob(16));
+    assert.equal(pinged.length, 0, 'not after a day with a failure');
+    assert.match(lastHeartbeat().message, /^not sent: \d+ jobs? failed since the last heartbeat$/);
+    raw.prepare(`UPDATE job_runs SET finished_at = datetime('now', '-2 days') WHERE ok = 0`).run();
+    await runWithEnv(env, () => morningJob(16));
+    assert.equal(pinged.length, 0, 'nor when a nightly job left no trace (a run the runtime stopped writes nothing)');
+    assert.match(lastHeartbeat().message, /^not sent: .*Nightly backup, part 1 of \d.* did not run in the last day$/);
+    for (const job of DAILY_JOBS) raw.prepare(`INSERT INTO job_runs (job, started_at, finished_at, ok) VALUES (?, datetime('now', '-3 hours'), datetime('now', '-3 hours'), 1)`).run(job);
+    await runWithEnv(env, () => morningJob(16));
+    assert.deepEqual(pinged, ['https://hc.example/ping/abc'], 'sent once every nightly job ran and none failed');
+    assert.equal(lastHeartbeat().message, 'sent');
+    await runWithEnv(env, () => morningJob(15));
+    assert.equal(pinged.length, 1, 'only after the night’s last job');
+    // A heartbeat the monitor does not take is itself a failed job.
+    answer = 500;
+    await runWithEnv(env, () => morningJob(16));
+    assert.deepEqual({ ...lastHeartbeat() }, { ok: 0, message: 'the heartbeat address answered 500' });
+  } finally {
+    globalThis.fetch = realFetch;
+    delete env.HEARTBEAT_URL;
+  }
+
+  // Writing the runs down can fail too; the scheduled handler still ends well.
+  failQueryMatching = /INSERT INTO job_runs/;
+  const waits = [];
+  await worker.scheduled({ scheduledTime: Date.parse('2031-01-01T03:00:00Z') }, env, { waitUntil: (p) => waits.push(p) });
+  await Promise.all(waits);
+  failQueryMatching = null;
+
+  // A clean day: both checks tick.
+  raw.prepare(`UPDATE error_log SET at = datetime('now', '-2 days')`).run();
+  raw.prepare(`UPDATE job_runs SET finished_at = datetime('now', '-2 days') WHERE ok = 0`).run();
+  assert.equal((await setupItem('errors')).state, 'done');
+  assert.equal((await setupItem('jobs')).state, 'done', JSON.stringify(await setupItem('jobs')));
+  // A daily job that did not run in the last day is named, with its own How.
+  raw.prepare(`UPDATE job_runs SET finished_at = datetime('now', '-2 days') WHERE job = 'ga4'`).run();
+  const missedItem = await setupItem('jobs');
+  assert.match(missedItem.detail, /^Google Analytics pull did not run in the last day$/);
+  assert.equal(missedItem.how, 'jobs_missing');
+  // And it is said by email, once, in the hour after the run it missed.
+  const alerts = () => raw.prepare(`SELECT COUNT(*) c FROM notifications WHERE event = 'system.problem'`).get().c;
+  raw.prepare(`UPDATE notifications SET created_at = datetime('now', '-2 hours') WHERE event = 'system.problem'`).run();
+  raw.prepare(`UPDATE job_runs SET finished_at = datetime('now', '-1500 minutes') WHERE job = 'ga4'`).run();
+  const alertsBefore = alerts();
+  await runWithEnv(env, () => morningJob(3));
+  const missedAlert = raw.prepare(`SELECT subject, body FROM notifications WHERE event = 'system.problem' ORDER BY id DESC LIMIT 1`).get();
+  assert.equal(alerts(), alertsBefore + 1);
+  assert.equal(missedAlert.subject, 'Something failed: 1 job that did not run');
+  assert.match(missedAlert.body, /Due in the last hour and did not run: Google Analytics pull\./);
+  raw.prepare(`UPDATE notifications SET created_at = datetime('now', '-2 hours') WHERE event = 'system.problem'`).run();
+  raw.prepare(`UPDATE job_runs SET finished_at = datetime('now', '-1560 minutes') WHERE job = 'ga4'`).run();
+  await runWithEnv(env, () => morningJob(3));
+  assert.equal(alerts(), alertsBefore + 1, 'said once, not every hour after');
+
+  // Migration 0006 ticks the new alert for the people already listed who hear
+  // about anything: appended, once, and never over a list it cannot read.
+  {
+    const { readFileSync } = await import('node:fs');
+    const m6 = readFileSync(path.join(workerDir, 'migrations/0006_system_problem_alert.sql'), 'utf8');
+    raw.prepare(`INSERT INTO notify_recipients (name, email, events, active) VALUES
+      ('Before', 'before@aragocorminerals.example', '["lead.new","quote.sent"]', 1), ('Odd', 'odd@aragocorminerals.example', 'not json', 1),
+      ('Quiet', 'quiet@aragocorminerals.example', '[]', 1), ('Gone', 'gone@aragocorminerals.example', '["lead.new"]', 0)`).run();
+    raw.exec(m6);
+    raw.exec(m6);
+    const eventsOf = (email) => raw.prepare('SELECT events FROM notify_recipients WHERE email = ?').get(email).events;
+    assert.deepEqual(JSON.parse(eventsOf('before@aragocorminerals.example')), ['lead.new', 'quote.sent', 'system.problem'], 'appended once, nothing else changed');
+    assert.deepEqual(JSON.parse(eventsOf('ops@aragocorminerals.example')), ['system.problem'], 'a list that has it is left alone');
+    assert.equal(eventsOf('odd@aragocorminerals.example'), 'not json', 'a list it cannot read is not touched');
+    assert.equal(eventsOf('quiet@aragocorminerals.example'), '[]', 'someone who hears about nothing is not signed up');
+    assert.deepEqual(JSON.parse(eventsOf('gone@aragocorminerals.example')), ['lead.new'], 'an entry switched off is left as it is');
+  }
+
+  // The error log keeps its newest 1,000 rows (the housekeeping, at midnight UTC).
+  const insertError = raw.prepare(`INSERT INTO error_log (at, method, path, status, message) VALUES (datetime('now', '-3 days'), 'GET', '/api/old', 500, ?)`);
+  for (let i = 0; i < 1005; i++) insertError.run(`old ${i}`);
+  const newestId = raw.prepare('SELECT MAX(id) AS id FROM error_log').get().id;
+  await runWithEnv(env, () => morningJob(0));
+  assert.equal(raw.prepare('SELECT COUNT(*) c FROM error_log').get().c, 1000);
+  assert.equal(raw.prepare('SELECT MAX(id) AS id FROM error_log').get().id, newestId, 'the newest are the ones kept');
+  assert.match(raw.prepare(`SELECT message FROM job_runs WHERE job = 'housekeeping' ORDER BY id DESC LIMIT 1`).get().message, /old error rows removed/);
 }
 
 // ---- Backup: every table, in an order that restores -------------------------

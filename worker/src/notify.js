@@ -21,6 +21,7 @@ export const EVENTS = [
   { key: 'ads.stopped', group: 'Spend', label: 'The Google Ads connection stops syncing', hint: 'Its script has not run for two days, so won business is not reaching Google', default: true },
   { key: 'invoice.overdue', group: 'Money in', label: 'An invoice goes past its due date', default: false },
   { key: 'domain.expiring', group: 'Website', label: 'A domain is about to lapse, or has', default: true },
+  { key: 'system.problem', group: 'System', label: 'Something failed: server errors or a nightly job', hint: 'At most once an hour; Settings → Setup shows what is still wrong', default: true },
 ];
 export const EVENT_KEYS = EVENTS.map((e) => e.key);
 
