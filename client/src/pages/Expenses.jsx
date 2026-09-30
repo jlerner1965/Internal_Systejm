@@ -116,7 +116,11 @@ function BudgetsModal({ site, budgets, onClose, onSaved, onImport }) {
         </details>
       )}
       <div className="modal-foot" style={{ padding: '4px 0 14px', borderTop: 'none' }}>
-        <button type="button" className="btn ghost" onClick={onImport} style={{ marginRight: 'auto' }}>Import from Excel or CSV</button>
+        <button type="button" className="btn ghost" style={{ marginRight: 'auto' }}
+          onClick={() => {
+            const edited = CATEGORIES.some((c) => String(values[c]) !== String(budgets.categories.find((b) => b.category === c)?.budget ?? ''));
+            if (!edited || window.confirm('Leave this window without saving the amounts you changed?')) onImport();
+          }}>Import from Excel or CSV</button>
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
         <button type="button" className="btn primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save budgets'}</button>
       </div>

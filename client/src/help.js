@@ -183,7 +183,7 @@ export const GUIDES = [
     summary: 'Every company, from first contact to customer, on one list — where each came from, who owns it, what it asked for and what happens next.',
     steps: [
       'A lead arrives three ways: the website form (it lands here by itself), a sample request, or **Add a company** after a call or a show. Anyone can add one.',
-      'Have a list already? **Import** takes an Excel (.xlsx) or CSV file. Check which column is which (the company name is the one it needs) and what each row will become, then import. A company already on the list (the same name) is left as it is, so the same file can go in twice. A **Stage** column sets where each starts; from then on the stage moves by itself.',
+      'Have a list already? **Import** takes an Excel (.xlsx) or CSV file. Check which column is which (the company name is the one it needs), then **Match the values**: each different source, owner or stage in the file and what it becomes. Every row is listed as it will be saved, with the reason for any that cannot go in, before anything is saved. A company already on the list (the same name) is left as it is, so the same file can go in twice. A **Stage** column sets where each starts; from then on the stage moves by itself.',
       'Click a company to open it: its details, its people, everything that happened, and its samples, quotes and invoices.',
       'Give a customer its **Billing address** (**Edit…** on the company: the whole address, country included, one address line per line; a new account on a sample request can take it too). It prints under “Prepared for” on quotes and “Bill to” on invoices, in place of the location. Without it they show only the name, contact and location; the quote builder and the invoice document warn before anything is saved or issued, since a saved quote or an issued invoice keeps what it had.',
       'Log each call, email or meeting under **What happened**, and give the next step a date — it shows on your dashboard when it is due.',
@@ -342,14 +342,14 @@ export const GUIDES = [
       '**Log spend** — the date, vendor, category, amount and what it was for. Add the receipt photo or PDF on the same form.',
       'Figures not in yet? **Save as draft** keeps it as a placeholder; finish it later and **Log it**.',
       'Wrong figure? Open the entry and **Edit** it — a manager can edit anyone’s, you can edit your own.',
-      '**Import** logs spend from an Excel (.xlsx) or CSV file: a date, vendor, category, amount and what it was for on each row. You see what every row will become before anything is saved, and why any row cannot go in. Spend already logged (same date, vendor, category, amount and site) is skipped, so the same file can go in twice.',
+      '**Import** logs spend from an Excel (.xlsx) or CSV file: a date, vendor, category, amount and what it was for on each row. Check which column is which, which way dates like 03/04/2026 go, and **Match the values**: each different category (and site) in the file and what it becomes; anything not exactly a category’s name is chosen by you, never guessed. Every row is listed as it will be saved, with the reason for any that cannot go in, before anything is saved. Spend already logged (same date, vendor, category, amount, site and what it was for) is skipped, so the same file can go in twice.',
       'Managers: mark spend paid when the money goes out, set the budgets with **Set budgets** (or from a file: **Import from Excel or CSV** in that window, one row per category with its amount a month), and export the month for the bookkeeper under **Export**.',
     ],
     rules: [
-      'Spend at or over the review figure (Settings → Notifications) emails whoever asked to hear about it. It is a heads-up, not a gate.',
+      'Spend at or over the review figure (Settings → Notifications) emails whoever asked to hear about it. It is a heads-up, not a gate. An import sends one email for all its lines over the figure.',
       'A budget is one fixed amount per category for the site, the same every month until a manager changes it with **Set budgets**; every change is kept (**Changes** in that window). A category left empty has no budget.',
       'The budget meters show the month’s spend against each category’s budget. Over budget shows in red; nothing is blocked.',
-      'Logged more than 10 business days after the date is marked late, so the bookkeeper knows.',
+      'Logged more than 10 business days after the date is marked late, so the bookkeeper knows. Imported spend follows the same rule.',
     ],
   },
   {
@@ -446,7 +446,7 @@ export const FIXES = [
   ['Something deleted by mistake', 'Users & Access → **Deleted records** lists everything an admin deleted, each with a full copy: it can be put back by hand. Its number is never given to anything else.'],
   ['A wrong document', 'A manager voids it, with a reason. It keeps its number and stays in the list. An invoice’s PDF is the exception: void the invoice itself on Invoices.'],
   ['A wrong budget figure', 'A manager types the right amount in **Set budgets**. The old one stays in the list of changes.'],
-  ['An import that went wrong', 'Each imported row is an ordinary entry or company: edit it like any other, or a manager deletes it. Fix the file and import it again: what is already in is left as it is.'],
+  ['An import that went wrong', 'Each imported row is an ordinary entry or company: edit it like any other, or a manager deletes it. Fix the file and import it again: spend and companies already in are left as they are. A budget takes the amount in the file; the one before stays under **Changes** in Set budgets.'],
   ['A wrong website or ad figure', 'Anyone can **Edit** that month and type the right number. A manager can delete a month entered by mistake.'],
 ];
 

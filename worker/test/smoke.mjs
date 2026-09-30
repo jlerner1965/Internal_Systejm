@@ -3819,7 +3819,7 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     { site_code: SITE, category: 'Other Operating', amount: 25 },
   ] });
   assert.equal(bud.status, 200, JSON.stringify(bud.data));
-  assert.deepEqual(statuses(bud), ['same', 'added', 'error', 'error', 'error', 'error', 'added']);
+  assert.deepEqual(statuses(bud), ['same', 'added', 'error', 'error', 'error', 'error', 'changed'], 'a new budget is added; a different amount is a change');
   assert.match(bud.data.results[2].message, /twice/);
   assert.equal(bud.data.results[6].message, 'Was $0.00 a month');
   assert.equal(bud.data.results[1].message, 'New budget');
@@ -3832,7 +3832,7 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   const bigBudget = await imp('budgets', shane, { rows: Array.from({ length: 50 }, (_, i) => ({ site_code: SITE, category: ['Marketing', 'Equipment'][i % 2], amount: 10 + i })) });
   assert.equal(bigBudget.status, 200);
   assert.ok(bigBudget.queries <= 45, `50 budget rows took ${bigBudget.queries} queries`);
-  assert.deepEqual(statuses(bigBudget).slice(0, 3), ['added', 'added', 'error']);
+  assert.deepEqual(statuses(bigBudget).slice(0, 3), ['changed', 'added', 'error']);
   assert.equal(fixedOf('Marketing').amount, 10);
 
   // Spend: logged as Log spend logs it, numbered from the counter; anyone who can log spend.
@@ -3851,10 +3851,13 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     spendRow(7, { category: 'Snacks' }),
     spendRow(8, { vendor: '' }),
     spendRow(9, { site_code: undefined }),
+    spendRow(10, { date: '1899-12-31' }),
+    spendRow(1, { category: 'Equipment', is_capital: true, purpose: 'Bags 1, a second lot' }),
   ] });
   assert.equal(spend.status, 200, JSON.stringify(spend.data));
-  assert.deepEqual(statuses(spend), ['added', 'added', 'same', 'error', 'error', 'error', 'error', 'error', 'error', 'added']);
-  assert.equal(expCount(), before + 3);
+  assert.deepEqual(statuses(spend), ['added', 'added', 'same', 'error', 'error', 'error', 'error', 'error', 'error', 'added', 'error', 'added'],
+    'the same purchase twice is one; a time with no date is not a date; a different purpose is another purchase');
+  assert.equal(expCount(), before + 4);
   const [n1, n2, n9] = [0, 1, 9].map((i) => spend.data.results[i].message);
   assert.match(n1, new RegExp(`^EXP-${year}-\\d{4}$`));
   assert.deepEqual([Number(n2.slice(-4)) - Number(n1.slice(-4)), Number(n9.slice(-4)) - Number(n1.slice(-4))], [1, 2], 'numbered in the order of the file');
@@ -3865,8 +3868,9 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   assert.equal(raw.prepare('SELECT site_code FROM expenses WHERE expense_number = ?').get(n9).site_code, 'CA-STK-01', 'no site: the main one');
   const again = await imp('expenses', andrew, { rows: [spendRow(1, { category: 'Equipment', vendor: 'IMPORT VENDOR 1 ' }), spendRow(2)] });
   assert.deepEqual(statuses(again), ['same', 'same'], 'importing the file again adds nothing');
+  assert.equal(again.data.results[0].message, `Logged as ${n1}`, 'and says which entry it is');
   const next = await call('POST', '/api/expenses', { cookie: andrew, body: { date: `${year}-01-05`, vendor: 'After import', category: 'Marketing', amount: 5, purpose: 'x', site_code: SITE } });
-  assert.equal(Number(next.data.expense_number.slice(-4)), Number(n9.slice(-4)) + 1, 'the next one carries on from the block');
+  assert.equal(Number(next.data.expense_number.slice(-4)), Number(n9.slice(-4)) + 2, 'the next one carries on from the block');
   assert.equal((await imp('expenses', andrew, { rows: ['2021', '2022', '2023', '2024'].map((y, n) => spendRow(n, { date: `${y}-03-03` })) })).status, 400, 'three years a batch at most');
   const full = await imp('expenses', andrew, { rows: Array.from({ length: 50 }, (_, n) => spendRow(100 + n, { date: n % 2 ? `${year}-03-0${(n % 9) + 1}` : `${Number(year) - 1}-12-1${n % 9}` })) });
   assert.equal(full.status, 200, JSON.stringify(full.data));
@@ -3874,6 +3878,21 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   assert.ok(full.queries <= 45, `50 spend rows took ${full.queries} queries`);
   assert.equal(new Set(full.data.results.map((r) => r.message)).size, 50, 'fifty numbers, all different');
   assert.ok(full.data.results.some((r) => r.message.startsWith(`EXP-${Number(year) - 1}-`)), 'last year’s spend, numbered in last year');
+  // One email for the imported lines at or over the review figure, not one a line.
+  const figure = (await call('GET', '/api/notify/settings', { cookie: shane })).data.spend_review_amount;
+  const bigOnes = await imp('expenses', andrew, { file: 'Big spend.xlsx', rows: [spendRow(300, { amount: figure + 1 }), spendRow(301, { amount: figure + 2 }), spendRow(302, { amount: 1 })] });
+  const bigNumbers = bigOnes.data.results.map((r) => r.message);
+  const spendMails = () => raw.prepare(`SELECT subject, body FROM notifications WHERE event = 'spend.over' ORDER BY id`).all();
+  const mailsBefore = spendMails().length;
+  const done = await imp('expenses/done', andrew, { numbers: [...bigNumbers, n1], file: 'Big spend.xlsx' });
+  assert.equal(done.status, 200, JSON.stringify(done.data));
+  assert.equal(done.data.raised, 2);
+  assert.ok(done.queries <= 10, `the summary took ${done.queries} queries`);
+  const mail = spendMails().slice(mailsBefore);
+  assert.equal(mail.length, 1, 'one email');
+  assert.match(mail[0].subject, /^Spend to review: 2 imported lines at or over \$/);
+  assert.ok(mail[0].body.includes(bigNumbers[0]) && mail[0].body.includes(bigNumbers[1]) && !mail[0].body.includes(bigNumbers[2]));
+  assert.equal((await imp('expenses/done', shane, { numbers: bigNumbers })).data.raised, 0, 'only the importer’s own lines');
 
   // Leads & customers: added as Add a company adds them; one already here is left alone.
   const existingName = raw.prepare('SELECT name FROM customers ORDER BY id LIMIT 1').get().name;

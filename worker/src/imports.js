@@ -17,6 +17,7 @@ import { get, all, run, batch } from './db.js';
 import { ApiError, EXPENSE_CATEGORIES, isLateSubmission, withDocNumberRetry } from './services.js';
 import { SOURCE_KEYS } from './leads.js';
 import { today } from './validate.js';
+import * as notify from './notify.js';
 
 /** Rows a request may carry, by kind. */
 export const LIMITS = { budgets: 50, expenses: 50, customers: 50 };
@@ -25,11 +26,13 @@ const STAGES = ['prospect', 'sampling', 'spec_approved', 'customer'];
 const text = (v, max = 500) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, max) : typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
 const longText = (v, max = 2000) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const money = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 100) / 100 : null);
+// A real date, between 1990 and 2100 (a time with no date reads as 1899).
 const realDate = (v) => {
-  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v) || v < '1990-01-01' || v > '2100-12-31') return false;
   const d = new Date(`${v}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
 };
+const dollars = (n) => `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 // A company's name, as it is compared: case, and runs of spaces, do not count.
 const nameKey = (s) => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 
@@ -57,7 +60,11 @@ const BUDGET_CHANGES_SQL = `
   SELECT json_extract(value, '$.site'), json_extract(value, '$.category'), json_extract(value, '$.amount'), 'import', ?2
     FROM json_each(?1)`;
 
-/** Budgets: one amount per site and category, as Set budgets does. A blank amount is not "take it off". */
+/**
+ * Budgets: one amount per site and category, as Set budgets does: a new one
+ * is added, a different amount is changed (the old one stays in the history),
+ * the same amount writes nothing. A blank amount is not "take it off".
+ */
 export async function importBudgets(body, userId) {
   const rows = rowsOf(body, 'budgets');
   const sites = await siteCodes();
@@ -77,7 +84,7 @@ export async function importBudgets(body, userId) {
     const had = now.get(key);
     if (had != null && Math.abs(had - amount) < 0.005) return results.push({ status: 'same', message: 'Already that amount' });
     writes.push({ site, category: r.category, amount });
-    results.push({ status: 'added', message: had == null ? 'New budget' : `Was $${Number(had).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} a month` });
+    results.push(had == null ? { status: 'added', message: 'New budget' } : { status: 'changed', message: `Was ${dollars(had)} a month` });
   });
   if (writes.length) {
     const json = JSON.stringify(writes);
@@ -130,8 +137,10 @@ const EXPENSES_SQL = `
 
 /**
  * Spend: logged as Log spend does (on the books at once), numbered from the
- * same counter, and "logged late" by the same rule. The spend-to-review email
- * is not sent for each imported line.
+ * same counter, and "logged late" by the same rule. Spend already logged (the
+ * same date, vendor, category, amount, site and what it was for) is not
+ * logged twice. The spend-to-review email goes once for the whole import
+ * (importedSpendDone), not for each line.
  */
 export async function importExpenses(body, userId) {
   const rows = rowsOf(body, 'expenses');
@@ -155,20 +164,20 @@ export async function importExpenses(body, userId) {
     if (problem) results[i] = { status: 'error', message: problem };
     else good.push({ i, e });
   });
-  // Already logged: the same date, vendor, category and amount, at the site
-  // (a draft still waiting for its figures does not count).
-  const key = (x) => `${x.date}|${nameKey(x.vendor)}|${x.category}|${Math.round(x.amount * 100)}|${x.site_code}`;
+  // Already logged: the same date, vendor, category, amount, site and purpose
+  // (a draft still waiting for its figures does not count). Its number says which.
+  const key = (x) => `${x.date}|${nameKey(x.vendor)}|${x.category}|${Math.round(x.amount * 100)}|${x.site_code}|${nameKey(x.purpose)}`;
   if (good.length) {
-    const logged = new Set((await all(
-      `SELECT date, vendor, category, amount, site_code FROM expenses
+    const logged = new Map((await all(
+      `SELECT expense_number, date, vendor, category, amount, site_code, purpose FROM expenses
         WHERE status != 'draft' AND amount IS NOT NULL AND date IN (SELECT value FROM json_each(?))`,
       JSON.stringify([...new Set(good.map((g) => g.e.date))])
-    )).map(key));
+    )).map((x) => [key(x), x.expense_number]));
     const fresh = [];
     for (const g of good) {
       const k = key(g.e);
-      if (logged.has(k)) results[g.i] = { status: 'same', message: null };
-      else { logged.add(k); fresh.push(g); }
+      if (logged.has(k)) results[g.i] = { status: 'same', message: logged.get(k) ? `Logged as ${logged.get(k)}` : 'Already logged in this file' };
+      else { logged.set(k, null); fresh.push(g); }
     }
     good = fresh;
   }
@@ -185,6 +194,34 @@ export async function importExpenses(body, userId) {
     for (const g of good) results[g.i] = { status: 'added', message: g.e.number };
   }
   return results;
+}
+
+/**
+ * After an import of spend: one "spend to review" email for the lines at or
+ * over the review figure (Settings → Notifications), where Log spend sends
+ * one a line. Only the importer's own lines, logged in the last day.
+ */
+export async function importedSpendDone(body, user) {
+  const numbers = Array.isArray(body?.numbers) ? body.numbers.filter((n) => typeof n === 'string').slice(0, 5000) : [];
+  const figure = await notify.spendReviewAmount();
+  if (!numbers.length || !(figure > 0)) return { raised: 0 };
+  const over = await all(
+    `SELECT id, expense_number, date, vendor, category, amount FROM expenses
+      WHERE expense_number IN (SELECT value FROM json_each(?)) AND submitted_by = ? AND amount >= ?
+        AND submitted_at >= datetime('now', '-1 day') ORDER BY amount DESC`,
+    JSON.stringify(numbers), user.id, figure
+  );
+  if (!over.length) return { raised: 0 };
+  const total = over.reduce((sum, e) => sum + e.amount, 0);
+  const lines = over.slice(0, 25).map((e) => `  • ${e.expense_number} · ${e.date} · ${e.vendor} · ${e.category} · ${dollars(e.amount)}`);
+  if (over.length > 25) lines.push(`  …and ${over.length - 25} more`);
+  const file = text(body?.file, 120);
+  await notify.raise('spend.over', {
+    ref: { type: 'expense', id: over[0].id },
+    subject: `Spend to review: ${over.length} imported line${over.length === 1 ? '' : 's'} at or over ${dollars(figure)}`,
+    body: `${user.full_name} imported spend${file ? ` from ${file}` : ''}; ${over.length} line${over.length === 1 ? ' is' : 's are'} at or over the ${dollars(figure)} review figure, ${dollars(total)} in all:\n${lines.join('\n')}\n\nOpen them: ${notify.link('/expenses')}`,
+  });
+  return { raised: over.length };
 }
 
 // ---- leads & customers --------------------------------------------------------
