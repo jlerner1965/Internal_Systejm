@@ -2,7 +2,7 @@
 
 The autopilot (`AUTOPILOT.md`) keeps this file up to date in each pull request, and James reads it. To tick something off, edit this file on GitHub or tell the autopilot.
 
-Last updated: 30 Sep 2026, first autopilot session: WP-1, WP-12, WP-11, WP-2, WP-3, WP-4a, WP-4b and WP-5 done and live; WP-6 in progress.
+Last updated: 30 Sep 2026, first autopilot session: WP-1, WP-12, WP-11, WP-2, WP-3, WP-4a, WP-4b, WP-5 and WP-6 done and live; WP-7 in progress.
 
 ## Session capabilities
 
@@ -34,8 +34,8 @@ States: Not started · In progress · Done · Done, with notes · Blocked · Ski
 | 6 | WP-4a Invoice integrity, part 1 | Done | [#30](https://github.com/jlerner1965/Internal_Systejm/pull/30) | [#53](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36647257540) | 29 Sep 2026. Merge `5cb41bd` deployed itself: migration 0004 re-rated every invoice to the cent, verified. Money to the cent, the payments race closed, lines in one batch, confirmations on Void and payment Delete. **One read-only query after the deploy is due now** (Needs James). |
 | 7 | WP-4b Invoice integrity, part 2 | Done | [#31](https://github.com/jlerner1965/Internal_Systejm/pull/31) | [#54](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36649323351) | 30 Sep 2026. Merge `d59263c` deployed itself: the one-invoice-per-quote index was created (no duplicate in the live data), migration 0005 applied, verified. One quote one invoice, void together, no hard delete, numbers never reused. |
 | 8 | WP-5 Website lead intake | Done | [#32](https://github.com/jlerner1965/Internal_Systejm/pull/32) | [#55](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36651211465) | 30 Sep 2026. Merge `22e1dc9` deployed itself and verified. Enquiries named and matched properly, existing records never changed by the form, first-touch attribution, throttled notifications; keys on headers only, bodies capped. **Two things for James now:** the free-mail companies to split, and any other form tool sending `?key=` (Needs James). |
-| 9 | WP-6 Sign-in hardening | In progress | (opening) | | Branch `claude/confident-curie-8h25z7` |
-| 10 | WP-7 Know when something breaks | Not started | | | |
+| 9 | WP-6 Sign-in hardening | Done | [#33](https://github.com/jlerner1965/Internal_Systejm/pull/33) | [#56](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36652932430) | 30 Sep 2026. Merge `3de7b0f` deployed itself and verified. Per-account and per-/64 sign-in limits, 12-character passwords not on the common list, 100,000 PBKDF2 rounds (each hash upgraded at its owner's next sign-in), deploy verification ready for Access. **Cloudflare Access is due now** (Needs James). |
+| 10 | WP-7 Know when something breaks | In progress | (opening) | | Branch `claude/confident-curie-8h25z7` |
 | 11 | WP-8 A copy outside Cloudflare | Not started | | | |
 | 12 | WP-9 Google Ads page and sync | Not started | | | |
 | 13 | WP-10 Billing address | Not started | | | |
@@ -64,7 +64,7 @@ These need a person: they delete something, involve passwords or accounts, or ha
 - [ ] **Invoices a few cents short after the cent rule — DUE NOW (WP-4a deployed 29 Sep 2026, run #53).** In the Cloudflare dashboard (D1 → aragocor → Console) run the read-only query in [#30](https://github.com/jlerner1965/Internal_Systejm/pull/30) under "Left for James". It lists any invoice that was paid to the figure the old screen showed but now reads partial by a cent or two; record the cents as a "rounding" payment, or leave it. It may well list nothing.
 - [ ] **Check the invoices converted before WP-3 — DUE NOW (WP-3 deployed 29 Sep 2026, run #52).** In the Cloudflare dashboard (D1 → aragocor → Console) run the read-only query in [#29](https://github.com/jlerner1965/Internal_Systejm/pull/29) under "Left for James". It lists each invoice raised from a quote before this change beside its quote's total; one that lost its freight or due date is voided in the app and keyed again.
 - [ ] **The Resend key — DUE NOW (WP-2 deployed 29 Sep 2026, run #51).** Add it on Settings → Notifications → Mail service. Optionally set the **Finance copy** address on the same page (every document emailed to a customer is blind-copied there).
-- [ ] **Cloudflare Access, after WP-6 deploys.** It is free for up to 50 users. Do the steps in this order, so deploys keep verifying:
+- [ ] **Cloudflare Access — DUE NOW (WP-6 deployed 30 Sep 2026, run #56).** It is free for up to 50 users. Do the steps in this order, so deploys keep verifying (turned on before the two secrets exist, the next deploy's Verify is sent to the Access login page, fails, and the deploy rolls itself back):
   1. Create an Access service token, and add its ID and secret to GitHub Actions secrets as `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`.
   2. Create an Access application for `aragocor.jameslerner7.workers.dev` with two policies: Allow for the team's email addresses, and Service Auth for that token.
   3. Add Bypass for the paths that authenticate themselves: `/api/inbound/*`, `/api/ads/sync`, `/api/ga4/push` and `/api/health`.
@@ -109,3 +109,4 @@ The autopilot adds each default it applies (see `AUTOPILOT.md`, section 5).
 - 29 Sep 2026: WP-4a merged (#30) and deployed (run #53, verified; migration 0004 applied). The cents query is due now. WP-4b started.
 - 30 Sep 2026: WP-4b merged (#31) and deployed (run #54, verified; the unique index created cleanly, migration 0005 applied). Nothing new for James. WP-5 started.
 - 30 Sep 2026: WP-5 merged (#32) and deployed (run #55, verified). The free-mail split query and the `?key=` check are due now. WP-6 started.
+- 30 Sep 2026: WP-6 merged (#33) and deployed (run #56, verified). Cloudflare Access is due now. WP-7 started.
