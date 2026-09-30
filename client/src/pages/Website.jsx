@@ -167,8 +167,9 @@ function GoogleCard({ status, onChange }) {
     setBusy(false);
   };
 
-  // Connected and sending: one line, the details a click away.
-  const well = status.mode && last && last.ok && !quiet && (byScript || status.configured);
+  // Connected and sending (a pull in the last day and a half, however it is
+  // connected): one line, the details a click away.
+  const well = status.mode && last && last.ok && hoursSince(last.ran_at) <= 36 && (byScript || status.configured);
   if (well && !open && !showScript) {
     return (
       <div className="ga-line">
@@ -281,8 +282,12 @@ function GoogleCard({ status, onChange }) {
 function Results() {
   const thisMonth = todayISO().slice(0, 7);
   const [month, setMonth] = useState(prevMonth(thisMonth));
-  const { data } = useLoad(() => api(`/marketing/results?month=${month}`), [month]);
-  const vs = monthLabel(prevMonth(month));
+  const { data: loaded, error } = useLoad(() => api(`/marketing/results?month=${month}`), [month]);
+  // The month just asked for, not the one still on screen from before.
+  const data = loaded?.month === month ? loaded : null;
+  // This month so far is set against the same days of the month before.
+  const vs = data?.through ? `${monthLabel(data.before)} 1–${data.before_through}` : monthLabel(prevMonth(month));
+  const state = error ? '—' : '…';
   return (
     <>
       <div className="locker-head">
@@ -292,25 +297,26 @@ function Results() {
           <button type="button" className={month === thisMonth ? 'active' : ''} aria-pressed={month === thisMonth} onClick={() => setMonth(thisMonth)}>{monthName(thisMonth)} so far</button>
         </div>
       </div>
+      {error && <div className="banner error">The business results could not be loaded: {error}</div>}
       <div className="stat-grid kpis results-grid">
-        <ResultTile to="/customers" label="Website enquiries" value={data?.enquiries} before={data?.enquiries_before} vs={vs}
+        <ResultTile to="/customers" label="Website enquiries" value={data?.enquiries} before={data?.enquiries_before} vs={vs} empty={state}
           note="forms sent from the website" />
-        <ResultTile to="/samples" label="Sample requests" value={data?.samples} before={data?.samples_before} vs={vs}
+        <ResultTile to="/samples" label="Sample requests" value={data?.samples} before={data?.samples_before} vs={vs} empty={state}
           note="asked for, from any source" />
-        <ResultTile to="/quotes" label="Quotes sent" value={data?.quotes} before={data?.quotes_before} vs={vs}
+        <ResultTile to="/quotes" label="Quotes sent" value={data?.quotes} before={data?.quotes_before} vs={vs} empty={state}
           note={data && data.quotes > 0 ? `${fmtMoneyCompact(data.quoted)} quoted` : 'issued in the month'} />
-        <ResultTile to="/quotes" label="Wins" value={data?.wins} before={data?.wins_before} vs={vs}
+        <ResultTile to="/quotes" label="Wins" value={data?.wins} before={data?.wins_before} vs={vs} empty={state}
           note={data && data.wins > 0 ? `${fmtMoneyCompact(data.won)} accepted` : 'quotes accepted in the month'} />
       </div>
     </>
   );
 }
 
-function ResultTile({ to, label, value, before, vs, note }) {
+function ResultTile({ to, label, value, before, vs, note, empty }) {
   return (
     <Link to={to} className="stat stat-link">
       <div className="label">{label}</div>
-      <div className="value">{value == null ? '…' : fmtCount(value)}</div>
+      <div className="value">{value == null ? empty : fmtCount(value)}</div>
       <div className="sub">{value != null && <Delta now={value} before={before} vs={vs} />}</div>
       <div className="sub note">{note}</div>
     </Link>

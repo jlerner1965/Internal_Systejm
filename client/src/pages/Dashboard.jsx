@@ -16,7 +16,7 @@ function greeting() {
 
 // A person is greeted by their first name; a shared account named for its
 // role ("System Administrator") just gets the greeting.
-const ROLE_ACCOUNT = /^(system\s+)?(admin|administrator|manager|staff|user|office)$/i;
+const ROLE_ACCOUNT = /^(system\s+|office\s+)?(admin|administrator|manager|staff|user|office|test|demo)(\s+(user|account))?$/i;
 function greetingName(fullName) {
   const name = personName(fullName);
   return !name || ROLE_ACCOUNT.test(name) ? '' : name.split(/\s+/)[0];
@@ -175,7 +175,7 @@ export default function Dashboard() {
           note={adRows.length ? updatedOn(adRows) : null} />
         <Tile to="/expenses" icon="dollar" label={`Spend · ${monthName(todayISO().slice(0, 7))} so far`} value={fmtMoneyCompact(spent)} alert={lateIn('expenses')}
           sub={[
-            spent > 0 ? 'logged' : 'nothing logged yet',
+            spent > 0 ? 'logged' : pendingSpend > 0 ? null : 'nothing logged yet',
             pendingSpend > 0 && `${fmtMoneyCompact(pendingSpend)} pending`,
             kpis.draftExpenseCount > 0 && `${plural(kpis.draftExpenseCount, 'draft')} waiting`,
           ].filter(Boolean).join(' · ')} />

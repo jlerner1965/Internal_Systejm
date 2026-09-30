@@ -10,7 +10,7 @@ import { requireRole } from '../auth.js';
 import * as ga4 from '../ga4.js';
 import * as keys from '../keys.js';
 import * as ads from '../ads.js';
-import { badReq, isStr, isNum, isNonNeg, isDate, isMonth, isId, sqlNow, parseLink, readBody, today } from '../validate.js';
+import { badReq, isStr, isNum, isNonNeg, isDate, isMonth, isId, sqlNow, parseLink, readBody, today, addDays, startOfBusinessDay } from '../validate.js';
 
 const blank = (v) => v === undefined || v === null || v === '';
 const isCount = (v) => Number.isInteger(v) && v >= 0;
@@ -179,25 +179,43 @@ approvedAdSpend.get('/', async (c) => c.json(await all(
 // ---- what marketing brought in (review item 5, 30 Sep 2026) ----------------
 // The business a month produced, before its traffic: website enquiries,
 // sample requests, quotes sent and quotes won, with the month before for the
-// comparison. Months are California's: timestamps are moved back eight hours
-// (at most an hour early at a month's turn in summer). One query.
-const monthOf = (col) => `strftime('%Y-%m', ${col}, '-8 hours')`;
-const RESULTS_SQL = ['?1', '?2'].map((m, i) => `
-  (SELECT COUNT(*) FROM customer_activities WHERE kind = 'form' AND substr(happened_at, 1, 7) = ${m}) AS enquiries${i ? '_before' : ''},
-  (SELECT COUNT(*) FROM samples WHERE ${monthOf('created_at')} = ${m}) AS samples${i ? '_before' : ''},
-  (SELECT COUNT(*) FROM documents WHERE doc_type = 'quote' AND status != 'void' AND issued_at IS NOT NULL AND ${monthOf('issued_at')} = ${m}) AS quotes${i ? '_before' : ''},
-  (SELECT IFNULL(SUM(amount), 0) FROM documents WHERE doc_type = 'quote' AND status != 'void' AND issued_at IS NOT NULL AND ${monthOf('issued_at')} = ${m}) AS quoted${i ? '_before' : ''},
+// comparison. A month is California's, from midnight there to midnight (UTC
+// bounds from startOfBusinessDay, so the indexes serve). The month running
+// now is set against the same days of the month before ("September 1–30 so
+// far" against "August 1–30"), not the whole of it. One query.
+const WINDOW_SQL = (w, suffix) => `
+  (SELECT COUNT(*) FROM customer_activities WHERE kind = 'form' AND happened_at >= ?${w} AND happened_at < ?${w + 1}) AS enquiries${suffix},
+  (SELECT COUNT(*) FROM samples WHERE created_at >= ?${w + 2} AND created_at < ?${w + 3}) AS samples${suffix},
+  (SELECT COUNT(*) FROM documents WHERE doc_type = 'quote' AND status != 'void' AND issued_at >= ?${w + 2} AND issued_at < ?${w + 3}) AS quotes${suffix},
+  (SELECT IFNULL(SUM(amount), 0) FROM documents WHERE doc_type = 'quote' AND status != 'void' AND issued_at >= ?${w + 2} AND issued_at < ?${w + 3}) AS quoted${suffix},
   (SELECT COUNT(*) FROM quote_outcomes qo JOIN documents d ON d.id = qo.document_id
-    WHERE qo.outcome = 'accepted' AND d.status != 'void' AND substr(qo.decided_at, 1, 7) = ${m}) AS wins${i ? '_before' : ''},
+    WHERE qo.outcome = 'accepted' AND d.status != 'void' AND qo.created_at >= ?${w + 2} AND qo.created_at < ?${w + 3}) AS wins${suffix},
   (SELECT IFNULL(SUM(d.amount), 0) FROM quote_outcomes qo JOIN documents d ON d.id = qo.document_id
-    WHERE qo.outcome = 'accepted' AND d.status != 'void' AND substr(qo.decided_at, 1, 7) = ${m}) AS won${i ? '_before' : ''}`).join(',');
+    WHERE qo.outcome = 'accepted' AND d.status != 'void' AND qo.created_at >= ?${w + 2} AND qo.created_at < ?${w + 3}) AS won${suffix}`;
+const RESULTS_SQL = `SELECT ${WINDOW_SQL(1, '')}, ${WINDOW_SQL(5, '_before')}`;
+const stampOf = (ymd) => new Date(startOfBusinessDay(ymd)).toISOString().slice(0, 19).replace('T', ' ');
+const nextMonth = (ym) => {
+  const [y, m] = ym.split('-').map(Number);
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+};
+const prevMonthOf = (ym) => {
+  const [y, m] = ym.split('-').map(Number);
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+};
 
 export const results = new Hono();
 results.get('/', async (c) => {
-  const month = isMonth(c.req.query('month')) ? c.req.query('month') : today().slice(0, 7);
-  const [y, m] = month.split('-').map(Number);
-  const before = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
-  return c.json({ month, before, ...(await get(`SELECT ${RESULTS_SQL}`, month, before)) });
+  const now = today();
+  const month = isMonth(c.req.query('month')) ? c.req.query('month') : now.slice(0, 7);
+  const before = prevMonthOf(month);
+  const from = `${month}-01`;
+  const to = `${nextMonth(month)}-01`;
+  const beforeFrom = `${before}-01`;
+  // This month so far: the month before up to the same day (or its last day).
+  const through = month === now.slice(0, 7) ? Number(now.slice(8, 10)) : null;
+  const beforeTo = through ? [addDays(beforeFrom, through), from].sort()[0] : from;
+  const row = await get(RESULTS_SQL, from, to, stampOf(from), stampOf(to), beforeFrom, beforeTo, stampOf(beforeFrom), stampOf(beforeTo));
+  return c.json({ month, before, through, before_through: through ? Number(addDays(beforeTo, -1).slice(8, 10)) : null, ...row });
 });
 
 // ---- Google Analytics, pulled (ga4.js) ------------------------------------

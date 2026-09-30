@@ -749,6 +749,8 @@ CREATE TABLE IF NOT EXISTS customer_activities (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_customer_activities ON customer_activities(customer_id, happened_at);
+-- Website enquiries by when they came in (worker reminders.js, the Marketing results).
+CREATE INDEX IF NOT EXISTS idx_customer_activities_kind ON customer_activities(kind, created_at);
 
 -- Where a lead came from, as the website saw it: the first visit's campaign
 -- tags, landing page and referrer, and the latest Google Ads click (gclid, or
@@ -930,7 +932,8 @@ CREATE TABLE IF NOT EXISTS document_emails (
 );
 CREATE INDEX IF NOT EXISTS idx_document_emails_doc ON document_emails(document_id, id);
 
--- Each reminder that went out (worker reminders.js), so none goes twice: an
+-- Each reminder that went out (worker reminders.js; migration 0010 marked the
+-- enquiries from before it went live), so none goes twice: an
 -- unanswered website enquiry (kind 'enquiry', the form's timeline line, stage
 -- 'owner' then 'managers') and late sample feedback (kind 'sample_feedback',
 -- the sample, stage the date it was expected).

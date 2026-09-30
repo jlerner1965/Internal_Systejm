@@ -65,8 +65,9 @@ export async function morningJob(hourUtc) {
   };
   await job('login_attempts', pruneLoginAttempts);
   await job('enquiries', leads.enquiriesPastCap);
-  // Unanswered enquiries and late sample feedback, in working hours (reminders.js).
-  await job('reminders', () => reminders());
+  // Unanswered enquiries and late sample feedback, in working hours
+  // (reminders.js); not in the morning digest's hour, which has its own work.
+  if (hourUtc !== 15) await job('reminders', () => reminders());
   if (hourUtc === 13 || hourUtc === 21) await job('sweep', sweep);
   if (hourUtc === 14) await job('ga4', analyticsPull);
   if (hourUtc === 15) await job('digests', hub.digests);

@@ -68,7 +68,7 @@ export const GUIDES = [
     title: 'Dashboard',
     summary: 'Where your day starts: what is waiting on you, then the whole company at a glance.',
     steps: [
-      '**Needs you** lists what is waiting on you — your leads’ next steps, samples to move, follow-ups and outcomes for your own samples, documents to sign off, drafts to finish, the month’s marketing figures, and for managers new leads with no owner, invoices past due and domains to renew. Click a line to go straight to those items.',
+      '**Needs you** lists what is waiting on you — your leads’ next steps, samples to move, follow-ups, late feedback and outcomes for your own samples, documents to sign off, drafts to finish, the month’s marketing figures, and for managers new leads with no owner, invoices past due and domains to renew. Click a line to go straight to those items.',
       'A line marked **late** is past its deadline. Late lines come first.',
       'The buttons under it start the everyday jobs: log spend, request a sample, file a document.',
       'Below it, **The company at a glance**: the accounts at each pipeline stage, samples out, quotes waiting on an answer, money customers owe, the website and Google Ads figures for the last full month (each says which month, and when its figures were last updated), and this month’s spend so far with the drafts still waiting. Click a tile to open its page.',
@@ -198,7 +198,7 @@ export const GUIDES = [
     rules: [
       'Every open lead has a **score** out of 100 — hot from 60, warm from 35 — from where it came from, a company email and a named contact, a sample asked for or passed, a quote waiting, and how recently anyone talked to them. **Why it scores** on the company lists every point, so nobody has to trust a number they cannot read.',
       'A lead of yours with no call, email or note for two weeks and nothing planned is **going cold**: it lands in your inbox (once a fortnight at most), your morning email and **Needs you**. A dated next step keeps it off.',
-      'A website enquiry nobody has answered (no call, email, meeting or note logged on the company since it came in) reminds its owner after one business day, and the managers after two, in the inbox and by email. Reminders go out between 8am and 6pm, Monday to Friday; a lead nobody owns goes to the managers straight away.',
+      'A website enquiry nobody has answered (no call, email, meeting or note logged on the company since it came in) reminds its owner after one business day, and the managers after two, in the inbox and by email. The clock starts when it came in, or at 8am on the next working day if that was outside working hours; reminders go out between 8am and 6pm, Monday to Friday. A lead nobody owns goes to the managers at the first reminder, after one business day.',
       'The stage moves by itself: a sample request makes a lead Sampling; a spec approval or a trial order moves it on to Customer. Nobody edits it by hand.',
       'Not a fit keeps the company and its history; it just leaves the active list. **Reopen** brings it back.',
       'A company with invoices or samples cannot be deleted; mark it not a fit instead.',
@@ -283,7 +283,7 @@ export const GUIDES = [
     title: 'Website analytics',
     summary: 'What marketing brought in, then how the website did: the month’s enquiries, sample requests, quotes and wins first; under them visitors, how they found us, the last 90 days by day and the pages people read, pulled from Google Analytics every morning once it is connected. It is the Website analytics tab of Marketing.',
     steps: [
-      '**Business results** leads the page: website enquiries, sample requests, quotes sent and quotes won, for the last full month or this month so far, each against the month before. Click a tile to open its list.',
+      '**Business results** leads the page: **Website enquiries**, **Sample requests**, **Quotes sent** and **Wins** (quotes accepted), for the last full month, or this month so far against the same days of the month before. Click a tile to open its list.',
       'The **Google Analytics** card says whether it is connected; once it is, and sending, it is one line (**Details** opens it). Connecting is once, by a manager, with a **Google script** — no key file: **Copy the script**, paste it into a new project at script.google.com, add the **Google Analytics Data API** under Services, and run **setUp** as the Google account that can see Google Analytics. The card lists the steps (about five minutes). After that it sends the figures every morning by itself. The property id (555034543) is already filled in.',
       'The card also takes a Google service-account **key file** instead, collapsed under the script. Google organisations made since May 2024 block key files by default (“Service account key creation is disabled”) — then use the script. With a key file a manager can press **Sync now** at any time. To move from the script to a key file, press **stop using the script** first.',
       'Until it is connected, **Add a month by hand** early each month and copy last month’s figures; **Typing a month in by hand**, on the page, says where each one is in Google Analytics.',

@@ -1213,6 +1213,7 @@ export async function setSampleDelivery(id, { delivered_at, feedback_due_at }) {
   if (delivered_at && delivered_at > today()) throw new ApiError(400, 'The delivery date is in the future');
   const due = feedback_due_at || (delivered_at ? addDays(delivered_at, SAMPLE_FEEDBACK_DAYS) : null);
   if (due && delivered_at && due < delivered_at) throw new ApiError(400, 'Feedback cannot be expected before the sample was delivered');
+  if (due && sample.shipped_at && due < String(sample.shipped_at).slice(0, 10)) throw new ApiError(400, 'Feedback cannot be expected before the sample shipped');
   await run('UPDATE samples SET delivered_at = ?, feedback_due_at = ? WHERE id = ?', N(delivered_at), N(due), id);
 }
 
