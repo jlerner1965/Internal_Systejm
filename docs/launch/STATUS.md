@@ -103,6 +103,7 @@ These need a person: they delete something, involve passwords or accounts, or ha
 ### Optional
 
 - [ ] **GitHub Pro, and a rule protecting `main`.** Require the Test check and block force pushes and deletion. Don't require approvals, or the autopilot can't merge its own pull requests.
+- [ ] **Only if a GitHub token was pasted on Website history on 30 Sep** (the hour the sync was live, before item 17): revoke that token on GitHub. The system no longer uses the stored copy, and nothing in the app shows or sends it.
 
 ## Decisions taken by default
 

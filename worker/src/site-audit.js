@@ -4,8 +4,8 @@
 // what changed since the night before written down as the site's history.
 // The history also holds the site's past from its repository up to 29 Sep
 // 2026 (merged pull requests and audit reports, site-history.json), and notes
-// people add of what they changed. Visitors (GA4) and website enquiries sit beside it on the
-// page, so a change can be read against what came after.
+// people add of what they changed. Visitors (GA4) and website enquiries sit
+// beside it on the page, so a change can be read against what came after.
 //
 // Nothing here writes to the website. Rows are added or updated, never
 // removed: a page the sitemap drops is marked gone.
@@ -41,7 +41,6 @@ export const ISSUES = {
 };
 export const issueLabel = (code) => ISSUES[code]?.label || code;
 const LIMITS = { titleMax: 65, titleMin: 15, descMax: 160, descMin: 50, thinWords: 150, heavyBytes: 250 * 1024, slowMs: 2500 };
-
 
 const clean = (s) => decodeEntities(String(s ?? '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');

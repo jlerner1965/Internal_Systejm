@@ -4,10 +4,9 @@
 // The history has four sources: what the nightly check finds changed on the
 // live site; the site's own repository up to 29 Sep 2026 (its merged pull
 // requests and audit reports); notes people add of what they changed and why;
-// and the check's
-// score of every page. Visitors (Google Analytics) and website enquiries are
-// set beside it week by week, and each day something was changed shows the
-// four weeks before against the weeks after.
+// and the check's score of every page. Visitors (Google Analytics) and
+// website enquiries are set beside it week by week, and each day something
+// was changed shows the four weeks before against the weeks after.
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
@@ -412,7 +411,6 @@ export default function WebsiteHistory() {
                 )}
             </div>
           </section>
-
         </div>
       </div>
 
