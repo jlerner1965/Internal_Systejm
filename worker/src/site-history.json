@@ -1,0 +1,922 @@
+[
+  {
+    "source": "repo",
+    "ref": "commit:4681b32",
+    "at": "2026-08-01 10:16:05",
+    "title": "Website repository started",
+    "detail": "The repository was created from a TanStack Start (React) starter template on August 1; the first version of the site was generated on top of it three days later.",
+    "url": "https://github.com/jlerner1965/aragocor-site/commit/4681b32e00124e4ea4d2ce182369d1597c32e126"
+  },
+  {
+    "source": "repo",
+    "ref": "build:2026-08-04",
+    "at": "2026-08-04 00:41:10",
+    "title": "First full build of the website",
+    "detail": "About 180 commits built the first site: home, about, products with grade pages, industries with detail pages, science, sustainability, resources with gated downloads, a data sheet, three white papers, an application-match tool, contact form and legal pages.",
+    "url": null
+  },
+  {
+    "source": "repo",
+    "ref": "pr:1",
+    "at": "2026-08-04 16:19:26",
+    "title": "Set up Vercel deployment for the website",
+    "detail": "Pinned the install and build steps so Vercel builds the site the same way every time, using the public package registry instead of a private one an outside builder cannot reach. No visible change for visitors.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/1"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:2",
+    "at": "2026-08-05 05:25:42",
+    "title": "Fix the missing bottom border on product card buttons",
+    "detail": "The outlined “Request a sample” button on each product card showed an open bottom edge because a link style stripped its border; buttons now keep their full border while ordinary text links are unchanged.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/2"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:3",
+    "at": "2026-08-05 05:33:04",
+    "title": "Fix the missing bottom border on outlined buttons site-wide",
+    "detail": "Follow-up that narrowed the fix to a single style rule, so every outlined button across the site (contact, industries, 404 and more) draws its full border, with no change to button size or wording.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/3"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:4",
+    "at": "2026-08-05 05:45:53",
+    "title": "Remove the /science page and its footer link",
+    "detail": "Retired the /science page: its footer link and sitemap entry were removed and the address now shows the not-found page. The homepage’s “Read the science” button already pointed to /resources and was left as is.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/4"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:5",
+    "at": "2026-08-05 11:14:42",
+    "title": "Remove the site builder’s branding from a configuration error message",
+    "detail": "A setup error message shipped to browsers still named the original site-building tool; it was reworded in all three places to point at the real hosting setup. Visitors only saw it if the database was misconfigured.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/5"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:6",
+    "at": "2026-08-05 11:23:06",
+    "title": "Replace the site builder’s heart favicon with the AragoCor globe mark",
+    "detail": "Browser tabs were showing the original site builder’s heart logo as the site icon. It was replaced with the globe from the AragoCor wordmark, and two leftover builder icon files were deleted.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/6"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:7",
+    "at": "2026-08-05 11:34:50",
+    "title": "Version the favicon address so browsers fetch the new icon",
+    "detail": "Browsers cache site icons by address, so returning visitors kept seeing the old heart icon. Adding a version number to the icon address forces browsers to download the new AragoCor globe.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/7"
+  },
+  {
+    "source": "audit",
+    "ref": "report:REPORT",
+    "at": "2026-08-05 12:00:00",
+    "title": "Site audit: conversion tracking dead and canonical URLs on the wrong host",
+    "detail": "Crawled 25 pages of a local production build. Found 4 broken items (no analytics loaded so every conversion was lost, canonicals on the wrong host, backend errors shown to visitors, soft 404s) and 8 suspicious ones; recommended fixing analytics first.",
+    "url": "https://github.com/jlerner1965/aragocor-site/blob/main/audit/REPORT.md"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:8",
+    "at": "2026-08-06 01:17:14",
+    "title": "Install Plausible analytics and speed up web font loading",
+    "detail": "Quote, sample and contact conversion events were silently discarded because no analytics script was installed; Plausible now records them. Fonts load earlier and five unused font files were dropped, so pages paint sooner.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/8"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:9",
+    "at": "2026-08-06 21:43:01",
+    "title": "Add a single reference copy of the lead database schema",
+    "detail": "Added one reference file combining every database migration in order, so the structure of the lead database can be read in one place. Internal only; nothing changed for visitors.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/9"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:10",
+    "at": "2026-08-07 06:13:48",
+    "title": "Remove the About page and redirect /about to the homepage",
+    "detail": "Deleted the About page and every link to it, with a permanent redirect from /about to the homepage. Behind the scenes the form’s database moved to a new Supabase project and local settings stopped being stored in the repository.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/10"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:11",
+    "at": "2026-08-08 19:12:25",
+    "title": "Document build compatibility settings and add a design-capture script",
+    "detail": "Recorded why several build and hosting settings left over from the original site builder must stay, and added a script that captures the older static pages’ layout and styles as the first step of porting their design. No visitor-facing change.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/11"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:12",
+    "at": "2026-08-09 04:10:19",
+    "title": "Replace the React app with a pre-rendered static site",
+    "detail": "The site moved from a React app to pre-rendered static pages, with the contact form rebuilt as a Vercel function and old URLs redirected. Unsupported claims were removed or corrected, and OMRI “Certified” became “Listed”.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/12"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:13",
+    "at": "2026-08-09 23:34:53",
+    "title": "Fix layout, navigation, hero video and accessibility issues from the August 9 audit",
+    "detail": "Applied the August 9 audit fixes: responsive layouts and an accessible mobile menu, lighter hero videos (1.25 MB on phones instead of 8.7 MB), better contrast, headings and form fields, one standard phone number, and bulk pricing as the main call to action.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/13"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:14",
+    "at": "2026-08-09 23:52:07",
+    "title": "Fix the technical data page on phones and remove industry evidence badges",
+    "detail": "The Technical Data page gained the shared navigation and a readable phone layout, the homepage got the same white header as the other pages, and “Established industry practice”-style badges were removed from the four industry pages.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/14"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:15",
+    "at": "2026-08-10 00:19:33",
+    "title": "Replace provisional wording with confident technical language site-wide",
+    "detail": "Removed wording that framed published technical data as pending, provisional or unverified across the industry, science, sustainability and resources pages; empty “On request” rows were dropped rather than filled with invented values.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/15"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:16",
+    "at": "2026-08-10 01:18:32",
+    "title": "Update the footer’s sourcing wording and link the logo to the homepage",
+    "detail": "The footer now reads “Sustainably Sourced Through” above the Aragosan logo, with new copy on sourcing in The Bahamas, and the AragoCor footer logo links to the homepage on all 14 pages that carry the footer.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/16"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:17",
+    "at": "2026-08-10 01:50:47",
+    "title": "Standardize the four product grades and apply production audit fixes",
+    "detail": "Standardized the public grades as AG-CAL, GL-CAL, WT-CAL and PL-CAL, removed old grade codes and unsupported lifecycle claims, aligned the data sheet to TDS-OA-001 Rev. A, regenerated three PDFs and redirected retired industry URLs.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/17"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:18",
+    "at": "2026-08-10 02:18:16",
+    "title": "Add an aragonite photograph to the Products page",
+    "detail": "The custom blends panel on the Products page showed only a colored placeholder; it now shows a photograph of aragonite.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/18"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:19",
+    "at": "2026-08-10 02:45:40",
+    "title": "Use a high-resolution aragonite photograph on the Products page",
+    "detail": "Replaced the custom blends image with a sharper, high-resolution photograph of oolitic aragonite sand in a sample scoop and tray, served as a lightweight image file.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/19"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:20",
+    "at": "2026-08-10 02:49:10",
+    "title": "Center the custom blends section below the products",
+    "detail": "Removed the image from the Products page’s custom blends section and turned it into a centered single-column block below the four product options, with the description and both buttons centered.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/20"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:21",
+    "at": "2026-08-10 18:23:32",
+    "title": "Redirect /what-is-aragonite and log contact form email failures",
+    "detail": "Old /what-is-aragonite links now redirect to /science. When a lead notification email fails, the reason is logged for the team while visitors still see only a generic message, so no internal details are exposed.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/21"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:22",
+    "at": "2026-08-10 23:46:35",
+    "title": "Add the new ocean hero video to the homepage",
+    "detail": "The homepage hero now plays new ocean footage without a dark overlay, with dark text on a soft light wash below the horizon, and the original two-line headline was restored without the word “Natural”.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/22"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:23",
+    "at": "2026-08-11 00:53:44",
+    "title": "Fix the homepage hero video not autoplaying on iPhones",
+    "detail": "On iPhone the hero showed a tap-to-play button instead of playing. The script that swapped video sources was removed, and one 910 KB 720p video now serves every screen size, so autoplay works through markup alone.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/23"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:24",
+    "at": "2026-08-11 01:48:01",
+    "title": "Show a clean still image when iPhones block the hero video, and add a root favicon",
+    "detail": "In Low Power or Low Data Mode, iOS blocks autoplay and drew a play button over the hero; the page now swaps in a clean still image instead. A site icon was also added at the root address browsers request by default.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/24"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:25",
+    "at": "2026-08-11 07:07:52",
+    "title": "Add seven industry pages and apply full-site audit fixes",
+    "detail": "Added pages for turf, animal feed, energy, horticulture, ground calcium carbonate, environmental remediation and aquaculture, published the approved product facts directly, tightened contact form security and privacy terms, and added three technical PDFs.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/25"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:26",
+    "at": "2026-08-11 07:24:44",
+    "title": "Keep the homepage hero fully above the fold",
+    "detail": "Resized the homepage hero to fit the space below the header, so the headline, description and both buttons are visible without scrolling on shorter laptop screens and landscape phones.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/26"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:27",
+    "at": "2026-08-11 07:39:21",
+    "title": "Show the hero image first so phones never display a play button",
+    "detail": "The hero now shows its still image first and reveals the video only once it actually plays. If a phone blocks autoplay, the video is removed and the clean image stays, so iPhones no longer show a native play button.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/27"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:29",
+    "at": "2026-08-11 08:31:45",
+    "title": "Use a Texas oil pumpjack image for the Energy industry",
+    "detail": "Replaced the shared Energy image with an original West Texas pumpjack scene, composed to stay recognizable in the homepage card, the Industries card and the Energy page hero and its social preview.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/29"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:28",
+    "at": "2026-08-11 08:32:01",
+    "title": "Force-refresh the AragoCor favicon everywhere",
+    "detail": "Published newly named AragoCor icon files, a web app manifest and a brand theme color on all 25 pages, so browsers and phone home screens stop reusing the old cached builder icon.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/28"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:30",
+    "at": "2026-08-11 08:41:43",
+    "title": "Give the Energy image a new address so browsers show the Texas pumpjack",
+    "detail": "Chrome kept showing the old laboratory photo from its cache, so the pumpjack image was published under a new file name and every Energy card, hero and social preview now points to it.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/30"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:31",
+    "at": "2026-08-11 22:37:11",
+    "title": "Add application brochures to the Resources library and industry pages",
+    "detail": "Resources now has separate Company and Application Brochures sections with full-width download rows and fresh previews, and five industry pages show their brochure under the hero beside the technical brief and data sheet links.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/31"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:32",
+    "at": "2026-08-12 02:12:47",
+    "title": "Add the plastics and company overview brochures to relevant pages",
+    "detail": "Added the Plastics Industry brochure to the Ground Calcium Carbonate page and the Resources library, and the company overview brochure to the About page after “Our story”, so each appears where it is most relevant.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/32"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:33",
+    "at": "2026-08-12 04:33:28",
+    "title": "Add the pre-launch site audit report",
+    "detail": "Recorded a pre-launch audit of all 25 pages on desktop and phone. It found two failing release checks, caused by the plastics brochure being published without approval records, plus heavy mobile video and imagery. No pages changed.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/33"
+  },
+  {
+    "source": "audit",
+    "ref": "report:LAUNCH-AUDIT-2026-08-12",
+    "at": "2026-08-12 12:00:00",
+    "title": "Launch audit: fixes verified but unmerged, two release gates failing",
+    "detail": "Tested all 25 pages at 1440 and 390px. Two of three release checks failed (plastics brochure without publication records, drifted PDF metadata); /industries weighed 2.4 MB and 4.48 MB of files were unused. Recommended merging the icon and hero fixes first.",
+    "url": "https://github.com/jlerner1965/aragocor-site/blob/main/audit/LAUNCH-AUDIT-2026-08-12.md"
+  },
+  {
+    "source": "audit",
+    "ref": "report:ICON-REMEDIATION-2026-08-12",
+    "at": "2026-08-12 12:00:00",
+    "title": "Icon remediation: the old heart favicon is not in the repository",
+    "detail": "Hashed every file and found no copy of the old heart icon; sightings came from stale browser caches plus four site conditions, including a superseded globe icon still served and year-long icon caching. Replaced with one five-file AragoCor icon set and a guard.",
+    "url": "https://github.com/jlerner1965/aragocor-site/blob/main/audit/ICON-REMEDIATION-2026-08-12.md"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:34",
+    "at": "2026-08-12 19:34:00",
+    "title": "Remove the stale favicon for good, replace the hero video, and add guards",
+    "detail": "The old icon kept reappearing because a superseded globe icon was still served and icons were cached for a year; one new AragoCor icon set replaced them. The hero got new overhead water footage, and checks now block old branding.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/34"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:35",
+    "at": "2026-08-13 06:56:46",
+    "title": "Replace the homepage hero with new horizon footage",
+    "detail": "New sky-and-horizon footage replaced the overhead water clip, shipped as a seamless 10-second 720p loop at 922 KB. Mobile homepage weight rose to 1.1 MB, still well below the 2.8 MB the audit started from, and load time improved.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/35"
+  },
+  {
+    "source": "audit",
+    "ref": "report:MOBILE-OVERFLOW-AND-ICON-VERIFICATION-2026-08-13",
+    "at": "2026-08-13 12:00:00",
+    "title": "Verification: no mobile overflow and a consistent favicon, no changes needed",
+    "detail": "Swept 24 routes at 41 widths from 320 to 920px (984 measurements) and found zero horizontal overflow; the real /about overflow at 320px had already been fixed. Icon links matched on all 25 pages; stale icons may need a hard refresh.",
+    "url": "https://github.com/jlerner1965/aragocor-site/blob/main/audit/MOBILE-OVERFLOW-AND-ICON-VERIFICATION-2026-08-13.md"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:36",
+    "at": "2026-08-13 17:17:49",
+    "title": "Improve hero video quality and enlarge the hero text",
+    "detail": "Re-encoded the hero video at higher quality (1.8 MB instead of 922 KB, still 720p) and enlarged the hero headline and body text, from 56 to 64px on desktop and 24 to 32px on phones, so the hero fills its space.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/36"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:37",
+    "at": "2026-08-13 20:01:22",
+    "title": "Fix contrast, typography and Safari issues, and register the plastics brochure",
+    "detail": "An audit of 25 pages at 7 screen sizes fixed 104 color contrast failures by darkening the teal accent, made headings resize safely on small screens, fixed blurred panels in Safari, and recorded the plastics brochure so release checks pass.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/37"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:38",
+    "at": "2026-08-13 22:34:40",
+    "title": "Put light hero text on a navy overlay instead of a white wash",
+    "detail": "The white wash behind the hero text looked like fog over the water, so the text is now light on a soft navy gradient that deepens the footage instead of bleaching it, with contrast of at least 8:1 at every width tested.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/38"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:39",
+    "at": "2026-08-13 23:02:40",
+    "title": "Record that the mobile overflow and old favicon issues were already fixed",
+    "detail": "No site changes. A sweep of 24 pages at 41 widths from 320 to 920px (984 measurements) found no horizontal overflow, the earlier /about overflow had already been fixed, and icon links were consistent on all 25 pages.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/39"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:40",
+    "at": "2026-08-17 00:26:28",
+    "title": "Pre-launch SEO pass: structured data, social previews and faster images",
+    "detail": "Added richer search data to every page (page types, breadcrumbs, FAQ, product grades, articles), fixed social preview images, served lighter WebP images on the homepage and ten heroes, removed 15 duplicate images and added /llms.txt.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/40"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:41",
+    "at": "2026-08-17 00:29:11",
+    "title": "Redirect duplicate vercel.app addresses to www.aragocorminerals.com",
+    "detail": "The full site was also reachable at two vercel.app addresses, splitting search rankings as duplicate content. Both now permanently redirect to the same page on www.aragocorminerals.com; preview deployments are unaffected.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/41"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:42",
+    "at": "2026-08-17 03:58:37",
+    "title": "Add a homepage FAQ for answer engines and fix the squeezed logo",
+    "detail": "An answer-engine scan graded the site C (60), so the homepage gained nine buyer FAQs with matching search data, a clearer opening summary and update dates. The logo, squeezed 16% in the header and footer, now keeps its true shape.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/42"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:44",
+    "at": "2026-08-25 05:02:36",
+    "title": "Add an AI assistant: a website chat widget and an internal staff console",
+    "detail": "Added an “Ask AragoCor” chat assistant on 23 pages that answers from the site’s published facts and routes pricing and sample requests to /contact, plus a key-protected, unindexed staff console for drafting replies to leads.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/44"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:45",
+    "at": "2026-08-25 05:09:47",
+    "title": "Pause the visitor chat widget",
+    "detail": "Took the chat bubble off all 23 pages because the AI provider account had no usable credit, so every visitor got a failure message. The rest stayed deployed but switched off, ready to re-enable.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/45"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:47",
+    "at": "2026-08-27 02:25:21",
+    "title": "Publish the aquaculture brochure on its industry page",
+    "detail": "Added the “Why AragoCor Aragonite?” aquaculture brochure as a downloadable PDF on the Aquarium and Aquaculture page, placed under the hero like the other industry brochures, and listed it in the Resources library.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/47"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:46",
+    "at": "2026-08-27 16:02:01",
+    "title": "Add a U.S. locations page with a distribution map, linked site-wide",
+    "detail": "New /locations page with a shaded U.S. map of distribution areas (California, Texas, Louisiana, Delaware, Pennsylvania, Connecticut, Georgia) and the Stockton headquarters, linked from every footer and the About and Contact pages.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/46"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:48",
+    "at": "2026-08-27 16:39:24",
+    "title": "Place the locations map beside its text and lighten the page",
+    "detail": "The map ran past the bottom of a laptop screen, so it now sits beside its message in a two-column panel that fits one screen, and the inquiry band became a light card to break up three stacked dark blocks.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/48"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:49",
+    "at": "2026-08-27 18:05:50",
+    "title": "Use the owner’s wording beside the locations map",
+    "detail": "The text beside the map now reads “Now with Headquarters in Stockton, CA.” with a line about easy supply from the East to the West Coast, replacing the earlier headline and paragraph.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/49"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:50",
+    "at": "2026-08-27 18:22:41",
+    "title": "Align the locations map panel with the rest of the page",
+    "detail": "The map panel was centered at a fixed width and floated between left-aligned blocks; it now spans the page column with the map centered inside, so all blocks share the same edges. Layout only.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/50"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:51",
+    "at": "2026-08-27 18:43:13",
+    "title": "End the locations map panel with the product grades",
+    "detail": "Replaced a tagline that repeated the footer with “AG-CAL · GL-CAL · WT-CAL · PL-CAL, graded 20 to 325 U.S. mesh”, telling buyers what they can order and adding product terms to the page.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/51"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:52",
+    "at": "2026-08-27 18:55:19",
+    "title": "Make the contact form show its own clear error messages",
+    "detail": "The browser’s built-in checks were blocking the form’s styled inline errors, so they never appeared. The form now shows a message under each problem field, an alert and focus on the first error; the server still checks everything.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/52"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:53",
+    "at": "2026-08-27 19:04:49",
+    "title": "Shorten the contact form, with optional details behind a toggle",
+    "detail": "A bulk quote asked for 15 fields, about four phone screens. Only the required fields now show, with the rest under “Add project details (optional)”, cutting the phone form from 1,689 to 1,090px without removing anything.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/53"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:54",
+    "at": "2026-08-27 19:47:38",
+    "title": "Hide decorative icons from screen readers",
+    "detail": "56 decorative icons such as arrows and ticks were read aloud by screen readers as unlabeled graphics mid-sentence. They are now hidden from assistive technology with no visual change; all images already had proper alt text.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/54"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:55",
+    "at": "2026-09-02 11:21:01",
+    "title": "Add a LinkedIn link to the site footer",
+    "detail": "Added a Follow Us LinkedIn icon to the footer’s contact column on all 22 full-footer pages and to the 404 page, linking to the AragoCor Minerals company profile and opening in a new tab.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/55"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:43",
+    "at": "2026-09-02 11:45:05",
+    "title": "Deliver leads by email when the database is unreachable",
+    "detail": "The contact form lost inquiries whenever the lead database was down. Now, if saving fails, the team email is still sent and flagged as the only record and the visitor sees success; only a total outage shows an error.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/43"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:56",
+    "at": "2026-09-02 11:46:52",
+    "title": "Add the LinkedIn footer link and fix underlined buttons and open-edged contact cards",
+    "detail": "Alongside the LinkedIn footer link, buttons and card links on most pages had been showing browser-default underlines, and the four cards on /contact were missing their bottom border; both were fixed.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/56"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:57",
+    "at": "2026-09-02 13:05:22",
+    "title": "Link the LinkedIn profile in search data and refresh page dates",
+    "detail": "Search data on 25 pages now ties the LinkedIn profile to the company, update dates were refreshed and kept in sync automatically, seven unused images (about 708 KB) were removed, and a band on /about and small footer tap targets were fixed.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/57"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:59",
+    "at": "2026-09-07 09:09:53",
+    "title": "Read technical documents in place on /resources, and fix the phone homepage",
+    "detail": "/resources became a document library where buyers read each document in a full-window reader or download the PDF. On phones the homepage hero was shortened and long lists collapse behind toggles, cutting it from 13.9 to 11.2 screens.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/59"
+  },
+  {
+    "source": "audit",
+    "ref": "report:AUDIT",
+    "at": "2026-09-07 12:00:00",
+    "title": "Pre-launch audit: nothing blocks launch",
+    "detail": "Checked 27 HTML files and 1,030 links, with accessibility tests on 18 routes: 0 blockers, and 2 should-fix and 14 nice-to-have items left after nine of eleven should-fix items were fixed. Open: a lighter mobile hero video and one image re-encode.",
+    "url": "https://github.com/jlerner1965/aragocor-site/blob/main/AUDIT.md"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:60",
+    "at": "2026-09-07 18:12:52",
+    "title": "Publish the measured figures and the five controlled technical data sheets",
+    "detail": "With the lab’s consent, the site moved from a 96–98% range to the measured 96.17% calcium carbonate and from about 40% to 38.51% calcium, and published the master and four grade data sheets; the old in-house data sheet was retired.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/60"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:61",
+    "at": "2026-09-07 18:37:13",
+    "title": "Correct three contradictory figures and let data sheets be read in place",
+    "detail": "Fixed leftover “approximately 40%” calcium figures, corrected the CAS number to 1317-65-3 for the natural mineral, and replaced an unsourced surface-area range with the measured value; data sheet PDFs now open in the reader.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/61"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:62",
+    "at": "2026-09-07 21:39:39",
+    "title": "Apply pre-launch audit fixes and remove the chat assistant",
+    "detail": "A full pre-launch audit found no blockers; nine of eleven should-fix items were fixed, including link contrast on legal pages, the print documents and contact form placeholders. The chat assistant was removed entirely at the owner’s request.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/62"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:63",
+    "at": "2026-09-09 17:34:07",
+    "title": "Add ten search landing pages for buying and comparison queries",
+    "detail": "Added ten pages targeting searches the site could not rank for, such as bulk oolitic aragonite supplier, calcium carbonate for glass manufacturing and aragonite vs agricultural lime, each with grade tables, specs and buying checklists.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/63"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:64",
+    "at": "2026-09-09 17:55:05",
+    "title": "Run the automated site checks on every change",
+    "detail": "The site’s content and link checks, which catch forbidden claims, sitemap gaps and stale dates, only ran when someone remembered; they now run automatically on every pull request and every update to the live site.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/64"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:65",
+    "at": "2026-09-09 18:51:19",
+    "title": "Rebuild /products as a grade finder and unify heading sizes",
+    "detail": "/products now helps buyers choose: a hero with four key facts, application filters that narrow both the grade cards and a comparison table, shareable filtered links, and direct paths to data sheets and quotes. Headings share one type scale.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/65"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:66",
+    "at": "2026-09-09 20:20:16",
+    "title": "Compact the phone footer, enlarge small labels and fix touch targets",
+    "detail": "On phones the footer ran 1,167px, with contact details below a large brand block; contact now comes first and the footer is 1,032px. Small labels got a minimum size and undersized tap targets were enlarged.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/66"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:67",
+    "at": "2026-09-09 20:42:34",
+    "title": "Fix cramped spec rows on /resources and a gap in the homepage stat strip",
+    "detail": "On phones the labels and values in the /resources chemistry card ran into each other and are now separated; at tablet widths the homepage stat strip left an empty cell, which is now filled.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/67"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:68",
+    "at": "2026-09-09 20:57:27",
+    "title": "Stop the /products comparison caption collapsing on phones",
+    "detail": "On phones the caption of the grade comparison table on /products shrank to a narrow column of one-word lines with the rest of the card blank; the table now stacks at full width.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/68"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:69",
+    "at": "2026-09-10 04:53:03",
+    "title": "Fix phone display of the white papers and technical documents",
+    "detail": "A 36-page phone audit found white paper tables splitting words mid-letter (“Orthorhom / bic”). Tables now stack as cards on phones, words wrap normally and the document action bar was tidied, with print and desktop unchanged.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/69"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:70",
+    "at": "2026-09-10 16:46:59",
+    "title": "Fix technical documents on phones and add web versions of five data sheets",
+    "detail": "After a report that the aragonite vs limestone brief was unreadable on a phone, word-splitting tables were fixed, framed PDFs now open in the phone’s own viewer, and the five specification sheets got their own web pages.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/70"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:71",
+    "at": "2026-09-10 18:56:45",
+    "title": "Open documents as their own page on phones instead of a blank reader",
+    "detail": "Opening a document from /resources on a phone showed the reader bar over an empty pane. On touch devices each document now opens as its own page; the in-place reader is kept for desktop.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/71"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:72",
+    "at": "2026-09-10 21:06:58",
+    "title": "Fix “refused to connect” when opening data sheets on desktop",
+    "detail": "Controlled data sheets opened from /resources on desktop showed a “refused to connect” error because the security headers allowed only three older documents in the reader; all eight are now allowed and checked automatically.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/72"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:73",
+    "at": "2026-09-13 02:25:03",
+    "title": "Redirect dead URLs from earlier versions of the site",
+    "detail": "A 404 on /hello-world revealed that URLs from the older static site, such as /agriculture, /glass and old PDF paths, had been dead since the migration; each now permanently redirects to its current page.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/73"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:74",
+    "at": "2026-09-13 16:52:22",
+    "title": "Clean up unused lead database tables left from the old app",
+    "detail": "Removed database tables and columns that only the retired React app used, with safety checks that stop the change if any still hold data, and documented how database changes are applied. Nothing changed for visitors.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/74"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:75",
+    "at": "2026-09-13 22:24:32",
+    "title": "Send the five exact-match domains to their own topic pages",
+    "detail": "Domains like aragoniteglass.com redirected to the homepage, wasting the match; each now lands on the page that answers its name in a single redirect, covering both the bare and www forms.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/75"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:76",
+    "at": "2026-09-15 01:26:16",
+    "title": "Add /aragonite-sand and fold aragonitesand.com into the main site",
+    "detail": "Rather than run a separate aragonitesand.com site that sent its traffic here and disagreed on facts (97.8% purity, invented product codes), a new /aragonite-sand page was added and that domain redirects to it.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/76"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:77",
+    "at": "2026-09-16 16:40:52",
+    "title": "Redirect aragonitesoil.com to /aragonite-soil-amendment and tidy the sand page",
+    "detail": "aragonitesoil.com and aragonitesand.com were retired as standalone sites; aragonitesoil.com now redirects to /aragonite-soil-amendment, and the sand page’s contact links now prefill the inquiry form correctly.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/77"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:78",
+    "at": "2026-09-16 17:50:52",
+    "title": "Fix the three real SEO issues from the Semrush site audit",
+    "detail": "A Semrush audit reported 6 errors and 306 warnings (Site Health 90%). Fixed the real ones: duplicate titles on the two animal feed pages, a thin /locations page and two over-long titles; the large warning counts were left as not actionable.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/78"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:79",
+    "at": "2026-09-16 18:27:26",
+    "title": "Link each industry page down to its related landing pages",
+    "detail": "Landing pages had almost no links pointing to them from inside the site. Each of the 11 industry pages now has a “Where to go next” block linking to its matching and related landing pages, adding 23 contextual links.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/79"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:80",
+    "at": "2026-09-16 18:35:00",
+    "title": "Keep the data sheets’ footer update date in sync automatically",
+    "detail": "Rebuilding a data sheet silently reset its footer date to an old value; the date is now read from the sitemap, so it always matches the rest of the site.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/80"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:81",
+    "at": "2026-09-19 20:07:22",
+    "title": "Install Google Analytics 4 alongside Plausible",
+    "detail": "Added the Google Analytics 4 tag to all 42 pages and opened the site’s security policy to Google’s analytics servers, without which the tag would have been blocked and collected nothing.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/81"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:82",
+    "at": "2026-09-19 20:20:38",
+    "title": "Remove Plausible, leaving Google Analytics 4 as the only analytics",
+    "detail": "Removed Plausible from all 42 pages and the privacy policy, and tightened the security policy. Contact form conversion events were rerouted to Google Analytics so form tracking did not silently stop.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/82"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:83",
+    "at": "2026-09-19 20:27:45",
+    "title": "Block old purity figures from returning when industry pages are rebuilt",
+    "detail": "Rebuilding the industry pages could quietly restore the withdrawn 96–98% purity and about 40% calcium figures while the checks complained only about footer dates; the checks now flag those figures directly.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/83"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:84",
+    "at": "2026-09-19 22:06:36",
+    "title": "Disclose Vercel Web Analytics in the privacy policy",
+    "detail": "The privacy policy now says Vercel Web Analytics records cookieless, aggregate page views, and lists Vercel for hosting, server functions and website analytics.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/84"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:85",
+    "at": "2026-09-19 22:09:13",
+    "title": "Load the Vercel Web Analytics script on every page",
+    "detail": "Web Analytics was switched on in Vercel but collected nothing, because a plain HTML site needs the snippet on each page; it is now included after the Google tag on every page.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/85"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:86",
+    "at": "2026-09-20 14:34:18",
+    "title": "Fix Search Console structured data errors on /products",
+    "detail": "Google flagged the four grades as invalid products because they had no price, offers or reviews. As the site publishes no list prices, they are now described as grade designations, keeping every fact and clearing the errors.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/86"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:87",
+    "at": "2026-09-20 20:31:11",
+    "title": "Create one technical source of truth and fix two PDFs with withdrawn figures",
+    "detail": "The glass and limestone technical brief PDFs still showed the withdrawn 96–98% and about 40% calcium figures. One approved-values record now drives pages and PDFs, both PDFs were rebuilt, and checks scan every surface.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/87"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:88",
+    "at": "2026-09-21 02:13:22",
+    "title": "Stop the site health check misreporting a working email key",
+    "detail": "The health check reported the email service as broken when given a send-only key, the correct least-privilege setup, even though lead emails were being delivered. It now treats such keys as healthy.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/88"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:89",
+    "at": "2026-09-21 02:45:55",
+    "title": "Shrink the hero video by 8.7 MB, drop “high purity” and fix a homepage grid gap",
+    "detail": "The hero video files went from 14.3 MB to 5.6 MB by re-encoding at 1440×810, the unsupported phrase “high purity” was removed from 72 places in 44 files, and a homepage grid gap and six small /locations links were fixed.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/89"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:90",
+    "at": "2026-09-21 03:00:03",
+    "title": "Link every industry page to its controlled data sheet",
+    "detail": "None of the eleven industry pages linked to a technical data sheet even though they named grades. Each now has a card linking to the matching sheet, for example glass to TDS-GL-001 and water treatment to TDS-WT-001.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/90"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:91",
+    "at": "2026-09-21 03:16:15",
+    "title": "List aquaculture among the homepage industries",
+    "detail": "The homepage hero and its search and social descriptions left out aquaculture despite its own page, brochure and grade; it now appears beside water treatment, which uses the same WT-CAL grade.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/91"
+  },
+  {
+    "source": "audit",
+    "ref": "report:EXTERNAL-LISTING-CORRECTIONS-2026-09-21",
+    "at": "2026-09-21 12:00:00",
+    "title": "Listing corrections: AgMag calls AragoCor material OMRI-certified and carbon-negative",
+    "detail": "A third-party listing publishes two claims AragoCor does not make, and unlike stale search caches it will never age out. Recommended asking AgMag to say “OMRI Listed” and delete “carbon-negative”, then sweeping the web for the same phrases.",
+    "url": "https://github.com/jlerner1965/aragocor-site/blob/main/audit/EXTERNAL-LISTING-CORRECTIONS-2026-09-21.md"
+  },
+  {
+    "source": "audit",
+    "ref": "report:TDS-OA-001-REV-B-REQUEST-2026-09-21",
+    "at": "2026-09-21 12:00:00",
+    "title": "Change request: TDS-OA-001 Rev B to fix the melting point and micro-porosity rows",
+    "detail": "The master data sheet PDF listed an 825 °C melting point, though calcium carbonate decomposes rather than melts, and an unmeasured “very high” micro-porosity. Requested Rev B fixing both; done on 2026-09-25 by printing the PDF from the web sheet.",
+    "url": "https://github.com/jlerner1965/aragocor-site/blob/main/audit/TDS-OA-001-REV-B-REQUEST-2026-09-21.md"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:92",
+    "at": "2026-09-21 15:54:15",
+    "title": "Correct the master data sheet’s melting point and drop an unmeasured property",
+    "detail": "The master data sheet listed a melting point of 825 °C, but calcium carbonate decomposes rather than melts, so it now reads decomposition temperature; an unmeasured micro-porosity row was removed and a PDF revision was requested.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/92"
+  },
+  {
+    "source": "audit",
+    "ref": "report:BUYING-JOURNEY-2026-09-25",
+    "at": "2026-09-25 12:00:00",
+    "title": "Buying-journey audit: make grade selection and quoting the primary path",
+    "detail": "Corrected six buyer-facing claims, including sizing stated per grade and a withdrawn glass energy-saving claim, rebuilt pages around choosing a grade and quoting, and listed 14 open questions for AragoCor (stock, packaging, minimum order, lead times, COA).",
+    "url": "https://github.com/jlerner1965/aragocor-site/blob/main/audit/BUYING-JOURNEY-2026-09-25.md"
+  },
+  {
+    "source": "audit",
+    "ref": "report:TDS-GRADE-SHEETS-REV-B-REQUEST-2026-09-25",
+    "at": "2026-09-25 12:00:00",
+    "title": "Change request: Rev B of TDS-GL-001 and TDS-OA-001 for sizing and thermal claims",
+    "detail": "Requested four changes: relabel the glass sheet’s decomposition row, correct the master sheet’s mesh-range label, confirm the custom sizing range before reprinting it, and relabel Stockton as the sales office. Rev B was issued the same day; the range stays open.",
+    "url": "https://github.com/jlerner1965/aragocor-site/blob/main/audit/TDS-GRADE-SHEETS-REV-B-REQUEST-2026-09-25.md"
+  },
+  {
+    "source": "audit",
+    "ref": "report:CONTENT-DEPTH-AUDIT-2026-09-25",
+    "at": "2026-09-25 12:00:00",
+    "title": "Content depth audit: nine findings across 42 pages",
+    "detail": "Read all 42 pages: six had under 300 words, two white papers were one-page summaries, and /sustainability made an unsupported environmental claim. Recommended nine fixes, starting with that claim; all nine were implemented the same day.",
+    "url": "https://github.com/jlerner1965/aragocor-site/blob/main/audit/CONTENT-DEPTH-AUDIT-2026-09-25.md"
+  },
+  {
+    "source": "audit",
+    "ref": "report:RE-AUDIT-RESPONSE-2026-09-25",
+    "at": "2026-09-25 12:00:00",
+    "title": "Re-audit response: eight findings on the September 25 changes answered",
+    "detail": "Answered eight re-audit findings: Rev B of the five data sheets issued, untested glass claims restated, feed-grade wording unified, Stockton relabeled as a sales office, and the contact panel made journey-aware. Commercial terms stay unpublished until confirmed.",
+    "url": "https://github.com/jlerner1965/aragocor-site/blob/main/audit/RE-AUDIT-RESPONSE-2026-09-25.md"
+  },
+  {
+    "source": "audit",
+    "ref": "report:PERFORMANCE-LAUNCH-AUDIT-2026-09-25",
+    "at": "2026-09-25 12:00:00",
+    "title": "Performance launch audit: desktop ready on speed, mobile below target",
+    "detail": "Lighthouse on all 41 routes: desktop scores 92–100 but five pages fail on layout shift; on mobile 13 of 40 pages score under 90 (homepage 86, industries 74, resources 78). Recommended self-hosted fonts, a phone-gated hero video and lighter images.",
+    "url": "https://github.com/jlerner1965/aragocor-site/blob/main/audit/PERFORMANCE-LAUNCH-AUDIT-2026-09-25.md"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:93",
+    "at": "2026-09-25 17:38:26",
+    "title": "Make product selection and procurement the primary buying journey",
+    "detail": "Rebuilt the site around choosing a grade and requesting a quote, and corrected buyer-facing facts: sizing is now stated per grade, an unsupported glass energy-saving claim was withdrawn, and quote, sample and data sheet clicks are tracked.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/93"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:94",
+    "at": "2026-09-25 18:05:38",
+    "title": "Deepen the thin pages and remove the filler the content audit found",
+    "detail": "Fixed all nine content audit findings: an unsupported environmental claim was removed and /sustainability merged into /about, both technical briefs were rebuilt with real content, /science was rebuilt around the mineral, and filler was cut.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/94"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:95",
+    "at": "2026-09-25 19:05:39",
+    "title": "Issue Rev B of the five data sheets and close the re-audit findings",
+    "detail": "The downloadable data sheet PDFs were still Rev A while the web versions carried corrections; Rev B is now printed directly from the web sheets so they cannot drift. Untested glass claims were restated and grade wording unified.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/95"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:96",
+    "at": "2026-09-25 20:56:13",
+    "title": "Add the mobile and desktop performance launch audit",
+    "detail": "Measured every page with Lighthouse: desktop scores 92–100, but mobile needs work, with the homepage at 86 and the industries hub at 74. It recommends fixes to fonts, the phone hero video and images; no site files changed.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/96"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:97",
+    "at": "2026-09-25 22:20:02",
+    "title": "Fix a squeezed status column on the master data sheet on phones",
+    "detail": "On phones the Solubility row of the master data sheet showed “Representative analysis” one letter per line down a tall column; the column now has a minimum width so the text wraps normally.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/97"
+  },
+  {
+    "source": "audit",
+    "ref": "report:LAYOUT-AUDIT-2026-09-26",
+    "at": "2026-09-26 12:00:00",
+    "title": "Layout audit: seven footer and page defects found and fixed",
+    "detail": "Rendered 41 routes at desktop and phone sizes plus the footer at 27 widths (270 samples). Found seven defects, including the About page’s last section running edge to edge, two footer bottom-bar faults and a squeezed wordmark; all were fixed.",
+    "url": "https://github.com/jlerner1965/aragocor-site/blob/main/audit/LAYOUT-AUDIT-2026-09-26.md"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:98",
+    "at": "2026-09-26 12:51:20",
+    "title": "Fix the About page’s edge-to-edge section and footer alignment issues",
+    "detail": "The About page’s “Three working principles” section ran edge to edge because a missing tag dropped its margins, and the footer’s bottom bar misaligned at some widths; a re-run layout audit found and fixed seven issues in all.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/98"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:99",
+    "at": "2026-09-28 21:29:54",
+    "title": "Send each contact form lead to AragoCor’s internal system",
+    "detail": "Each contact form submission is now also forwarded to AragoCor’s internal system, where it creates or updates the company record and notifies the team. It never slows or blocks the visitor, and spam-trap submissions are not forwarded.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/99"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:100",
+    "at": "2026-09-28 21:44:31",
+    "title": "Keep Google Ads click and first-visit details for inquiry form leads",
+    "detail": "The Google Ads click ID and the first visit’s campaign, landing page and referrer are now kept for 90 days and sent with inquiries, so a lead from an ad that first landed on another page is still credited to it.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/100"
+  },
+  {
+    "source": "repo",
+    "ref": "pr:101",
+    "at": "2026-09-29 05:25:06",
+    "title": "Forward leads to the internal system securely, with a daily connection check",
+    "detail": "Leads never reached the internal system because a required key was never set up. Forwarding now uses a token Vercel signs automatically for the site, and the daily health check confirms the internal system is reachable.",
+    "url": "https://github.com/jlerner1965/aragocor-site/pull/101"
+  }
+]

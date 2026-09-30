@@ -3,7 +3,9 @@
 // brochures, white papers, photos, logos, videos — found from the sitemap and
 // copied into R2 under website/, so the team has them on Assets → From the
 // website without going to the site, and a file the website replaces keeps
-// its earlier copy. Nothing here writes to the website or deletes a copy.
+// its earlier copy. The same reading of the pages feeds the page check and
+// the site's history (site-audit.js, Marketing → Website history). Nothing
+// here writes to the website or deletes a copy.
 //
 // Only the website's own origin is read (WEBSITE_URL, the www host by
 // default): links to other sites are never followed, and a page or file the
@@ -12,6 +14,8 @@
 // in the smoke test under Node.
 import { get, all, batch, currentEnv } from './db.js';
 import { sqlNow } from './validate.js';
+import { decodeEntities, tagsOf } from './html.js';
+import * as audit from './site-audit.js';
 
 export const DEFAULT_SITE = 'https://www.aragocorminerals.com';
 export const WEBSITE_HOUR = 12; // after the nightly backup's parts (10:00 and 11:00)
@@ -51,31 +55,7 @@ export function sameSite(url, site) {
 
 export const extOf = (path) => (/\.([a-z0-9]+)$/i.exec(String(path).split('?')[0]) || [])[1]?.toLowerCase() || '';
 
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-export const decodeEntities = (s) => String(s).replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
-  if (e[0] === '#') {
-    const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-    return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m;
-  }
-  return ENTITIES[e.toLowerCase()] ?? m;
-});
-
-const TAG_RE = /<([a-zA-Z][a-zA-Z0-9:-]*)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>"']+))?)*)\s*\/?>/g;
-const ATTR_RE = /([^\s=>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+)))?/g;
-
-/** Every start tag in the page, with its attributes (names in lower case). */
-export function tagsOf(html) {
-  // Comments, scripts and styles hold no tags of the page's own.
-  const text = String(html).replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<(script|style|template)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '');
-  const tags = [];
-  for (const m of text.matchAll(TAG_RE)) {
-    const attrs = {};
-    for (const a of (m[2] || '').matchAll(ATTR_RE)) attrs[a[1].toLowerCase()] = decodeEntities(a[2] ?? a[3] ?? a[4] ?? '');
-    tags.push({ name: m[1].toLowerCase(), attrs });
-  }
-  return tags;
-}
+export { decodeEntities, tagsOf } from './html.js';
 
 const srcsetUrls = (v) => String(v || '').split(/,\s+|,(?=[^\s])/).map((s) => s.trim().split(/\s+/)[0]).filter(Boolean);
 
@@ -200,7 +180,7 @@ export async function crawl(site = siteOrigin(), { onPage } = {}) {
         if (!had.alt && f.alt) had.alt = f.alt;
         files.set(f.path, had);
       }
-      if (onPage) await onPage({ path: pathOf(url), status: 200, ms: Date.now() - started, bytes: html.length, html });
+      if (onPage) await onPage({ path: pathOf(url), status: 200, ms: Date.now() - started, bytes: new TextEncoder().encode(html).length, html });
     } catch (err) {
       failures.set(url, { status: 0, why: `${pathOf(url)}: ${err?.message || err}` });
     }
@@ -397,17 +377,37 @@ export async function copyWaiting(limit = COPY_BATCH) {
 }
 
 /**
- * The nightly check (and "Check the website now"): read every page, record
- * the files, copy the first batch. Pages that did not load make it a failed
- * run, after recording what the others showed.
+ * The nightly check (and "Check the website now"): read every page, check
+ * each (Marketing → Website history), record the files, write down what
+ * changed, add new pull requests from the website's repository when a token
+ * is set, and copy the first batch of files. Pages that did not load, or a
+ * repository that would not answer, make it a failed run — after recording
+ * everything else.
  */
 export async function check() {
-  const crawled = await crawl();
+  const results = [];
+  const crawled = await crawl(siteOrigin(), {
+    onPage: async ({ html, ...page }) => { results.push({ ...page, facts: html ? await audit.pageFacts(html) : null }); },
+  });
   const c = await recordFiles(crawled);
+  const a = await audit.recordPages(results, c, { complete: crawled.failed.length === 0 });
+  let repo = null;
+  let repoFailed = null;
+  try {
+    repo = await audit.syncRepo();
+  } catch (err) {
+    repoFailed = err?.message || String(err);
+  }
   const copied = await copyWaiting();
-  const found = `${crawled.pages.length} pages, ${c.found} files (${c.added} new, ${c.changed} changed, ${c.gone} gone${c.back ? `, ${c.back} back` : ''}); ${copied}`;
+  const said = [
+    `${crawled.pages.length} pages (score ${a.score}), ${c.found} files (${c.added} new, ${c.changed} changed, ${c.gone} gone${c.back ? `, ${c.back} back` : ''}); ${copied}`,
+    `${a.changes} change${a.changes === 1 ? '' : 's'} written down`,
+  ];
+  if (repo !== null) said.push(`${repo} new pull request${repo === 1 ? '' : 's'}`);
+  const found = said.join('; ');
   if (crawled.failed.length) {
     throw new Error(`${crawled.failed.length} of ${crawled.pages.length} pages did not load (${crawled.failed.slice(0, 3).join('; ')}); ${found}`);
   }
+  if (repoFailed) throw new Error(`The website's repository was not read (${repoFailed}); ${found}`);
   return found;
 }

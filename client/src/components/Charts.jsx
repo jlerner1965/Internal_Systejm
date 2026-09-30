@@ -22,8 +22,10 @@ function niceStep(rough) {
 // hairline gridlines, per-bar hover tooltip, direct label on the last bar only.
 // `data` is [{ month, quantity }] by default — `xKey` and `label` take any
 // other series (Marketing's days); `fmt` prints a value; `what` names it. A
-// long series labels only every few bars. `headline` replaces the month line.
-export function ColumnChart({ data, fmt = fmtNum, what, ariaLabel, xKey = 'month', label = monthLabel, headline }) {
+// long series labels only every few bars (`tickEvery` sets how many, for a
+// narrow chart). `headline` replaces the month line. `whole` keeps the grid
+// on whole numbers, for counts.
+export function ColumnChart({ data, fmt = fmtNum, what, ariaLabel, xKey = 'month', label = monthLabel, headline, tickEvery, whole = false }) {
   const wrapRef = useRef(null);
   const [width, setWidth] = useState(560);
   const [hover, setHover] = useState(null);
@@ -41,7 +43,7 @@ export function ColumnChart({ data, fmt = fmtNum, what, ariaLabel, xKey = 'month
   const plotW = Math.max(width - pad.left - pad.right, 60);
   const plotH = height - pad.top - pad.bottom;
   const max = Math.max(...data.map((d) => d.quantity), 1);
-  const step = niceStep(max / 4);
+  const step = whole ? Math.max(1, Math.ceil(niceStep(max / 4))) : niceStep(max / 4);
   const yMax = step * 4;
   const ticks = [0, 1, 2, 3, 4].map((i) => i * step);
   const band = plotW / data.length;
@@ -60,7 +62,7 @@ export function ColumnChart({ data, fmt = fmtNum, what, ariaLabel, xKey = 'month
   const current = data[data.length - 1];
   const previous = data[data.length - 2];
   const running = current[xKey] === todayISO().slice(0, 7);
-  const labelEvery = data.length > 31 ? Math.ceil(data.length / 6) : 1;
+  const labelEvery = tickEvery || (data.length > 31 ? Math.ceil(data.length / 6) : 1);
 
   return (
     <div className="chart-wrap" ref={wrapRef}>

@@ -735,6 +735,32 @@ textarea.input { resize: vertical; min-height: 60px; }
 .asset-preview.site-video video { width: 100%; height: 100%; object-fit: contain; display: block; }
 .asset.gone .asset-preview { opacity: 0.6; }
 
+/* ---- marketing: website history ---------------------------------------------- */
+.site-weeks-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.site-day + .site-day { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 8px; }
+.site-day-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: var(--text-md); line-height: var(--lh-md); padding: 4px 0; }
+.site-effect { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.site-effect .up { color: var(--ok-ink); }
+.site-effect .down { color: var(--danger-ink); }
+.site-timeline li { padding: 8px 0; border-bottom: none; }
+.site-entry.repo .tl-icon { background: var(--info-bg); color: var(--info-ink); border-color: transparent; }
+.site-entry.note .tl-icon { background: var(--ok-bg); color: var(--ok-ink); border-color: transparent; }
+.site-entry.audit .tl-icon { background: var(--warn-bg); color: var(--warn-ink); border-color: transparent; }
+.site-entry-title { font-weight: 500; font-size: var(--text-md); line-height: var(--lh-md); overflow-wrap: anywhere; }
+.site-entry-detail { font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ink-2); margin-top: 2px; overflow-wrap: anywhere; }
+.site-entry-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--ink-3); margin-top: 4px; }
+.site-entry-meta a { display: inline-flex; align-items: center; gap: 3px; }
+.site-entry-meta .btn { min-height: 22px; padding: 0 6px; }
+.site-more { margin-top: 8px; }
+.site-issues { list-style: none; margin: 0; padding: 0; }
+.site-issues li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: var(--text-sm); line-height: var(--lh-sm); }
+.site-issues li:last-child { border-bottom: none; }
+.site-issues .num { font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.site-page-issues { font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ink-2); max-width: 420px; }
+@media (max-width: 920px) {
+  .site-weeks-grid { grid-template-columns: 1fr; }
+}
+
 /* ---- search everything ------------------------------------------------------- */
 .main-top { margin-bottom: 20px; }
 .gsearch { position: relative; max-width: 560px; display: flex; align-items: center; }

@@ -22,6 +22,7 @@ import Documents from './pages/Documents.jsx';
 import Assets from './pages/Assets.jsx';
 import Website from './pages/Website.jsx';
 import WebsiteFiles from './pages/WebsiteFiles.jsx';
+import WebsiteHistory from './pages/WebsiteHistory.jsx';
 import Ads from './pages/Ads.jsx';
 import Help from './pages/Help.jsx';
 import Notify from './pages/Notify.jsx';
@@ -67,6 +68,7 @@ export default function App() {
           <Route path="/marketing" element={<Navigate to="/marketing/website" replace />} />
           <Route path="/marketing/website" element={<Website />} />
           <Route path="/marketing/ads" element={<Ads />} />
+          <Route path="/marketing/history" element={<WebsiteHistory />} />
           <Route path="/expenses" element={<Expenses />} />
           <Route path="/plan" element={<Plan />} />
           <Route path="/sites" element={<Sites />} />
