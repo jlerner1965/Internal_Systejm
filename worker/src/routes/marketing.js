@@ -7,9 +7,9 @@ import { Hono } from 'hono';
 import { get, all } from '../db.js';
 import { crudRouter } from './masters.js';
 import { requireRole } from '../auth.js';
-import * as notify from '../notify.js';
 import * as ga4 from '../ga4.js';
 import * as keys from '../keys.js';
+import * as ads from '../ads.js';
 import { badReq, isStr, isNum, isNonNeg, isDate, isMonth, isId, sqlNow, parseLink, readBody } from '../validate.js';
 
 const blank = (v) => v === undefined || v === null || v === '';
@@ -121,7 +121,7 @@ export const adResults = crudRouter({
   conflict: 'That campaign already has results for that month — edit them instead',
   writeRole: 'staff',
   deleteRole: 'manager',
-  after: (row, c) => adSpendChecked(row.month, c.get('user')),
+  after: (row, c) => ads.budgetCheck([row.month], c.get('user').full_name),
   async parse(b, c) {
     if (!isId(b.campaign_id) || !(await get('SELECT id FROM ad_campaigns WHERE id = ?', b.campaign_id))) {
       throw badReq('Choose the campaign');
@@ -147,24 +147,6 @@ export const adResults = crudRouter({
     };
   },
 });
-
-// Once a month's results are in, the month's spend against the budgets of the
-// campaigns that ran — raised once per month, as a heads-up.
-async function adSpendChecked(month, user) {
-  const totals = await get(
-    `SELECT IFNULL(SUM(r.cost), 0) AS cost, IFNULL(SUM(c.monthly_budget), 0) AS budget,
-            SUM(CASE WHEN c.monthly_budget IS NULL THEN 1 ELSE 0 END) AS unbudgeted
-       FROM ad_results r JOIN ad_campaigns c ON c.id = r.campaign_id
-      WHERE r.month = ?`,
-    month
-  );
-  if (!totals || totals.unbudgeted > 0 || !(totals.cost > totals.budget + 0.005)) return;
-  await notify.raise('ads.over_budget', {
-    once: true, ref: { type: 'ad_month', id: Number(month.replace('-', '')) },
-    subject: `Google Ads spent $${totals.cost.toFixed(2)} in ${month}, over the $${totals.budget.toFixed(2)} budgeted`,
-    body: `The results ${user.full_name} entered put ${month}'s Google Ads spend at $${totals.cost.toFixed(2)}, against $${totals.budget.toFixed(2)} budgeted across the campaigns that ran.\n\nOpen it: ${notify.link('/marketing/ads')}`,
-  });
-}
 
 // ---- what Expenses has approved for Google Ads -------------------------------
 // Google charges the card by itself, which is exactly how ad spend could slip

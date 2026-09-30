@@ -2389,6 +2389,7 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.equal((await script('POST', {}, 'not-the-key')).status, 401);
   const todo = await script('GET');
   assert.equal(todo.status, 200, JSON.stringify(todo.data));
+  assert.equal(todo.data.first_sync, true, 'no synced day yet: the script fetches 90 days (WP-9)');
   const reefTodo = todo.data.conversions.filter((c) => c.gclid === REEF_CLICK);
   assert.deepEqual(reefTodo.map((c) => c.conversion_name).sort(), ['AragoCor - Customer paid', 'AragoCor - Qualified lead', 'AragoCor - Quote accepted']);
   assert.ok(reefTodo.every((c) => /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\+0000$/.test(c.conversion_time)), 'Google’s time format');
@@ -2417,7 +2418,11 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.equal(raw.prepare(`SELECT COUNT(*) AS c FROM ads_conversions WHERE status = 'pending' AND gclid IS NOT NULL`).get().c, 0, 'uploads are marked sent');
   const month = new Date().toISOString().slice(0, 7);
   const rolled = raw.prepare(`SELECT r.* FROM ad_results r JOIN ad_campaigns c ON c.id = r.campaign_id WHERE c.name = 'Aquaculture — search' AND r.month = ?`).get(month);
-  if (day(2).slice(0, 7) === month) assert.equal(rolled.cost, 330.5, 'the days roll up into the Ads page');
+  // The months typed in by hand near the top are kept (WP-9): this push has
+  // only two days of them.
+  const typedIn = { '2026-09': 1284.37, '2026-10': 1402.1 };
+  if (day(2).slice(0, 7) === month) assert.equal(rolled.cost, typedIn[month] ?? 330.5, 'the days roll up into the Ads page; a month typed in by hand stays');
+  assert.equal((await script('GET')).data.first_sync, false, 'synced days are there now');
   assert.ok(raw.prepare(`SELECT id FROM ad_campaigns WHERE name = 'Glass — search'`).get(), 'a campaign Google knows is added');
   assert.equal((await script('GET')).data.clicks.some((c) => c.gclid === REEF_CLICK), false, 'a matched click is not asked for again');
 
@@ -2437,6 +2442,75 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   // Every conversion the script was handed (Reef's three, plus whatever earlier
   // blocks queued for their own attributed companies) is now sent.
   assert.equal(status.conversions.sent, todo.data.conversions.length);
+
+  // WP-9: a month typed in by hand is kept until the syncs have covered every
+  // day of it; synced spend is set against the budgets; a campaign with no
+  // budget asks for one, once.
+  {
+    const glass = raw.prepare(`SELECT id FROM ad_campaigns WHERE name = 'Glass — search'`).get();
+    const askedForBudget = (id) => raw.prepare(`SELECT subject FROM notifications WHERE event = 'ads.over_budget' AND ref_type = 'ad_campaign' AND ref_id = ?`).all(id);
+    assert.deepEqual(askedForBudget(glass.id).map((n) => n.subject), ['Set a monthly budget for the Google Ads campaign “Glass — search”'], 'a campaign the sync added asks for a budget');
+    const typed = await call('POST', '/api/marketing/campaigns', { cookie: andrew, body: { name: 'Typed — search', status: 'active', monthly_budget: 2000 } });
+    assert.equal(typed.status, 201, JSON.stringify(typed.data));
+    assert.equal((await call('POST', '/api/marketing/ad-results', { cookie: andrew, body: { campaign_id: typed.data.id, month: '2025-09', impressions: 5000, clicks: 200, cost: 1500, conversions: 3 } })).status, 201);
+    const september = () => ({ ...raw.prepare(`SELECT cost, updated_by FROM ad_results WHERE campaign_id = ? AND month = '2025-09'`).get(typed.data.id) });
+    const daysOf = (month, from, to, cost) => Array.from({ length: to - from + 1 }, (_, i) => ({
+      date: `${month}-${String(from + i).padStart(2, '0')}`, campaign_id: '333', campaign_name: 'Typed — search', impressions: 100, clicks: 5, cost, conversions: 0,
+    }));
+    let pushedNow = await script('POST', { days: daysOf('2025-09', 20, 30, 40), window: { from: '2025-09-20', to: '2025-09-30' } });
+    assert.equal(pushedNow.status, 200, JSON.stringify(pushedNow.data));
+    assert.ok(pushedNow.queries <= QUERY_CAP, `a sync with its budget check took ${pushedNow.queries} queries`);
+    assert.deepEqual(september(), { cost: 1500, updated_by: raw.prepare(`SELECT id FROM users WHERE username = 'andrew'`).get().id }, 'September typed in at $1,500, a sync of 20–30 Sep: September stays');
+    await script('POST', { days: daysOf('2025-09', 1, 30, 40) });
+    assert.equal(september().cost, 1500, 'nor does a script that does not say what it asked for');
+    await script('POST', { days: daysOf('2025-09', 1, 30, 40), window: { from: '2025-08-31', to: '2025-09-29' } });
+    assert.deepEqual(september(), { cost: 1200, updated_by: null }, 'once the syncs have had every day of September, the synced month replaces it');
+    // Synced spend over the month's budget raises the alert, once.
+    const overBudget = () => raw.prepare(`SELECT subject, body FROM notifications WHERE event = 'ads.over_budget' AND ref_type = 'ad_month' AND ref_id = 202510`).all();
+    assert.deepEqual(overBudget(), []);
+    await script('POST', { days: daysOf('2025-10', 1, 5, 500), window: { from: '2025-10-01', to: '2025-10-05' } });
+    await script('POST', { days: daysOf('2025-10', 1, 6, 500), window: { from: '2025-10-01', to: '2025-10-06' } });
+    assert.deepEqual(overBudget().map((n) => n.subject), ['Google Ads spent $2500.00 in 2025-10, over the $2000.00 budgeted'], 'raised by the sync, once');
+    assert.match(overBudget()[0].body, /^The Google Ads sync puts 2025-10's Google Ads spend at \$2500\.00/);
+    assert.equal(askedForBudget(glass.id).length, 1, 'a budget is asked for once');
+    // A typed-in month over its budget is raised as before, naming who entered it.
+    const nov = await call('POST', '/api/marketing/ad-results', { cookie: andrew, body: { campaign_id: typed.data.id, month: '2025-11', impressions: 5000, clicks: 200, cost: 2100, conversions: 3 } });
+    assert.equal(nov.status, 201, JSON.stringify(nov.data));
+    const andrewName = raw.prepare(`SELECT full_name FROM users WHERE username = 'andrew'`).get().full_name;
+    assert.ok(raw.prepare(`SELECT body FROM notifications WHERE event = 'ads.over_budget' AND ref_type = 'ad_month' AND ref_id = 202511`).get().body
+      .startsWith(`The results ${andrewName} entered put 2025-11's Google Ads spend at $2100.00, against $2000.00 budgeted`));
+  }
+
+  // The script itself (client/src/adsScript.js), run against stand-ins for
+  // Google Ads: the first run asks for 90 days by date, later runs for the
+  // last 30, and each says which days it asked for.
+  {
+    const { adsScript } = await import(path.join(workerDir, '../client/src/adsScript.js'));
+    const source = adsScript({ url: 'https://aragocor.test/api/ads/sync', key: 'k' });
+    const run = (firstSync) => {
+      const asked = [];
+      const posts = [];
+      const answer = (json) => ({ getResponseCode: () => 200, getContentText: () => JSON.stringify(json) });
+      const nothing = { hasNext: () => false };
+      const AdsApp = {
+        getExecutionInfo: () => ({ isPreview: () => true }),
+        search: (q) => { asked.push(q); return nothing; },
+        currentAccount: () => ({ getTimeZone: () => 'America/Los_Angeles', getCurrencyCode: () => 'USD', getCustomerId: () => '123-456-7890', getName: () => 'AragoCor' }),
+      };
+      const Utilities = { formatDate: (d, zone) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d) };
+      const UrlFetchApp = { fetch: (url, o) => (o.method === 'post' ? (posts.push(JSON.parse(o.payload)), answer({ ok: true, message: 'stored' })) : answer({ conversions: [], clicks: [], actions: [], first_sync: firstSync })) };
+      new Function('AdsApp', 'Utilities', 'UrlFetchApp', 'Logger', `${source}\nmain();`)(AdsApp, Utilities, UrlFetchApp, { log: () => {} });
+      return { daysQuery: asked.find((q) => /FROM campaign WHERE/.test(q)), body: posts[0] };
+    };
+    const laToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const back = (n) => { const d = new Date(`${laToday}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
+    const first = run(true);
+    assert.match(first.daysQuery, new RegExp(`segments\\.date BETWEEN '${back(90)}' AND '${back(1)}'$`));
+    assert.deepEqual(first.body.window, { from: back(90), to: back(1) });
+    const later = run(false);
+    assert.match(later.daysQuery, /segments\.date DURING LAST_30_DAYS$/);
+    assert.deepEqual(later.body.window, { from: back(30), to: back(1) });
+  }
 
   // The page's settings: names, sending again, a new key.
   await call('PUT', '/api/ads/conversion-names', { cookie: shane, body: { names: { qualified: 'Lead — qualified' } } });

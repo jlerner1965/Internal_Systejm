@@ -17,7 +17,7 @@ export const EVENTS = [
   { key: 'quote.declined', group: 'Quotes', label: 'A quote is declined', default: true },
   { key: 'quote.unanswered', group: 'Quotes', label: 'A quote has had no answer for a week', default: true },
   { key: 'spend.over', group: 'Spend', label: 'Spend is logged over the review figure', hint: 'The figure is set below', default: true },
-  { key: 'ads.over_budget', group: 'Spend', label: 'Google Ads spend passes what was budgeted for the month', default: true },
+  { key: 'ads.over_budget', group: 'Spend', label: 'Google Ads spend passes what was budgeted for the month', hint: 'Typed in or synced; also asks once for a budget for a campaign that has none', default: true },
   { key: 'ads.stopped', group: 'Spend', label: 'The Google Ads connection stops syncing', hint: 'Its script has not run for two days, so won business is not reaching Google', default: true },
   { key: 'invoice.overdue', group: 'Money in', label: 'An invoice goes past its due date', default: false },
   { key: 'domain.expiring', group: 'Website', label: 'A domain is about to lapse, or has', default: true },

@@ -30,7 +30,15 @@ sync.post('/', async (c) => {
   if (text === null) return c.json({ error: 'Too much at once — send the last 30 days, not the whole account' }, 413);
   let body;
   try { body = JSON.parse(text || '{}'); } catch { body = {}; }
-  return c.json(await ads.store(body));
+  const stored = await ads.store(body);
+  // The months it touched, against their budgets (WP-9). The sync is stored
+  // already; a failure here does not undo it.
+  try {
+    await ads.budgetCheck(stored.months);
+  } catch (err) {
+    console.error('Google Ads budget check failed:', err);
+  }
+  return c.json({ ok: stored.ok, message: stored.message });
 });
 
 export const router = new Hono();
