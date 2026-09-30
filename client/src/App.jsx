@@ -21,6 +21,7 @@ import Brand from './pages/Brand.jsx';
 import Documents from './pages/Documents.jsx';
 import Assets from './pages/Assets.jsx';
 import Website from './pages/Website.jsx';
+import WebsiteFiles from './pages/WebsiteFiles.jsx';
 import Ads from './pages/Ads.jsx';
 import Help from './pages/Help.jsx';
 import Notify from './pages/Notify.jsx';
@@ -48,6 +49,7 @@ export default function App() {
         <Route element={<Protected />}>
           <Route path="/" element={<Dashboard />} />
           <Route path="/assets" element={<Assets />} />
+          <Route path="/assets/website" element={<WebsiteFiles />} />
           <Route path="/locker" element={<Navigate to="/assets" replace />} />
           <Route path="/help" element={<Help />} />
           <Route path="/inbox" element={<Inbox />} />

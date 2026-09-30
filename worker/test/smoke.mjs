@@ -92,15 +92,20 @@ const VAULT = {
     objects.set(key, { bytes: Buffer.from(bytes), contentType: opts?.httpMetadata?.contentType });
     return { key };
   },
-  get: async (key) => {
+  // A range ({ offset, length } as the website files send it) is read the
+  // way R2 reads it: that slice of the bytes, and the range given back.
+  get: async (key, opts) => {
     const o = objects.get(key);
     if (!o) return null;
+    const r = opts?.range;
     return {
       size: o.bytes.length,
+      range: r,
       httpMetadata: { contentType: o.contentType },
-      body: new Response(o.bytes).body,
+      body: new Response(r ? o.bytes.subarray(r.offset, r.offset + r.length) : o.bytes).body,
     };
   },
+  head: async (key) => (objects.has(key) ? { key, size: objects.get(key).bytes.length } : null),
   delete: async (keys) => { for (const k of [].concat(keys)) objects.delete(k); },
   list: async ({ prefix = '', limit = 1000 } = {}) => ({
     objects: [...objects.keys()].filter((k) => k.startsWith(prefix)).sort().slice(0, limit)
@@ -3174,6 +3179,264 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   raw.prepare(`UPDATE connection_keys SET value = ? WHERE name = 'inbound_key'`).run(liveInboundKey);
   raw.exec(m7);
   assert.equal(raw.prepare(`SELECT value FROM connection_keys WHERE name = 'inbound_key'`).get().value, liveInboundKey, 'a key already moved is not overwritten');
+}
+
+// ---- The website's files: found each night, copied into R2, versions kept ----
+// A stand-in website (WEBSITE_URL) with three pages: what the pages use is
+// found (and only that: not another site's, not SVG, not a comment or a
+// script's string), copied a batch at a time, served back, and kept when the
+// website changes or drops a file.
+{
+  const QUERY_CAP = 45;
+  const { runWithEnv } = await import(path.join(workerDir, 'src/db.js'));
+  const { morningJob } = await import(path.join(workerDir, 'src/morning.js'));
+  const websiteMod = await import(path.join(workerDir, 'src/website.js'));
+  const SITE = 'https://site.test';
+  env.WEBSITE_URL = SITE;
+  const files = new Map();
+  const put = (p, n = 1) => files.set(p, { bytes: Buffer.from(`${p} version ${n}. `.repeat(20)), etag: `"${p}-${n}"` });
+  const TDS = '/resources/tds-ag-001-ag-cal-agricultural-calcium.pdf';
+  for (const p of [
+    '/assets/og-card.png', '/assets/hero-ocean.jpg', '/assets/hero-ocean.webp', '/images/hero-poster.jpg', '/videos/hero.mp4', '/videos/hero.webm',
+    '/resources/aragocor-agriculture-brochure.pdf', '/images/brochures/aragocor-agriculture-brochure.jpg',
+    '/assets/ind-glass.webp', '/assets/ind-glass.jpg', '/assets/ind-water.jpg', TDS, '/assets/process-qc.jpg', '/assets/ind-aquaculture.jpg', '/assets/ind-construction.jpg',
+    '/resources/aragonite-vs-limestone-technical-brief.pdf', '/images/apple-touch-icon-aragocor-v4.png', '/assets/contact-droplet.jpg',
+  ]) put(p);
+  files.set('/resources/huge-catalogue.pdf', { bytes: Buffer.from('%PDF-1.7 said to be huge'), etag: '"huge"', declared: 30 * 1024 * 1024 });
+  const home = (extra = '') => `<!doctype html><html><head>
+    <meta property="og:image" content="https://www.site.test/assets/og-card.png">
+    <link rel="icon" href="/favicon.svg"></head><body>
+    <img src="/assets/hero-ocean.jpg?v=3" alt="The ocean at dawn" srcset="/assets/hero-ocean.webp 1x, /assets/hero-ocean.jpg 2x">
+    <video autoplay muted poster="/images/hero-poster.jpg"><source src="/videos/hero.mp4" type="video/mp4"><source src="/videos/hero.webm" type="video/webm"></video>
+    <img src="https://cdn.elsewhere.example/badge.png" alt="Not ours">
+    <img src="/assets/aragocor-logo.svg" alt="Logo">
+    <!-- <img src="/assets/old-banner.jpg"> -->
+    <script>document.write('<img src="/assets/from-script.jpg">')</script>
+    <a href="/resources/aragocor-agriculture-brochure.pdf">Brochure</a>
+    <img src="/images/brochures/aragocor-agriculture-brochure.jpg" alt="">${extra}
+    </body></html>`;
+  const products = (tds = true) => `<picture><source srcset="/assets/ind-glass.webp" type="image/webp"><img src="/assets/ind-glass.jpg" alt="Glass &amp; ceramics"></picture>
+    <img data-src="/assets/ind-water.jpg" alt="Water treatment">${tds ? `<a href="${TDS}">Data sheet</a>` : ''}
+    <img src="/assets/process-qc.jpg" alt=""><img src="/assets/ind-aquaculture.jpg"><img src='/assets/ind-construction.jpg' alt='Cement and concrete'>`;
+  const resources = (tds = true) => `${tds ? `<a href="${TDS}">Data sheet</a>` : ''}<a href="/resources/aragonite-vs-limestone-technical-brief.pdf">Brief</a>
+    <a href="/resources/huge-catalogue.pdf">Catalogue</a><a href="/contact">Contact</a>
+    <link rel="apple-touch-icon" href="/images/apple-touch-icon-aragocor-v4.png">`;
+  const pages = { '/': home(), '/products': products(), '/resources': resources() };
+  const pageStatus = {};
+  let sitemapStatus = 200;
+  let sitemapIndex = false;
+  const strangers = [];
+  const realFetch = globalThis.fetch;
+  // What fetch hands back after following a redirect: the address it ended at.
+  const landedAt = (res, url) => { Object.defineProperty(res, 'url', { value: url }); return res; };
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = new URL(String(url));
+    if (u.host !== 'site.test' && u.host !== 'www.site.test') { strangers.push(u.href); return new Response('no', { status: 404 }); }
+    if (u.pathname === '/sitemap.xml' && sitemapIndex) {
+      return new Response(`<?xml version="1.0"?><sitemapindex><sitemap><loc>${SITE}/sitemap-pages.xml</loc></sitemap></sitemapindex>`);
+    }
+    if (u.pathname === '/sitemap.xml' || u.pathname === '/sitemap-pages.xml') {
+      const locs = Object.keys(pages).map((p) => `<url><loc>${SITE}${p}</loc></url>`).join('');
+      return new Response(`<?xml version="1.0"?><urlset>${locs}<url><loc>https://elsewhere.example/</loc></url></urlset>`, { status: sitemapStatus });
+    }
+    if (pages[u.pathname] !== undefined) return new Response(pages[u.pathname], { status: pageStatus[u.pathname] || 200, headers: { 'Content-Type': 'text/html' } });
+    const f = files.get(u.pathname);
+    if (!f) return new Response('not found', { status: 404 });
+    if (f.status) return new Response('broken', { status: f.status });
+    if (f.elsewhere) return landedAt(new Response(f.bytes), 'https://cdn.elsewhere.example/moved.jpg');
+    // A long film sent a piece at a time, with no size given.
+    if (f.stream) {
+      if (opts.method === 'HEAD') return new Response(null, { headers: { ETag: f.etag } });
+      let sent = 0;
+      return new Response(new ReadableStream({
+        pull(controller) {
+          if (sent >= f.stream) return controller.close();
+          controller.enqueue(new Uint8Array(1024 * 1024));
+          sent += 1024 * 1024;
+        },
+      }), { headers: { ETag: f.etag } });
+    }
+    const headers = { 'Content-Length': String(f.declared || f.bytes.length), ETag: f.etag };
+    return new Response(opts.method === 'HEAD' ? null : f.bytes, { headers });
+  };
+  const lastRun = (job) => raw.prepare('SELECT ok, message FROM job_runs WHERE job = ? ORDER BY id DESC LIMIT 1').get(job);
+  const row = (p) => raw.prepare('SELECT * FROM site_files WHERE path = ?').get(p);
+  const fileOf = async (id, query = '', headers = {}) => worker.fetch(new Request(`https://aragocor.test/api/website/files/${id}/file${query}`, { headers: { Cookie: andrew, ...headers } }), env, {});
+  try {
+    // The nightly check: 18 files found, the first 12 copied.
+    queries = 0;
+    await runWithEnv(env, () => morningJob(websiteMod.WEBSITE_HOUR));
+    assert.ok(queries <= QUERY_CAP, `the website check took ${queries} queries`);
+    assert.deepEqual({ ...lastRun('website') }, { ok: 1, message: '3 pages, 18 files (18 new, 0 changed, 0 gone); copied 12; 6 waiting' });
+    const paths = raw.prepare('SELECT path FROM site_files ORDER BY path').all().map((r) => r.path);
+    assert.equal(paths.length, 18);
+    for (const p of ['/favicon.svg', '/assets/aragocor-logo.svg', '/assets/old-banner.jpg', '/assets/from-script.jpg', '/badge.png']) assert.ok(!paths.includes(p), `${p} is not taken`);
+    assert.equal(row('/assets/hero-ocean.jpg').title, 'The ocean at dawn', 'named by the website’s own description');
+    assert.equal(row('/assets/ind-glass.jpg').title, 'Glass & ceramics');
+    assert.equal(row('/assets/ind-glass.webp').title, 'Industry: glass', 'or by its file name');
+    assert.equal(row(TDS).title, 'TDS-AG-001 · AG-CAL agricultural calcium');
+    assert.equal(row('/images/apple-touch-icon-aragocor-v4.png').title, 'Apple touch icon AragoCor');
+    assert.deepEqual(JSON.parse(row(TDS).pages), ['/products', '/resources'], 'with every page that uses it');
+    assert.equal(row('/assets/ind-water.jpg').status, 'copied', 'a lazy image (data-src) too');
+    assert.equal(row('/assets/og-card.png').status, 'copied', 'and the sharing image, from the www address');
+    assert.equal(row('/assets/og-card.png').changed_at, null, 'a first copy is not a change');
+    assert.equal(websiteMod.titleFor('/assets/100%.jpg'), '100%', 'a stray % in a name is kept, not a failed check');
+    assert.equal(websiteMod.groupOf('/assets/silicone-seal.jpg', 'image'), 'photo', 'silicone is not an icon');
+    assert.equal(websiteMod.groupOf('/assets/aragocor-logo.png', 'image'), 'logo');
+    const hero = row('/assets/hero-ocean.jpg');
+    assert.match(hero.r2_key, /^website\/[0-9a-f]{64}\.jpg$/);
+    assert.deepEqual(objects.get(hero.r2_key).bytes, files.get('/assets/hero-ocean.jpg').bytes, 'the bytes, as the website has them');
+    assert.equal(objects.get(hero.r2_key).contentType, 'image/jpeg');
+    assert.equal(raw.prepare('SELECT COUNT(*) c FROM site_file_versions').get().c, 12);
+
+    // Another hour copies the rest, 12 at a time; nothing waiting, nothing runs.
+    queries = 0;
+    await runWithEnv(env, () => morningJob(13));
+    assert.ok(queries <= QUERY_CAP, `the 13:00 jobs with copying took ${queries} queries`);
+    assert.equal(lastRun('website_files').message, 'copied 5, 1 too large to copy; 0 waiting');
+    assert.equal(await runWithEnv(env, () => websiteMod.hasWaiting()), false);
+    assert.deepEqual(
+      [row('/resources/huge-catalogue.pdf').status, row('/resources/huge-catalogue.pdf').r2_key], ['too_large', null],
+      'over 25 MB: left on the website'
+    );
+
+    // The list and the files, for anyone signed in.
+    assert.equal((await call('GET', '/api/website/files')).status, 401);
+    const list = await call('GET', '/api/website/files', { cookie: andrew });
+    assert.equal(list.status, 200);
+    assert.ok(list.queries <= QUERY_CAP);
+    assert.equal(list.data.site, SITE);
+    assert.equal(list.data.checked.ok, 1);
+    const listed = Object.fromEntries(list.data.files.map((f) => [f.path, f]));
+    assert.equal(list.data.files.length, 18);
+    assert.deepEqual(
+      [TDS, '/resources/aragocor-agriculture-brochure.pdf', '/resources/aragonite-vs-limestone-technical-brief.pdf', '/images/brochures/aragocor-agriculture-brochure.jpg',
+        '/images/apple-touch-icon-aragocor-v4.png', '/videos/hero.webm', '/assets/process-qc.jpg'].map((p) => listed[p].group),
+      ['tds', 'brochure', 'paper', 'cover', 'logo', 'video', 'photo']
+    );
+    assert.deepEqual(listed['/assets/hero-ocean.jpg'].pages, ['/']);
+    assert.equal(listed['/assets/hero-ocean.jpg'].versions.length, 1);
+    const heroId = listed['/assets/hero-ocean.jpg'].id;
+    const heroBytes = files.get('/assets/hero-ocean.jpg').bytes;
+    const opened = await fileOf(heroId);
+    assert.equal(opened.status, 200);
+    assert.equal(opened.headers.get('content-type'), 'image/jpeg');
+    assert.equal(opened.headers.get('content-disposition'), 'inline; filename="hero-ocean.jpg"');
+    assert.deepEqual(Buffer.from(await opened.arrayBuffer()), heroBytes);
+    assert.match((await fileOf(heroId, '?download=1')).headers.get('content-disposition'), /^attachment;/);
+    const part = await fileOf(heroId, '', { Range: 'bytes=0-3' });
+    assert.equal(part.status, 206, 'a byte range, the way a video is played');
+    assert.equal(part.headers.get('content-range'), `bytes 0-3/${heroBytes.length}`);
+    assert.deepEqual(Buffer.from(await part.arrayBuffer()), heroBytes.subarray(0, 4));
+    const tail = await fileOf(heroId, '', { Range: 'bytes=-5' });
+    assert.deepEqual(Buffer.from(await tail.arrayBuffer()), heroBytes.subarray(heroBytes.length - 5));
+    const past = await fileOf(heroId, '', { Range: 'bytes=10-99999999' });
+    assert.equal(past.headers.get('content-range'), `bytes 10-${heroBytes.length - 1}/${heroBytes.length}`, 'cut to the end of the file');
+    assert.equal((await fileOf(heroId, '', { Range: `bytes=${heroBytes.length}-` })).status, 416);
+    const notCopied = await fileOf(listed['/resources/huge-catalogue.pdf'].id);
+    assert.equal(notCopied.status, 404);
+    assert.match((await notCopied.json()).error, /^Not copied yet/);
+    assert.equal((await fileOf(99999)).status, 404);
+    // Checking and copying by hand are a manager's.
+    assert.equal((await call('POST', '/api/website/check', { cookie: andrew })).status, 403);
+    assert.equal((await call('POST', '/api/website/copy', { cookie: andrew })).status, 403);
+
+    // The website changes: a new photo in the old one's place, a new version
+    // tag on unchanged bytes, and the data sheet taken off both pages. The new
+    // photo is a new version, the old copy stays; the same bytes are not a
+    // version; the data sheet has gone, and its copy stays.
+    put('/assets/hero-ocean.jpg', 2);
+    files.get('/assets/og-card.png').etag = '"og-card-retagged"';
+    pages['/products'] = products(false);
+    pages['/resources'] = resources(false);
+    const oldKey = hero.r2_key;
+    const byHand = await call('POST', '/api/website/check', { cookie: shane });
+    assert.equal(byHand.status, 200, JSON.stringify(byHand.data));
+    assert.equal(byHand.data.message, '3 pages, 17 files (0 new, 2 changed, 1 gone); copied 1, 1 unchanged; 0 waiting');
+    assert.equal(lastRun('website').message, byHand.data.message, 'written down like the night’s');
+    const hero2 = row('/assets/hero-ocean.jpg');
+    assert.notEqual(hero2.r2_key, oldKey);
+    assert.ok(hero2.changed_at, 'marked as changed');
+    assert.ok(objects.has(oldKey), 'the earlier copy stays');
+    assert.equal(raw.prepare('SELECT COUNT(*) c FROM site_file_versions WHERE file_id = ?').get(heroId).c, 2);
+    assert.equal(raw.prepare('SELECT COUNT(*) c FROM site_file_versions WHERE file_id = ?').get(row('/assets/og-card.png').id).c, 1, 'the same bytes are not a new version');
+    const versions = (await call('GET', '/api/website/files', { cookie: andrew })).data.files.find((f) => f.id === heroId).versions;
+    assert.equal(versions.length, 2);
+    assert.deepEqual(versions.map((v) => v.current), [true, false], 'the website’s file now, first');
+    assert.deepEqual(Buffer.from(await (await fileOf(heroId, `?version=${versions[1].id}`)).arrayBuffer()), heroBytes, 'the earlier version, still there');
+    const earlierPart = await fileOf(heroId, `?version=${versions[1].id}`, { Range: 'bytes=0-9' });
+    assert.equal(earlierPart.status, 206);
+    assert.deepEqual(Buffer.from(await earlierPart.arrayBuffer()), heroBytes.subarray(0, 10));
+    assert.deepEqual(Buffer.from(await (await fileOf(heroId)).arrayBuffer()), files.get('/assets/hero-ocean.jpg').bytes, 'the latest by default');
+    assert.equal((await fileOf(heroId, '?version=abc')).status, 404);
+    const tds = row(TDS);
+    assert.ok(tds.gone_at, 'off the website');
+    assert.equal((await fileOf(tds.id)).status, 200, 'and still here');
+
+    // A page that does not load: a failed check, and nothing on it marked as
+    // gone. A file the website will not send is a failed copy, tried again.
+    pageStatus['/products'] = 500;
+    pages['/'] = home('<img src="/assets/contact-droplet.jpg" alt="A drop of water">');
+    files.get('/assets/contact-droplet.jpg').status = 500;
+    queries = 0;
+    await runWithEnv(env, () => morningJob(websiteMod.WEBSITE_HOUR));
+    assert.ok(queries <= QUERY_CAP, `a failing website check took ${queries} queries`);
+    const failed = lastRun('website');
+    assert.equal(failed.ok, 0);
+    assert.match(failed.message, /^1 of 3 pages did not load \(\/products answered 500\); 3 pages, 12 files \(1 new, 0 changed, 0 gone\); copied 0, 1 failed; 0 waiting$/);
+    assert.equal(row('/assets/ind-water.jpg').gone_at, null, 'not gone: its page did not load');
+    assert.deepEqual([row('/assets/contact-droplet.jpg').status, row('/assets/contact-droplet.jpg').error], ['failed', 'the website answered 500']);
+    // Back to normal, the data sheet back on its page.
+    delete pageStatus['/products'];
+    delete files.get('/assets/contact-droplet.jpg').status;
+    pages['/resources'] = resources();
+    await runWithEnv(env, () => morningJob(websiteMod.WEBSITE_HOUR));
+    assert.deepEqual({ ...lastRun('website') }, { ok: 1, message: '3 pages, 19 files (0 new, 0 changed, 0 gone, 1 back); copied 1; 0 waiting' });
+    assert.equal(row(TDS).gone_at, null, 'back on the website');
+    assert.ok(row(TDS).was_gone_at, 'and when it had gone is kept');
+    assert.equal(row('/assets/contact-droplet.jpg').status, 'copied');
+
+    // The website goes back to the first photo; a long film comes with no size
+    // given; a file is sent from another site; a name has a stray %; and the
+    // sitemap becomes an index of sitemaps.
+    put('/assets/hero-ocean.jpg', 1);
+    files.set('/videos/long-film.mp4', { stream: 26 * 1024 * 1024, etag: '"long"' });
+    files.set('/assets/moved.jpg', { bytes: Buffer.from('moved'), etag: '"moved"', elsewhere: true });
+    put('/assets/100%25.jpg');
+    pages['/'] = home('<img src="/assets/contact-droplet.jpg" alt="A drop of water"><video src="/videos/long-film.mp4"></video><img src="/assets/moved.jpg" alt="Moved"><img src="/assets/100%25.jpg" alt="">');
+    sitemapIndex = true;
+    queries = 0;
+    await runWithEnv(env, () => morningJob(websiteMod.WEBSITE_HOUR));
+    assert.ok(queries <= QUERY_CAP, `the website check took ${queries} queries`);
+    assert.deepEqual({ ...lastRun('website') }, { ok: 1, message: '3 pages, 22 files (3 new, 1 changed, 0 gone); copied 2, 1 too large to copy, 1 failed; 0 waiting' });
+    assert.deepEqual([row('/videos/long-film.mp4').status, row('/videos/long-film.mp4').r2_key], ['too_large', null], 'given up on past 25 MB, size or no size');
+    assert.deepEqual([row('/assets/moved.jpg').status, row('/assets/moved.jpg').error], ['failed', 'the website sends it from another site']);
+    assert.equal(row('/assets/100%25.jpg').title, '100%', 'named, and copied');
+    assert.equal(row('/assets/100%25.jpg').status, 'copied');
+    const reverted = (await call('GET', '/api/website/files', { cookie: andrew })).data.files.find((f) => f.id === heroId);
+    assert.equal(reverted.versions.length, 2, 'going back is not a third version');
+    assert.equal(reverted.versions[0].id, versions[1].id, 'the first photo is the website’s file again, and listed first');
+    assert.deepEqual([reverted.versions[0].current, !!reverted.versions[0].last_copied_at, reverted.versions[1].current], [true, true, false]);
+    assert.deepEqual(Buffer.from(await (await fileOf(heroId)).arrayBuffer()), heroBytes);
+    // Pages that all load but show nothing: nothing is marked gone.
+    const saved = { ...pages };
+    for (const p of Object.keys(pages)) pages[p] = '<p>Down for maintenance</p>';
+    await runWithEnv(env, () => morningJob(websiteMod.WEBSITE_HOUR));
+    assert.match(lastRun('website').message, /^3 pages, 0 files \(0 new, 0 changed, 0 gone\)/);
+    assert.equal(raw.prepare('SELECT COUNT(*) c FROM site_files WHERE gone_at IS NOT NULL').get().c, 0);
+    Object.assign(pages, saved);
+    sitemapIndex = false;
+    // A sitemap that does not answer is a failed check, said as such.
+    sitemapStatus = 503;
+    const down = await call('POST', '/api/website/check', { cookie: shane });
+    assert.deepEqual([down.status, down.data.message], [502, 'The website’s sitemap answered 503'.replace('’', "'")]);
+    assert.equal(lastRun('website').ok, 0);
+    assert.deepEqual(strangers, [], 'no other site was asked for anything');
+  } finally {
+    globalThis.fetch = realFetch;
+    delete env.WEBSITE_URL;
+    raw.prepare(`UPDATE job_runs SET finished_at = datetime('now', '-2 days') WHERE ok = 0`).run();
+  }
 }
 
 // ---- Backup: every table, in an order that restores -------------------------

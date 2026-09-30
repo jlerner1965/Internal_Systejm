@@ -1003,6 +1003,47 @@ CREATE TABLE IF NOT EXISTS asset_files (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- The website's own files — technical data sheets, brochures, photos, videos —
+-- as the nightly check finds them on aragocorminerals.com (worker/src/website.js).
+-- Each is copied into R2 under website/, by its content's SHA-256, so a file
+-- the website replaces keeps its earlier copy (site_file_versions); nothing
+-- here is ever deleted. A file the website stops using is marked gone_at.
+CREATE TABLE IF NOT EXISTS site_files (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  path TEXT NOT NULL UNIQUE,            -- /resources/tds-oa-001-….pdf
+  kind TEXT NOT NULL CHECK (kind IN ('pdf','image','video')),
+  title TEXT NOT NULL,
+  alt TEXT,                             -- the website's own description of an image
+  pages TEXT,                           -- JSON: the pages that use it
+  content_type TEXT,
+  bytes INTEGER,
+  etag TEXT,
+  last_modified TEXT,
+  sha256 TEXT,                          -- of the copy held now
+  r2_key TEXT,
+  -- pending: to be copied (new, or changed on the website); copied; failed
+  -- (tried again at the next check); too_large (over the copy limit).
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','copied','failed','too_large')),
+  error TEXT,
+  first_seen TEXT NOT NULL DEFAULT (datetime('now')),
+  last_seen TEXT NOT NULL DEFAULT (datetime('now')),
+  copied_at TEXT,
+  changed_at TEXT,                      -- when a new version was copied
+  gone_at TEXT,                         -- when the website stopped using it
+  was_gone_at TEXT                      -- the last time it had gone, kept once it is back
+);
+CREATE TABLE IF NOT EXISTS site_file_versions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  file_id INTEGER NOT NULL REFERENCES site_files(id),
+  sha256 TEXT NOT NULL,
+  r2_key TEXT NOT NULL,
+  bytes INTEGER NOT NULL,
+  content_type TEXT,
+  copied_at TEXT NOT NULL DEFAULT (datetime('now')),  -- first copied
+  last_copied_at TEXT,                  -- copied again, when the website went back to it
+  UNIQUE (file_id, sha256)
+);
+
 -- Small editable numbers the system reads at run time — the spend figure that
 -- earns an email, for one. Key/value, edited on Settings → Notify.
 CREATE TABLE IF NOT EXISTS settings (

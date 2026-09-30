@@ -156,6 +156,25 @@ export const GUIDES = [
       'Never put a password here. Record who holds a login; keep the login itself in a password manager.',
       'Every file here is also in **Documents** (as an uploaded file). Taking a file off a shelf leaves it there.',
       'Deleting a domain here only removes the record. Nothing changes at the registrar.',
+      'The website’s own files — data sheets, brochures, photos, videos — are on the **From the website** tab, copied in each night.',
+    ],
+  },
+  {
+    id: 'website-files', path: '/assets/website', section: 'Getting around',
+    title: 'Assets — from the website',
+    summary: 'Every file the company website uses — technical data sheets, brochures, white papers, photos, logos and videos — found and copied here each night, so they are at hand without going to the website, and an earlier version is kept when the website replaces one.',
+    steps: [
+      'Files are on shelves: **Technical data sheets**, **Brochures** (with their covers), **White papers & briefs**, **Photos & images**, **Videos** and **Logos & icons**. **All**, **Documents**, **Images** and **Videos** narrow the page; search finds a file by its name, its description on the website, or a page it is on.',
+      'Click a file to open it; **Download** saves the copy held here. A picture the website has in two formats shows both (**JPG** and **WEBP**); a brochure also offers its **Cover** image. Videos play on the page.',
+      '**Website** opens the file on the live website; **On …** under a file lists the website pages that use it.',
+      '**Versions** appears once the website has changed a file: every copy is kept, with the date it was copied.',
+      'Managers: **Check the website now** runs the nightly check straight away — after the website changes, for example. **Copy the next files now** copies the next files still waiting.',
+    ],
+    rules: [
+      'The check runs early each morning. It reads the website’s sitemap and every page on it, and copies up to 12 new or changed files a run; the rest follow each hour until all are copied.',
+      '**Not copied yet** means the file shows from the website until it is copied. **Copy failed** is tried again at the next check.',
+      'A file the website no longer uses moves to **No longer on the website** — its copy stays here. Nothing here changes the website.',
+      'Files over 25 MB show **Too large to copy**: open those on the website. SVG drawings (small icons and line art) are left out, as they can carry code.',
     ],
   },
   {

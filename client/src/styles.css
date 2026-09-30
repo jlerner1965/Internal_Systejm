@@ -722,6 +722,19 @@ textarea.input { resize: vertical; min-height: 60px; }
 .asset-body .tags span { font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--ink-2); background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; }
 .asset-actions { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 8px 8px; margin-top: auto; }
 
+/* ---- assets: from the website ------------------------------------------------ */
+.site-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 12px; font-size: var(--text-md); line-height: var(--lh-md); color: var(--ink-2); }
+.site-summary .dim { display: inline-flex; align-items: center; gap: 8px; }
+.site-status:empty { display: none; }
+.site-status { margin-top: 6px; }
+.site-pages { font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--ink-3); margin-top: 6px; overflow-wrap: anywhere; }
+/* The website's names are long ("TDS-WT-001 · WT-CAL water treatment…"): two lines, not one. */
+.site-grid .asset-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.site-videos { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.asset-preview.site-video { height: auto; aspect-ratio: 16 / 9; background: #000; }
+.asset-preview.site-video video { width: 100%; height: 100%; object-fit: contain; display: block; }
+.asset.gone .asset-preview { opacity: 0.6; }
+
 /* ---- search everything ------------------------------------------------------- */
 .main-top { margin-bottom: 20px; }
 .gsearch { position: relative; max-width: 560px; display: flex; align-items: center; }

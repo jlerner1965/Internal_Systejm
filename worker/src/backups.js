@@ -29,6 +29,9 @@ export const BACKUP_TABLES = [
   // from, and the days behind the Ads page. Google keeps clicks for 90 days
   // and the script sends the last 30, so these cannot be fetched again.
   'ads_conversions', 'ads_clicks', 'ads_daily',
+  // The website's files as the nightly check found them, and each version it
+  // copied (website.js). The copies themselves are in R2 under website/.
+  'site_files', 'site_file_versions',
 ];
 
 // Left out on purpose. These hold file bytes inside the row (receipt photos,
