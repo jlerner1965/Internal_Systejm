@@ -3181,7 +3181,7 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   assert.equal(raw.prepare(`SELECT value FROM connection_keys WHERE name = 'inbound_key'`).get().value, liveInboundKey, 'a key already moved is not overwritten');
 }
 
-// ---- The website's files: found each night, copied into R2, versions kept ----
+// ---- The website's files and history: found each night, copied, checked ----
 // A stand-in website (WEBSITE_URL) with three pages: what the pages use is
 // found (and only that: not another site's, not SVG, not a comment or a
 // script's string), copied a batch at a time, served back, and kept when the
@@ -3191,7 +3191,29 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   const { runWithEnv } = await import(path.join(workerDir, 'src/db.js'));
   const { morningJob } = await import(path.join(workerDir, 'src/morning.js'));
   const websiteMod = await import(path.join(workerDir, 'src/website.js'));
+  const audit = await import(path.join(workerDir, 'src/site-audit.js'));
   const SITE = 'https://site.test';
+
+  // One page, read the way the check reads it: what it has, what it misses,
+  // what that costs of its 100. Comments and scripts hold nothing of the page's.
+  const whole = `<!doctype html><html lang="en"><head><title>Aragonite for glass batch feed | AragoCor</title>
+    <meta name="description" content="GL-CAL oolitic aragonite for glass: 96% calcium carbonate, low iron, one particle size for batch feed.">
+    <meta name="viewport" content="width=device-width, initial-scale=1"><link rel="canonical" href="https://site.test/glass">
+    <meta property="og:image" content="https://site.test/og.png"><script type="application/ld+json">{"@type":"Product"}</script></head>
+    <body><h1>Glass &amp; batch feed</h1><img src="/a.jpg" alt=""><p>${'aragonite '.repeat(160)}</p></body></html>`;
+  const facts = await audit.pageFacts(whole);
+  assert.deepEqual([facts.title, facts.h1, facts.words], ['Aragonite for glass batch feed | AragoCor', 'Glass & batch feed', 164]);
+  assert.deepEqual(audit.issuesOf(facts, { ms: 300, bytes: 20000 }), [], 'a page with everything');
+  assert.equal(audit.scoreOf([]), 100);
+  const bare = await audit.pageFacts('<html><body><h1>One</h1><h1>Two</h1><img src="/x.jpg"><!-- <title>Hidden</title><h1>Hidden</h1> --><script>var t = "<h1>not one</h1>";</script></body></html>');
+  assert.deepEqual([bare.title, bare.h1s, bare.img_no_alt], [null, 2, 1]);
+  assert.deepEqual(audit.issuesOf(bare, { ms: 3000, bytes: 300 * 1024 }), [
+    'no_title', 'no_description', 'many_h1', 'no_viewport', 'img_no_alt', 'no_canonical', 'no_og_image', 'no_structured_data', 'no_lang', 'thin', 'heavy', 'slow',
+  ]);
+  assert.equal(audit.scoreOf(['no_title', 'no_description', 'thin']), 60);
+  assert.equal(audit.scoreOf(['not_ok']), 0);
+  assert.ok(audit.issuesOf(await audit.pageFacts('<meta name="robots" content="noindex, follow">')).includes('noindex'));
+  assert.deepEqual(audit.issuesOf(await audit.pageFacts('<title>AragoCor</title>')).slice(0, 2), ['title_short', 'no_description']);
   env.WEBSITE_URL = SITE;
   const files = new Map();
   const put = (p, n = 1) => files.set(p, { bytes: Buffer.from(`${p} version ${n}. `.repeat(20)), etag: `"${p}-${n}"` });
@@ -3203,7 +3225,8 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     '/resources/aragonite-vs-limestone-technical-brief.pdf', '/images/apple-touch-icon-aragocor-v4.png', '/assets/contact-droplet.jpg',
   ]) put(p);
   files.set('/resources/huge-catalogue.pdf', { bytes: Buffer.from('%PDF-1.7 said to be huge'), etag: '"huge"', declared: 30 * 1024 * 1024 });
-  const home = (extra = '') => `<!doctype html><html><head>
+  let homeTitle = 'AragoCor Minerals';
+  const home = (extra = '') => `<!doctype html><html><head><title>${homeTitle}</title>
     <meta property="og:image" content="https://www.site.test/assets/og-card.png">
     <link rel="icon" href="/favicon.svg"></head><body>
     <img src="/assets/hero-ocean.jpg?v=3" alt="The ocean at dawn" srcset="/assets/hero-ocean.webp 1x, /assets/hero-ocean.jpg 2x">
@@ -3226,11 +3249,14 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   let sitemapStatus = 200;
   let sitemapIndex = false;
   const strangers = [];
+  let github = null; // the website's repository, once a token is set
+  const githubAsked = [];
   const realFetch = globalThis.fetch;
   // What fetch hands back after following a redirect: the address it ended at.
   const landedAt = (res, url) => { Object.defineProperty(res, 'url', { value: url }); return res; };
   globalThis.fetch = async (url, opts = {}) => {
     const u = new URL(String(url));
+    if (u.host === 'api.github.com' && github) { githubAsked.push({ path: `${u.pathname}${u.search}`, auth: opts.headers?.Authorization }); return github(); }
     if (u.host !== 'site.test' && u.host !== 'www.site.test') { strangers.push(u.href); return new Response('no', { status: 404 }); }
     if (u.pathname === '/sitemap.xml' && sitemapIndex) {
       return new Response(`<?xml version="1.0"?><sitemapindex><sitemap><loc>${SITE}/sitemap-pages.xml</loc></sitemap></sitemapindex>`);
@@ -3260,6 +3286,10 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     return new Response(opts.method === 'HEAD' ? null : f.bytes, { headers });
   };
   const lastRun = (job) => raw.prepare('SELECT ok, message FROM job_runs WHERE job = ? ORDER BY id DESC LIMIT 1').get(job);
+  // The files' part of the check's message (the pages' part is checked in
+  // "The website's history").
+  const filesSaid = (m) => String(m).replace(/ \(score \d+\)/, '').replace(/; \d+ changes? written down.*$/, '');
+  const ranWith = (job) => { const r = lastRun(job); return { ok: r.ok, message: filesSaid(r.message) }; };
   const row = (p) => raw.prepare('SELECT * FROM site_files WHERE path = ?').get(p);
   const fileOf = async (id, query = '', headers = {}) => worker.fetch(new Request(`https://aragocor.test/api/website/files/${id}/file${query}`, { headers: { Cookie: andrew, ...headers } }), env, {});
   try {
@@ -3267,9 +3297,23 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     queries = 0;
     await runWithEnv(env, () => morningJob(websiteMod.WEBSITE_HOUR));
     assert.ok(queries <= QUERY_CAP, `the website check took ${queries} queries`);
-    assert.deepEqual({ ...lastRun('website') }, { ok: 1, message: '3 pages, 18 files (18 new, 0 changed, 0 gone); copied 12; 6 waiting' });
+    assert.deepEqual(ranWith('website'), { ok: 1, message: '3 pages, 18 files (18 new, 0 changed, 0 gone); copied 12; 6 waiting' });
     const paths = raw.prepare('SELECT path FROM site_files ORDER BY path').all().map((r) => r.path);
     assert.equal(paths.length, 18);
+    // The pages, checked: each page, the night's score, and a first line of history.
+    const checkedPages = () => Object.fromEntries(raw.prepare('SELECT * FROM site_pages').all().map((r) => [r.path, r]));
+    assert.deepEqual(Object.keys(checkedPages()).sort(), ['/', '/products', '/resources']);
+    assert.equal(checkedPages()['/'].title, 'AragoCor Minerals');
+    assert.ok(JSON.parse(checkedPages()['/products'].issues).includes('no_title'));
+    const firstAudit = raw.prepare('SELECT * FROM site_audits ORDER BY id DESC LIMIT 1').get();
+    assert.deepEqual([firstAudit.pages, firstAudit.files], [3, 18]);
+    assert.equal(firstAudit.score, Math.round(Object.values(checkedPages()).reduce((t, p) => t + p.score, 0) / 3), 'the site’s score: its pages’ average');
+    const historyFrom = (id) => raw.prepare(`SELECT kind, path, title, detail FROM site_changes WHERE source = 'check' AND id > ? ORDER BY id`).all(id).map((r) => ({ ...r }));
+    const lastChange = () => raw.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM site_changes').get().id;
+    const first = historyFrom(0);
+    assert.equal(first.length, 1, 'a first check is one line, not a line a page');
+    assert.match(first[0].title, new RegExp(`^First check of the website: 3 pages, 18 files, score ${firstAudit.score}$`));
+    assert.match(lastRun('website').message, new RegExp(`^3 pages \\(score ${firstAudit.score}\\), 18 files .*; 1 change written down$`));
     for (const p of ['/favicon.svg', '/assets/aragocor-logo.svg', '/assets/old-banner.jpg', '/assets/from-script.jpg', '/badge.png']) assert.ok(!paths.includes(p), `${p} is not taken`);
     assert.equal(row('/assets/hero-ocean.jpg').title, 'The ocean at dawn', 'named by the website’s own description');
     assert.equal(row('/assets/ind-glass.jpg').title, 'Glass & ceramics');
@@ -3350,10 +3394,21 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     pages['/products'] = products(false);
     pages['/resources'] = resources(false);
     const oldKey = hero.r2_key;
+    homeTitle = 'AragoCor Minerals — oolitic aragonite from the Bahamas';
+    pages['/'] = home();
+    let mark = lastChange();
     const byHand = await call('POST', '/api/website/check', { cookie: shane });
     assert.equal(byHand.status, 200, JSON.stringify(byHand.data));
-    assert.equal(byHand.data.message, '3 pages, 17 files (0 new, 2 changed, 1 gone); copied 1, 1 unchanged; 0 waiting');
+    assert.equal(filesSaid(byHand.data.message), '3 pages, 17 files (0 new, 2 changed, 1 gone); copied 1, 1 unchanged; 0 waiting');
     assert.equal(lastRun('website').message, byHand.data.message, 'written down like the night’s');
+    const seen = historyFrom(mark);
+    const said = (kind, p) => seen.find((c) => c.kind === kind && (p === undefined || c.path === p));
+    assert.equal(said('title', '/').detail, '“AragoCor Minerals” → “AragoCor Minerals — oolitic aragonite from the Bahamas”');
+    assert.ok(said('content', '/products') && said('content', '/resources'), 'the data sheet link went from both pages');
+    assert.equal(said('content', '/'), undefined, 'the title is not the page’s text');
+    assert.equal(said('file_changed').title, '2 files changed on the website');
+    assert.equal(said('file_gone').detail, TDS);
+    assert.ok(checkedPages()['/'].changed_at === null && checkedPages()['/products'].changed_at, 'a page’s text change is dated');
     const hero2 = row('/assets/hero-ocean.jpg');
     assert.notEqual(hero2.r2_key, oldKey);
     assert.ok(hero2.changed_at, 'marked as changed');
@@ -3376,6 +3431,7 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     // A page that does not load: a failed check, and nothing on it marked as
     // gone. A file the website will not send is a failed copy, tried again.
     pageStatus['/products'] = 500;
+    mark = lastChange();
     pages['/'] = home('<img src="/assets/contact-droplet.jpg" alt="A drop of water">');
     files.get('/assets/contact-droplet.jpg').status = 500;
     queries = 0;
@@ -3383,15 +3439,22 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     assert.ok(queries <= QUERY_CAP, `a failing website check took ${queries} queries`);
     const failed = lastRun('website');
     assert.equal(failed.ok, 0);
-    assert.match(failed.message, /^1 of 3 pages did not load \(\/products answered 500\); 3 pages, 12 files \(1 new, 0 changed, 0 gone\); copied 0, 1 failed; 0 waiting$/);
+    assert.match(filesSaid(failed.message), /^1 of 3 pages did not load \(\/products answered 500\); 3 pages, 12 files \(1 new, 0 changed, 0 gone\); copied 0, 1 failed; 0 waiting$/);
     assert.equal(row('/assets/ind-water.jpg').gone_at, null, 'not gone: its page did not load');
     assert.deepEqual([row('/assets/contact-droplet.jpg').status, row('/assets/contact-droplet.jpg').error], ['failed', 'the website answered 500']);
     // Back to normal, the data sheet back on its page.
+    const whileDown = historyFrom(mark);
+    assert.ok(whileDown.find((c) => c.kind === 'issue' && c.title === 'New on /products: Did not load'));
+    assert.equal(whileDown.find((c) => c.kind === 'page_gone'), undefined, 'nothing is gone when a page did not load');
+    assert.deepEqual([checkedPages()['/products'].status, checkedPages()['/products'].score], [500, 0]);
+    assert.ok(checkedPages()['/products'].text_hash, 'what the page said is kept');
     delete pageStatus['/products'];
+    mark = lastChange();
     delete files.get('/assets/contact-droplet.jpg').status;
     pages['/resources'] = resources();
     await runWithEnv(env, () => morningJob(websiteMod.WEBSITE_HOUR));
-    assert.deepEqual({ ...lastRun('website') }, { ok: 1, message: '3 pages, 19 files (0 new, 0 changed, 0 gone, 1 back); copied 1; 0 waiting' });
+    assert.deepEqual(ranWith('website'), { ok: 1, message: '3 pages, 19 files (0 new, 0 changed, 0 gone, 1 back); copied 1; 0 waiting' });
+    assert.ok(historyFrom(mark).find((c) => c.kind === 'fixed' && c.title === 'Fixed on /products: Did not load'));
     assert.equal(row(TDS).gone_at, null, 'back on the website');
     assert.ok(row(TDS).was_gone_at, 'and when it had gone is kept');
     assert.equal(row('/assets/contact-droplet.jpg').status, 'copied');
@@ -3408,7 +3471,7 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     queries = 0;
     await runWithEnv(env, () => morningJob(websiteMod.WEBSITE_HOUR));
     assert.ok(queries <= QUERY_CAP, `the website check took ${queries} queries`);
-    assert.deepEqual({ ...lastRun('website') }, { ok: 1, message: '3 pages, 22 files (3 new, 1 changed, 0 gone); copied 2, 1 too large to copy, 1 failed; 0 waiting' });
+    assert.deepEqual(ranWith('website'), { ok: 1, message: '3 pages, 22 files (3 new, 1 changed, 0 gone); copied 2, 1 too large to copy, 1 failed; 0 waiting' });
     assert.deepEqual([row('/videos/long-film.mp4').status, row('/videos/long-film.mp4').r2_key], ['too_large', null], 'given up on past 25 MB, size or no size');
     assert.deepEqual([row('/assets/moved.jpg').status, row('/assets/moved.jpg').error], ['failed', 'the website sends it from another site']);
     assert.equal(row('/assets/100%25.jpg').title, '100%', 'named, and copied');
@@ -3422,10 +3485,86 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     const saved = { ...pages };
     for (const p of Object.keys(pages)) pages[p] = '<p>Down for maintenance</p>';
     await runWithEnv(env, () => morningJob(websiteMod.WEBSITE_HOUR));
-    assert.match(lastRun('website').message, /^3 pages, 0 files \(0 new, 0 changed, 0 gone\)/);
+    assert.match(filesSaid(lastRun('website').message), /^3 pages, 0 files \(0 new, 0 changed, 0 gone\)/);
     assert.equal(raw.prepare('SELECT COUNT(*) c FROM site_files WHERE gone_at IS NOT NULL').get().c, 0);
     Object.assign(pages, saved);
     sitemapIndex = false;
+    // The history page: the repository's past added once, the pages, the
+    // nights, and the enquiries and visitors to read them against.
+    const HISTORY = JSON.parse(fs.readFileSync(path.join(workerDir, 'src/site-history.json'), 'utf8'));
+    assert.equal((await call('GET', '/api/website/history')).status, 401);
+    const hist = await call('GET', '/api/website/history', { cookie: andrew });
+    assert.equal(hist.status, 200);
+    assert.ok(hist.queries <= QUERY_CAP, `the history took ${hist.queries} queries`);
+    const pastOf = (h) => h.data.changes.filter((c) => c.source === 'repo' || c.source === 'audit');
+    assert.equal(pastOf(hist).length, HISTORY.length, 'the website’s past, from its repository');
+    assert.equal(pastOf(await call('GET', '/api/website/history', { cookie: andrew })).length, HISTORY.length, 'added once');
+    assert.ok(hist.data.changes.find((c) => c.ref === 'pr:12' && c.url === 'https://github.com/jlerner1965/aragocor-site/pull/12'));
+    assert.deepEqual(hist.data.pages.map((p) => p.path), ['/', '/products', '/resources']);
+    assert.ok(Array.isArray(hist.data.pages[0].issues));
+    assert.equal(hist.data.audits.length, raw.prepare('SELECT COUNT(*) c FROM site_audits').get().c);
+    assert.equal(hist.data.issue_labels.no_title, 'No page title');
+    assert.ok(hist.data.enquiries.every((e) => /^\d{4}-\d{2}-\d{2}$/.test(e.date) && e.n > 0), 'website enquiries by day');
+    assert.deepEqual(hist.data.repo, { name: 'jlerner1965/aragocor-site', connected: null });
+    for (const c of hist.data.changes.slice(0, -1)) assert.ok(c.at >= hist.data.changes[hist.data.changes.indexOf(c) + 1].at, 'newest first');
+
+    // A note of what someone changed: anyone signed in; edited by whoever
+    // wrote it or a manager; a full address comes down to its page.
+    const { today } = await import(path.join(workerDir, 'src/validate.js'));
+    const logged = await call('POST', '/api/website/history/notes', { cookie: andrew, body: {
+      title: 'New glass page with the GL-CAL data sheet', detail: 'Glass buyers asked for the batch chemistry', path: 'https://www.aragocorminerals.com/industries/glass', day: today(),
+    } });
+    assert.equal(logged.status, 201, JSON.stringify(logged.data));
+    const noteRow = raw.prepare('SELECT * FROM site_changes WHERE id = ?').get(logged.data.id);
+    assert.deepEqual([noteRow.source, noteRow.kind, noteRow.path, noteRow.at, noteRow.created_by],
+      ['note', 'note', '/industries/glass', `${today()} 19:00:00`, raw.prepare(`SELECT id FROM users WHERE username = 'andrew'`).get().id]);
+    assert.equal((await call('POST', '/api/website/history/notes', { cookie: andrew, body: { title: ' ' } })).status, 400);
+    assert.equal((await call('POST', '/api/website/history/notes', { cookie: andrew, body: { title: 'Soon', day: '2999-01-01' } })).status, 400);
+    assert.equal((await call('POST', '/api/website/history/notes', { cookie: andrew, body: { title: 'Odd page', path: '/two words' } })).status, 400);
+    assert.equal((await call('PUT', `/api/website/history/notes/${logged.data.id}`, { cookie: andrew, body: { title: 'New glass page', day: today() } })).status, 200);
+    const shanes = await call('POST', '/api/website/history/notes', { cookie: shane, body: { title: 'Home page hero video shortened' } });
+    assert.equal((await call('PUT', `/api/website/history/notes/${shanes.data.id}`, { cookie: andrew, body: { title: 'Mine now' } })).status, 403);
+    assert.equal((await call('PUT', `/api/website/history/notes/${logged.data.id}`, { cookie: shane, body: { title: 'New glass page, with the data sheet' } })).status, 200);
+    assert.equal(raw.prepare('SELECT title FROM site_changes WHERE id = ?').get(logged.data.id).title, 'New glass page, with the data sheet');
+    const pr12 = raw.prepare(`SELECT id FROM site_changes WHERE ref = 'pr:12'`).get().id;
+    assert.equal((await call('PUT', `/api/website/history/notes/${pr12}`, { cookie: shane, body: { title: 'Rewritten' } })).status, 404, 'the repository’s history is not a note');
+
+    // The repository: a read-only token set by a manager, never sent back;
+    // each night then adds the pull requests merged since.
+    const token = `github_pat_${'A1b2C3d4'.repeat(6)}`;
+    assert.equal((await call('PUT', '/api/website/history/repo-token', { cookie: andrew, body: { token } })).status, 403);
+    assert.equal((await call('PUT', '/api/website/history/repo-token', { cookie: shane, body: { token: 'hunter2' } })).status, 400);
+    assert.equal((await call('PUT', '/api/website/history/repo-token', { cookie: shane, body: { token } })).status, 200);
+    const withRepo = await call('GET', '/api/website/history', { cookie: andrew });
+    assert.equal(withRepo.data.repo.connected, 'app');
+    assert.ok(!JSON.stringify(withRepo.data).includes(token), 'the token is never sent back');
+    github = () => new Response(JSON.stringify([
+      { number: 201, title: 'Add a glass industry page', body: '## Summary\nA new **glass** page, with [the data sheet](https://example.test/x).', merged_at: '2026-09-29T10:00:00Z', html_url: 'https://github.com/jlerner1965/aragocor-site/pull/201' },
+      { number: 202, title: 'Closed without merging', body: '', merged_at: null, html_url: 'https://github.com/jlerner1965/aragocor-site/pull/202' },
+      { number: 12, title: 'Already in the history', body: '', merged_at: '2026-08-09T04:10:19Z', html_url: 'https://github.com/jlerner1965/aragocor-site/pull/12' },
+    ]), { headers: { 'Content-Type': 'application/json' } });
+    queries = 0;
+    await runWithEnv(env, () => morningJob(websiteMod.WEBSITE_HOUR));
+    assert.ok(queries <= QUERY_CAP, `the website check with the repository took ${queries} queries`);
+    assert.match(lastRun('website').message, /; 1 new pull request$/);
+    const pr201 = raw.prepare(`SELECT * FROM site_changes WHERE ref = 'pr:201'`).get();
+    assert.deepEqual([pr201.source, pr201.at, pr201.title, pr201.detail], ['repo', '2026-09-29 10:00:00', 'Add a glass industry page', 'Summary A new glass page, with the data sheet.']);
+    assert.equal(raw.prepare(`SELECT title FROM site_changes WHERE ref = 'pr:12'`).get().title, HISTORY.find((h) => h.ref === 'pr:12').title, 'one already there is left as it was');
+    assert.equal(raw.prepare(`SELECT COUNT(*) c FROM site_changes WHERE ref = 'pr:202'`).get().c, 0, 'only merged ones');
+    assert.deepEqual(githubAsked.map((a) => [a.path, a.auth]), [['/repos/jlerner1965/aragocor-site/pulls', `Bearer ${token}`]].map(([p, a]) => [`${p}?state=closed&sort=updated&direction=desc&per_page=50`, a]));
+    // A token GitHub no longer takes: a failed check that says so, after
+    // everything else was recorded.
+    github = () => new Response('{"message":"Bad credentials"}', { status: 401 });
+    await runWithEnv(env, () => morningJob(websiteMod.WEBSITE_HOUR));
+    assert.equal(lastRun('website').ok, 0);
+    assert.match(lastRun('website').message, /^The website's repository was not read \(GitHub answered 401: the repository token is not valid any more\); 3 pages \(score \d+\)/);
+    assert.equal((await call('DELETE', '/api/website/history/repo-token', { cookie: shane })).status, 200);
+    assert.equal(raw.prepare(`SELECT COUNT(*) c FROM connection_keys WHERE name = 'website_repo_token'`).get().c, 0);
+    githubAsked.length = 0;
+    await runWithEnv(env, () => morningJob(websiteMod.WEBSITE_HOUR));
+    assert.deepEqual([lastRun('website').ok, githubAsked.length], [1, 0], 'without a token, GitHub is not asked');
+    github = null;
+
     // A sitemap that does not answer is a failed check, said as such.
     sitemapStatus = 503;
     const down = await call('POST', '/api/website/check', { cookie: shane });

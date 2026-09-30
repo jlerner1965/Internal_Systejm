@@ -371,10 +371,12 @@ export const ASSETS_TABS = [
   { to: '/assets/website', label: 'From the website' },
 ];
 
-// Website analytics and Google Ads are the two tabs of one Marketing page.
+// Website analytics, Google Ads and the website's history are the tabs of one
+// Marketing page.
 export const MARKETING_TABS = [
   { to: '/marketing/website', label: 'Website analytics' },
   { to: '/marketing/ads', label: 'Google Ads' },
+  { to: '/marketing/history', label: 'Website history' },
 ];
 
 export function EmptyState({ children }) {

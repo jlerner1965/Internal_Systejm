@@ -1044,6 +1044,58 @@ CREATE TABLE IF NOT EXISTS site_file_versions (
   UNIQUE (file_id, sha256)
 );
 
+-- The website's history (Marketing → Website history, worker/src/site-audit.js).
+-- Each page on the sitemap as the nightly check last read it, with what it is
+-- missing (issues, a JSON list of codes) and its score out of 100.
+CREATE TABLE IF NOT EXISTS site_pages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  path TEXT NOT NULL UNIQUE,            -- /industries/glass
+  status INTEGER,                       -- 200, or what it answered (0: no answer)
+  title TEXT,
+  description TEXT,
+  h1 TEXT,
+  words INTEGER,
+  text_hash TEXT,                       -- SHA-256 of its visible text: a change is new content
+  bytes INTEGER,
+  ms INTEGER,
+  score INTEGER,
+  issues TEXT,
+  first_seen TEXT NOT NULL DEFAULT (datetime('now')),
+  last_seen TEXT NOT NULL DEFAULT (datetime('now')),
+  changed_at TEXT,                      -- when its text last changed
+  gone_at TEXT                          -- when the sitemap stopped listing it
+);
+-- One row a check: the site's score, the things to fix, and by issue.
+CREATE TABLE IF NOT EXISTS site_audits (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  checked_at TEXT NOT NULL DEFAULT (datetime('now')),
+  pages INTEGER NOT NULL,
+  files INTEGER,
+  score INTEGER,
+  issues INTEGER,
+  detail TEXT                           -- JSON: pages affected, by issue code
+);
+-- The history itself: what the check saw change (source check), the website's
+-- merged pull requests and audit reports (repo, audit: ref names each, so one
+-- is never added twice), and notes people add of what they changed (note).
+CREATE TABLE IF NOT EXISTS site_changes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,                     -- when it happened (UTC)
+  source TEXT NOT NULL CHECK (source IN ('check','repo','audit','note')),
+  kind TEXT NOT NULL,                   -- pr, report, note, baseline, title, content, fixed, issue, file_added, score…
+  path TEXT,                            -- the page, where there is one
+  title TEXT NOT NULL,
+  detail TEXT,
+  ref TEXT,                             -- pr:12, report:LAUNCH-AUDIT-2026-08-12
+  url TEXT,
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT,
+  UNIQUE (source, ref)
+);
+CREATE INDEX IF NOT EXISTS idx_site_changes_at ON site_changes(at);
+
 -- Small editable numbers the system reads at run time — the spend figure that
 -- earns an email, for one. Key/value, edited on Settings → Notify.
 CREATE TABLE IF NOT EXISTS settings (
