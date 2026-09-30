@@ -15,20 +15,29 @@ const lastRun = (job) => get(`SELECT finished_at, ok, message FROM job_runs WHER
 
 router.get('/files', async (c) => {
   const [files, versions, check] = await Promise.all([
-    all(`SELECT id, path, kind, title, alt, pages, content_type, bytes, status, error, first_seen, last_seen, copied_at, changed_at, gone_at
+    all(`SELECT id, path, kind, title, alt, pages, content_type, bytes, sha256, status, error, first_seen, last_seen, copied_at, changed_at, gone_at, was_gone_at
            FROM site_files ORDER BY path`),
-    all(`SELECT id, file_id, bytes, copied_at FROM site_file_versions ORDER BY file_id, id`),
+    // The website's file now first, then the rest newest first by when each
+    // was last its file (a version the website went back to counts again).
+    all(`SELECT v.id, v.file_id, v.sha256, v.bytes, v.copied_at, v.last_copied_at
+           FROM site_file_versions v JOIN site_files f ON f.id = v.file_id
+          ORDER BY v.file_id, v.sha256 = f.sha256 DESC, COALESCE(v.last_copied_at, v.copied_at) DESC, v.id DESC`),
     lastRun('website'),
   ]);
+  const current = new Map(files.map((f) => [f.id, f.sha256]));
   const byFile = new Map();
   for (const v of versions) {
     if (!byFile.has(v.file_id)) byFile.set(v.file_id, []);
-    byFile.get(v.file_id).push({ id: v.id, bytes: v.bytes, copied_at: v.copied_at });
+    byFile.get(v.file_id).push({
+      id: v.id, bytes: v.bytes, copied_at: v.copied_at, last_copied_at: v.last_copied_at, current: v.sha256 === current.get(v.file_id),
+    });
   }
   return c.json({
     site: website.siteOrigin(),
     checked: check || null,
-    files: files.map((f) => ({ ...f, pages: pagesOf(f), group: website.groupOf(f.path, f.kind), versions: byFile.get(f.id) || [] })),
+    files: files.map(({ sha256, ...f }) => ({
+      ...f, v: sha256 ? sha256.slice(0, 12) : null, pages: pagesOf(f), group: website.groupOf(f.path, f.kind), versions: byFile.get(f.id) || [],
+    })),
   });
 });
 

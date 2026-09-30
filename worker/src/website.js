@@ -6,7 +6,8 @@
 // its earlier copy. Nothing here writes to the website or deletes a copy.
 //
 // Only the website's own origin is read (WEBSITE_URL, the www host by
-// default): links to other sites are never followed. The page reading is a
+// default): links to other sites are never followed, and a page or file the
+// website redirects to another site is not taken. The page reading is a
 // small scanner rather than the Workers HTMLRewriter, so the same code runs
 // in the smoke test under Node.
 import { get, all, batch, currentEnv } from './db.js';
@@ -17,6 +18,7 @@ export const WEBSITE_HOUR = 12; // after the nightly backup's parts (10:00 and 1
 export const COPY_LIMIT = 25 * 1024 * 1024; // the same ceiling as an upload
 export const COPY_BATCH = 12; // files copied per run; the rest wait for the next
 const PAGE_LIMIT = 200;
+const FILE_LIMIT = 400; // files asked about per check: well inside a Worker's subrequests
 const USER_AGENT = 'AragoCor-internal-system/1.0 (nightly website check)';
 
 // What is kept, by extension. SVG is left out on purpose: it can carry script,
@@ -114,7 +116,10 @@ export function filesOf(html, pageUrl, site) {
 /** A readable name from the file's own name, or the website's description of it. */
 export function titleFor(path, alt) {
   if (alt && alt.length <= 120) return alt;
-  const base = decodeURIComponent(String(path).split('/').pop() || path).replace(/\.[a-z0-9]+$/i, '');
+  const name = String(path).split('/').pop() || String(path);
+  let decoded = name;
+  try { decoded = decodeURIComponent(name); } catch { /* a stray % in the name: keep it as it is */ }
+  const base = decoded.replace(/\.[a-z0-9]+$/i, '');
   const tds = /^tds-([a-z]{2})-(\d{3})-(.+)$/i.exec(base);
   if (tds) return `TDS-${tds[1].toUpperCase()}-${tds[2]} · ${words(tds[3])}`;
   return words(base.replace(/^(ind|industry)-/i, 'industry-'));
@@ -136,7 +141,8 @@ export function groupOf(path, kind) {
   if (kind === 'pdf') return /\/tds-|technical-data-sheet/.test(p) ? 'tds' : /brochure|company-overview/.test(p) ? 'brochure' : 'paper';
   if (kind === 'video') return 'video';
   if (/\/brochures\//.test(p)) return 'cover';
-  if (/logo|icon|favicon|apple-touch/.test(p)) return 'logo';
+  // By the file's name, a word at a time: "silicone" is not an icon.
+  if (/(^|[/_.-])(logo|icon|favicon|apple-touch)/.test(p.split('/').pop())) return 'logo';
   return 'photo';
 }
 
@@ -162,31 +168,48 @@ const pathOf = (url) => { try { return new URL(url).pathname || '/'; } catch { r
  * use (path → kind, the pages using it, the first description given) and the
  * pages that did not load.
  */
-export async function crawl(site = siteOrigin()) {
-  const res = await fetchSite(`${site}/sitemap.xml`, { headers: { Accept: 'application/xml,text/xml' } });
-  if (!res.ok) throw new Error(`The website's sitemap answered ${res.status}`);
-  const xml = await res.text();
-  const pages = [...new Set([...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)]
-    .map((m) => decodeEntities(m[1])).filter((u) => sameSite(u, site)))].slice(0, PAGE_LIMIT);
+export async function crawl(site = siteOrigin(), { onPage } = {}) {
+  const locsOf = (xml) => [...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)].map((m) => decodeEntities(m[1])).filter((u) => sameSite(u, site));
+  const sitemap = async (url) => {
+    const res = await fetchSite(url, { headers: { Accept: 'application/xml,text/xml' } });
+    if (!res.ok) { res.body?.cancel().catch(() => {}); throw new Error(`The website's sitemap answered ${res.status}`); }
+    return res.text();
+  };
+  const xml = await sitemap(`${site}/sitemap.xml`);
+  let listed = locsOf(xml);
+  // A sitemap index lists sitemaps, not pages: read each (at most 20).
+  if (/<sitemapindex\b/i.test(xml)) {
+    listed = [];
+    for (const u of locsOf(xml).slice(0, 20)) listed.push(...locsOf(await sitemap(u)));
+  }
+  const pages = [...new Set(listed)].slice(0, PAGE_LIMIT);
   if (!pages.length) throw new Error("The website's sitemap lists no pages");
   const files = new Map();
-  const failed = [];
-  await pool(pages, 6, async (url) => {
+  const failures = new Map();
+  const read = async (url) => {
+    const started = Date.now();
     try {
       const r = await fetchSite(url, { headers: { Accept: 'text/html' } });
-      if (!r.ok) { r.body?.cancel().catch(() => {}); failed.push(`${pathOf(url)} answered ${r.status}`); return; }
+      if (!r.ok) { r.body?.cancel().catch(() => {}); failures.set(url, { status: r.status, why: `${pathOf(url)} answered ${r.status}` }); return; }
+      if (r.url && !sameSite(r.url, site)) { r.body?.cancel().catch(() => {}); failures.set(url, { status: 0, why: `${pathOf(url)} sends visitors to another site` }); return; }
       const html = await r.text();
+      failures.delete(url);
       for (const f of filesOf(html, r.url || url, site)) {
         const had = files.get(f.path) || { path: f.path, kind: f.kind, alt: null, pages: new Set() };
         had.pages.add(pathOf(url));
         if (!had.alt && f.alt) had.alt = f.alt;
         files.set(f.path, had);
       }
+      if (onPage) await onPage({ path: pathOf(url), status: 200, ms: Date.now() - started, bytes: html.length, html });
     } catch (err) {
-      failed.push(`${pathOf(url)}: ${err?.message || err}`);
+      failures.set(url, { status: 0, why: `${pathOf(url)}: ${err?.message || err}` });
     }
-  });
-  return { site, pages: pages.map(pathOf), files, failed };
+  };
+  await pool(pages, 6, read);
+  // A page that failed gets one more try, on its own, before it counts.
+  for (const url of [...failures.keys()]) await read(url);
+  if (onPage) for (const [url, f] of failures) await onPage({ path: pathOf(url), status: f.status, ms: null, bytes: null, html: null });
+  return { site, pages: pages.map(pathOf), files, failed: [...failures.values()].map((f) => f.why) };
 }
 
 // New files go in as waiting; one the website changed (another version tag or
@@ -199,7 +222,8 @@ const UPSERT_SQL = `
          json_extract(value, '$.etag'), json_extract(value, '$.last_modified'), 'pending', ?2, ?2
     FROM json_each(?1) WHERE true
   ON CONFLICT (path) DO UPDATE SET
-    title = excluded.title, alt = excluded.alt, pages = excluded.pages, last_seen = excluded.last_seen, gone_at = NULL,
+    title = excluded.title, alt = excluded.alt, pages = excluded.pages, last_seen = excluded.last_seen,
+    was_gone_at = COALESCE(site_files.gone_at, site_files.was_gone_at), gone_at = NULL,
     status = CASE
       WHEN site_files.status = 'failed' THEN 'pending'
       WHEN excluded.etag IS NOT NULL AND site_files.etag IS NOT NULL AND excluded.etag != site_files.etag THEN 'pending'
@@ -221,11 +245,11 @@ export async function recordFiles(crawled) {
   const { site, files, failed } = crawled;
   const before = new Map((await all('SELECT path, etag, bytes, status, gone_at FROM site_files')).map((r) => [r.path, r]));
   const rows = [];
-  await pool([...files.values()], 8, async (f) => {
+  await pool([...files.values()].slice(0, FILE_LIMIT), 8, async (f) => {
     let head = {};
     try {
       const r = await fetchSite(site + f.path, { method: 'HEAD' });
-      if (r.ok) head = { bytes: Number(r.headers.get('content-length')) || null, etag: r.headers.get('etag'), last_modified: r.headers.get('last-modified') };
+      if (r.ok && (!r.url || sameSite(r.url, site))) head = { bytes: Number(r.headers.get('content-length')) || null, etag: r.headers.get('etag'), last_modified: r.headers.get('last-modified') };
     } catch { /* the copy step asks again */ }
     rows.push({
       path: f.path, kind: f.kind, title: titleFor(f.path, f.alt), alt: f.alt,
@@ -237,21 +261,25 @@ export async function recordFiles(crawled) {
   const now = sqlNow();
   const writes = [];
   if (rows.length) writes.push({ sql: UPSERT_SQL, params: [JSON.stringify(rows), now] });
-  const complete = failed.length === 0;
+  // Nothing found on pages that all loaded is not a website with no files:
+  // it is a check that could not see them, and marks nothing gone.
+  const complete = failed.length === 0 && rows.length > 0 && files.size <= FILE_LIMIT;
   if (complete) writes.push({ sql: GONE_SQL, params: [now, JSON.stringify(rows.map((r) => r.path))] });
   if (writes.length) await batch(writes);
-  const counts = { found: rows.length, added: 0, changed: 0, back: 0, gone: 0 };
+  const lists = { added: [], changed: [], back: [], gone: [] };
   for (const r of rows) {
     const had = before.get(r.path);
-    if (!had) counts.added += 1;
-    else if (had.gone_at) counts.back += 1;
-    else if ((r.etag && had.etag && r.etag !== had.etag) || (r.bytes && had.bytes && r.bytes !== had.bytes)) counts.changed += 1;
+    if (!had) lists.added.push(r.path);
+    else if (had.gone_at) lists.back.push(r.path);
+    else if ((r.etag && had.etag && r.etag !== had.etag) || (r.bytes && had.bytes && r.bytes !== had.bytes)) lists.changed.push(r.path);
   }
   if (complete) {
     const seen = new Set(rows.map((r) => r.path));
-    for (const [path, had] of before) if (!had.gone_at && !seen.has(path)) counts.gone += 1;
+    for (const [path, had] of before) if (!had.gone_at && !seen.has(path)) lists.gone.push(path);
   }
-  return counts;
+  return {
+    found: rows.length, added: lists.added.length, changed: lists.changed.length, back: lists.back.length, gone: lists.gone.length, lists,
+  };
 }
 
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -266,6 +294,53 @@ export async function hasWaiting() {
   }
 }
 
+// The body, read a piece at a time and given up on past `limit` bytes — so a
+// big file sent without its size never has to fit in the Worker's memory.
+async function bodyUpTo(res, limit) {
+  const declared = Number(res.headers.get('content-length')) || 0;
+  if (declared > limit || !res.body) {
+    res.body?.cancel().catch(() => {});
+    return declared > limit ? { over: declared } : { bytes: new Uint8Array(0) };
+  }
+  const reader = res.body.getReader();
+  const parts = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) { reader.cancel().catch(() => {}); return { over: size }; }
+    parts.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) { bytes.set(p, at); at += p.byteLength; }
+  return { bytes };
+}
+
+// All of a run's writes in at most five statements, whatever the batch size.
+const COPIED_SQL = `
+  UPDATE site_files SET sha256 = n.sha, r2_key = n.key, bytes = n.bytes, content_type = n.type, status = 'copied', error = NULL, copied_at = n.at,
+         changed_at = CASE WHEN site_files.sha256 IS NULL OR site_files.sha256 = n.sha THEN site_files.changed_at ELSE n.at END
+    FROM (SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.sha') AS sha, json_extract(value, '$.key') AS key,
+                 json_extract(value, '$.bytes') AS bytes, json_extract(value, '$.type') AS type, json_extract(value, '$.at') AS at
+            FROM json_each(?1)) AS n
+   WHERE site_files.id = n.id`;
+// A version seen before (the website went back to it) is marked copied again,
+// keeping the date it was first copied.
+const VERSIONS_SQL = `
+  INSERT INTO site_file_versions (file_id, sha256, r2_key, bytes, content_type, copied_at)
+  SELECT json_extract(value, '$.id'), json_extract(value, '$.sha'), json_extract(value, '$.key'), json_extract(value, '$.bytes'),
+         json_extract(value, '$.type'), json_extract(value, '$.at')
+    FROM json_each(?1) WHERE true
+  ON CONFLICT (file_id, sha256) DO UPDATE SET last_copied_at = excluded.copied_at`;
+const SAME_SQL = `UPDATE site_files SET status = 'copied', error = NULL WHERE id IN (SELECT value FROM json_each(?1))`;
+const SET_STATUS_SQL = `
+  UPDATE site_files SET status = n.status, error = n.error, bytes = COALESCE(n.bytes, site_files.bytes)
+    FROM (SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.status') AS status, json_extract(value, '$.error') AS error,
+                 json_extract(value, '$.bytes') AS bytes FROM json_each(?1)) AS n
+   WHERE site_files.id = n.id`;
+
 /**
  * Copies up to `limit` waiting files into R2, by the SHA-256 of their bytes:
  * the same bytes again are not a new version; different bytes are, and the
@@ -277,54 +352,47 @@ export async function copyWaiting(limit = COPY_BATCH) {
   const waiting = await all(WAITING_SQL, limit);
   if (!waiting.length) return 'nothing waiting to be copied';
   const site = siteOrigin();
-  const writes = [];
-  const n = { copied: 0, same: 0, failed: 0, large: 0 };
+  const copied = [];
+  const same = [];
+  const marked = []; // too large, or failed
   for (const f of waiting) {
-    const now = sqlNow();
     try {
       const r = await fetchSite(site + f.path, {}, 60000);
       if (!r.ok) { r.body?.cancel().catch(() => {}); throw new Error(`the website answered ${r.status}`); }
-      const declared = Number(r.headers.get('content-length')) || 0;
-      const bytes = declared > COPY_LIMIT ? null : new Uint8Array(await r.arrayBuffer());
-      if (!bytes || bytes.length > COPY_LIMIT) {
-        if (!bytes) r.body?.cancel().catch(() => {});
-        writes.push({ sql: `UPDATE site_files SET status = 'too_large', bytes = ?, error = ? WHERE id = ?`, params: [declared || bytes.length, `Over the ${COPY_LIMIT / 1048576} MB copy limit`, f.id] });
-        n.large += 1;
+      if (r.url && !sameSite(r.url, site)) { r.body?.cancel().catch(() => {}); throw new Error('the website sends it from another site'); }
+      const got = await bodyUpTo(r, COPY_LIMIT);
+      if (got.over) {
+        marked.push({ id: f.id, status: 'too_large', bytes: got.over, error: `Over the ${COPY_LIMIT / 1048576} MB copy limit` });
         continue;
       }
-      if (!bytes.length) throw new Error('the file came back empty');
-      const sha = hex(await crypto.subtle.digest('SHA-256', bytes));
+      if (!got.bytes.length) throw new Error('the file came back empty');
+      const sha = hex(await crypto.subtle.digest('SHA-256', got.bytes));
+      if (sha === f.sha256) { same.push(f.id); continue; }
       const ext = extOf(f.path);
       const type = TYPES[ext] || 'application/octet-stream';
-      if (sha === f.sha256) {
-        writes.push({ sql: `UPDATE site_files SET status = 'copied', error = NULL WHERE id = ?`, params: [f.id] });
-        n.same += 1;
-        continue;
-      }
       const key = `website/${sha}.${ext}`;
       const name = String(f.path.split('/').pop()).replace(/"/g, '');
-      await store.put(key, bytes, { httpMetadata: { contentType: type, contentDisposition: `inline; filename="${name}"` } });
-      writes.push({
-        sql: `INSERT INTO site_file_versions (file_id, sha256, r2_key, bytes, content_type, copied_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (file_id, sha256) DO NOTHING`,
-        params: [f.id, sha, key, bytes.length, type, now],
-      });
-      writes.push({
-        sql: `UPDATE site_files SET sha256 = ?, r2_key = ?, bytes = ?, content_type = ?, status = 'copied', error = NULL, copied_at = ?,
-                changed_at = CASE WHEN sha256 IS NULL THEN changed_at ELSE ? END WHERE id = ?`,
-        params: [sha, key, bytes.length, type, now, now, f.id],
-      });
-      n.copied += 1;
+      await store.put(key, got.bytes, { httpMetadata: { contentType: type, contentDisposition: `inline; filename="${name}"` } });
+      copied.push({ id: f.id, sha, key, bytes: got.bytes.length, type, at: sqlNow() });
     } catch (err) {
-      writes.push({ sql: `UPDATE site_files SET status = 'failed', error = ? WHERE id = ?`, params: [String(err?.message || err).slice(0, 300), f.id] });
-      n.failed += 1;
+      marked.push({ id: f.id, status: 'failed', bytes: null, error: String(err?.message || err).slice(0, 300) });
     }
   }
+  const writes = [];
+  if (copied.length) {
+    writes.push({ sql: VERSIONS_SQL, params: [JSON.stringify(copied)] });
+    writes.push({ sql: COPIED_SQL, params: [JSON.stringify(copied)] });
+  }
+  if (same.length) writes.push({ sql: SAME_SQL, params: [JSON.stringify(same)] });
+  if (marked.length) writes.push({ sql: SET_STATUS_SQL, params: [JSON.stringify(marked)] });
   await batch(writes);
   const left = (await get(`SELECT COUNT(*) AS n FROM site_files WHERE status = 'pending' AND gone_at IS NULL`)).n;
-  const said = [`copied ${n.copied}`];
-  if (n.same) said.push(`${n.same} unchanged`);
-  if (n.large) said.push(`${n.large} too large to copy`);
-  if (n.failed) said.push(`${n.failed} failed`);
+  const large = marked.filter((m) => m.status === 'too_large').length;
+  const failed = marked.length - large;
+  const said = [`copied ${copied.length}`];
+  if (same.length) said.push(`${same.length} unchanged`);
+  if (large) said.push(`${large} too large to copy`);
+  if (failed) said.push(`${failed} failed`);
   return `${said.join(', ')}; ${left} waiting`;
 }
 

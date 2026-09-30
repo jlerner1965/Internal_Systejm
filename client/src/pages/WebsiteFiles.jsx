@@ -38,8 +38,10 @@ const extOf = (path) => (/\.([a-z0-9]+)$/i.exec(path) || [])[1]?.toLowerCase() |
 const stemOf = (path) => String(path).replace(/\.[a-z0-9]+$/i, '');
 const baseOf = (path) => stemOf(path).split('/').pop();
 
-// The copy here when there is one; the website's own until it is copied.
-const srcOf = (f, site) => (f.status === 'copied' || f.versions.length ? `/api/website/files/${f.id}/file` : `${site}${f.path}`);
+// The copy here when there is one (named by its version, so a new copy is
+// never an old one from the browser's cache); the website's own until then.
+const srcOf = (f, site) => (f.v ? `/api/website/files/${f.id}/file?v=${f.v}` : `${site}${f.path}`);
+const downloadOf = (f) => `/api/website/files/${f.id}/file?v=${f.v}&download=1`;
 
 /**
  * One card per thing: formats of the same file together, brochure covers on
@@ -64,7 +66,7 @@ function cardsOf(files) {
   const covers = new Map(cards.filter((c) => c.group === 'cover' && !c.gone).map((c) => [baseOf(c.main.path), c]));
   const used = new Set();
   for (const c of cards) {
-    if (c.group !== 'brochure') continue;
+    if (c.group !== 'brochure' || c.gone) continue;
     const cover = covers.get(baseOf(c.main.path));
     if (cover) { c.cover = cover; used.add(cover); }
   }
@@ -104,7 +106,7 @@ function StatusBadges({ card }) {
   if (card.gone) return <Badge kind="muted" title="The website no longer uses it; the copy here stays">Off the website since {fmtDate(main.gone_at)}</Badge>;
   if (main.status === 'failed') return <Badge kind="danger" title={main.error || undefined}>Copy failed — tried again next check</Badge>;
   if (main.status === 'too_large') return <Badge kind="muted" title={main.error || undefined}>Too large to copy — open it on the website</Badge>;
-  if (main.status === 'pending') return <Badge kind="warn" title="Shown from the website until it is copied">{main.versions.length ? 'Changed — copying again' : 'Not copied yet'}</Badge>;
+  if (main.status === 'pending') return <Badge kind="warn" title="Shown from the website until it is copied">{main.v ? 'Changed — copying again' : 'Not copied yet'}</Badge>;
   return null;
 }
 
@@ -116,11 +118,13 @@ function Versions({ card, onClose }) {
         Each time the website’s file changed, the check kept a new copy. The earlier copies stay here even after the website replaces the file.
       </p>
       <ul className="locker-links">
-        {[...main.versions].reverse().map((v, i) => (
+        {main.versions.map((v) => (
           <li key={v.id}>
             <div className="body">
-              <strong>{i === 0 ? 'Latest copy' : 'Earlier copy'}</strong>
-              <div className="meta">Copied {fmtDate(v.copied_at)} · {fmtBytes(v.bytes)}</div>
+              <strong>{v.current ? 'The website’s file now' : 'Earlier copy'}</strong>
+              <div className="meta">
+                Copied {fmtDate(v.copied_at)}{v.last_copied_at ? `, and again ${fmtDate(v.last_copied_at)} when the website went back to it` : ''} · {fmtBytes(v.bytes)}
+              </div>
             </div>
             <div className="actions">
               <a className="btn small ghost" href={`/api/website/files/${main.id}/file?version=${v.id}`} target="_blank" rel="noopener noreferrer">Open</a>
@@ -136,7 +140,7 @@ function Versions({ card, onClose }) {
 function Card({ card, site, onVersions }) {
   const { main } = card;
   const size = card.formats.map((f) => f.bytes).filter((b) => b != null);
-  const copied = card.formats.filter((f) => f.status === 'copied' || f.versions.length);
+  const copied = card.formats.filter((f) => f.v);
   return (
     <div className={`asset${card.gone ? ' gone' : ''}`}>
       <Preview card={card} site={site} />
@@ -160,13 +164,13 @@ function Card({ card, site, onVersions }) {
       </div>
       <div className="asset-actions">
         {copied.length > 0 && copied.map((f) => (
-          <a key={f.id} className="btn small ghost" href={`/api/website/files/${f.id}/file?download=1`} download
+          <a key={f.id} className="btn small ghost" href={downloadOf(f)} download
             title={`Download the ${extOf(f.path).toUpperCase()} copy`}>
             {copied.length > 1 ? extOf(f.path).toUpperCase() : 'Download'}
           </a>
         ))}
-        {card.cover && (card.cover.main.status === 'copied' || card.cover.main.versions.length > 0) && (
-          <a className="btn small ghost" href={`/api/website/files/${card.cover.main.id}/file?download=1`} download title="Download the cover image">Cover</a>
+        {card.cover?.main.v && (
+          <a className="btn small ghost" href={downloadOf(card.cover.main)} download title="Download the cover image">Cover</a>
         )}
         {!card.gone && (
           <a className="btn small ghost" href={`${site}${main.path}`} target="_blank" rel="noopener noreferrer" title="Open it on the website">

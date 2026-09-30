@@ -3224,12 +3224,18 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   const pages = { '/': home(), '/products': products(), '/resources': resources() };
   const pageStatus = {};
   let sitemapStatus = 200;
+  let sitemapIndex = false;
   const strangers = [];
   const realFetch = globalThis.fetch;
+  // What fetch hands back after following a redirect: the address it ended at.
+  const landedAt = (res, url) => { Object.defineProperty(res, 'url', { value: url }); return res; };
   globalThis.fetch = async (url, opts = {}) => {
     const u = new URL(String(url));
     if (u.host !== 'site.test' && u.host !== 'www.site.test') { strangers.push(u.href); return new Response('no', { status: 404 }); }
-    if (u.pathname === '/sitemap.xml') {
+    if (u.pathname === '/sitemap.xml' && sitemapIndex) {
+      return new Response(`<?xml version="1.0"?><sitemapindex><sitemap><loc>${SITE}/sitemap-pages.xml</loc></sitemap></sitemapindex>`);
+    }
+    if (u.pathname === '/sitemap.xml' || u.pathname === '/sitemap-pages.xml') {
       const locs = Object.keys(pages).map((p) => `<url><loc>${SITE}${p}</loc></url>`).join('');
       return new Response(`<?xml version="1.0"?><urlset>${locs}<url><loc>https://elsewhere.example/</loc></url></urlset>`, { status: sitemapStatus });
     }
@@ -3237,6 +3243,19 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     const f = files.get(u.pathname);
     if (!f) return new Response('not found', { status: 404 });
     if (f.status) return new Response('broken', { status: f.status });
+    if (f.elsewhere) return landedAt(new Response(f.bytes), 'https://cdn.elsewhere.example/moved.jpg');
+    // A long film sent a piece at a time, with no size given.
+    if (f.stream) {
+      if (opts.method === 'HEAD') return new Response(null, { headers: { ETag: f.etag } });
+      let sent = 0;
+      return new Response(new ReadableStream({
+        pull(controller) {
+          if (sent >= f.stream) return controller.close();
+          controller.enqueue(new Uint8Array(1024 * 1024));
+          sent += 1024 * 1024;
+        },
+      }), { headers: { ETag: f.etag } });
+    }
     const headers = { 'Content-Length': String(f.declared || f.bytes.length), ETag: f.etag };
     return new Response(opts.method === 'HEAD' ? null : f.bytes, { headers });
   };
@@ -3260,6 +3279,10 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     assert.deepEqual(JSON.parse(row(TDS).pages), ['/products', '/resources'], 'with every page that uses it');
     assert.equal(row('/assets/ind-water.jpg').status, 'copied', 'a lazy image (data-src) too');
     assert.equal(row('/assets/og-card.png').status, 'copied', 'and the sharing image, from the www address');
+    assert.equal(row('/assets/og-card.png').changed_at, null, 'a first copy is not a change');
+    assert.equal(websiteMod.titleFor('/assets/100%.jpg'), '100%', 'a stray % in a name is kept, not a failed check');
+    assert.equal(websiteMod.groupOf('/assets/silicone-seal.jpg', 'image'), 'photo', 'silicone is not an icon');
+    assert.equal(websiteMod.groupOf('/assets/aragocor-logo.png', 'image'), 'logo');
     const hero = row('/assets/hero-ocean.jpg');
     assert.match(hero.r2_key, /^website\/[0-9a-f]{64}\.jpg$/);
     assert.deepEqual(objects.get(hero.r2_key).bytes, files.get('/assets/hero-ocean.jpg').bytes, 'the bytes, as the website has them');
@@ -3339,7 +3362,11 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     assert.equal(raw.prepare('SELECT COUNT(*) c FROM site_file_versions WHERE file_id = ?').get(row('/assets/og-card.png').id).c, 1, 'the same bytes are not a new version');
     const versions = (await call('GET', '/api/website/files', { cookie: andrew })).data.files.find((f) => f.id === heroId).versions;
     assert.equal(versions.length, 2);
-    assert.deepEqual(Buffer.from(await (await fileOf(heroId, `?version=${versions[0].id}`)).arrayBuffer()), heroBytes, 'the earlier version, still there');
+    assert.deepEqual(versions.map((v) => v.current), [true, false], 'the website’s file now, first');
+    assert.deepEqual(Buffer.from(await (await fileOf(heroId, `?version=${versions[1].id}`)).arrayBuffer()), heroBytes, 'the earlier version, still there');
+    const earlierPart = await fileOf(heroId, `?version=${versions[1].id}`, { Range: 'bytes=0-9' });
+    assert.equal(earlierPart.status, 206);
+    assert.deepEqual(Buffer.from(await earlierPart.arrayBuffer()), heroBytes.subarray(0, 10));
     assert.deepEqual(Buffer.from(await (await fileOf(heroId)).arrayBuffer()), files.get('/assets/hero-ocean.jpg').bytes, 'the latest by default');
     assert.equal((await fileOf(heroId, '?version=abc')).status, 404);
     const tds = row(TDS);
@@ -3366,7 +3393,39 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     await runWithEnv(env, () => morningJob(websiteMod.WEBSITE_HOUR));
     assert.deepEqual({ ...lastRun('website') }, { ok: 1, message: '3 pages, 19 files (0 new, 0 changed, 0 gone, 1 back); copied 1; 0 waiting' });
     assert.equal(row(TDS).gone_at, null, 'back on the website');
+    assert.ok(row(TDS).was_gone_at, 'and when it had gone is kept');
     assert.equal(row('/assets/contact-droplet.jpg').status, 'copied');
+
+    // The website goes back to the first photo; a long film comes with no size
+    // given; a file is sent from another site; a name has a stray %; and the
+    // sitemap becomes an index of sitemaps.
+    put('/assets/hero-ocean.jpg', 1);
+    files.set('/videos/long-film.mp4', { stream: 26 * 1024 * 1024, etag: '"long"' });
+    files.set('/assets/moved.jpg', { bytes: Buffer.from('moved'), etag: '"moved"', elsewhere: true });
+    put('/assets/100%25.jpg');
+    pages['/'] = home('<img src="/assets/contact-droplet.jpg" alt="A drop of water"><video src="/videos/long-film.mp4"></video><img src="/assets/moved.jpg" alt="Moved"><img src="/assets/100%25.jpg" alt="">');
+    sitemapIndex = true;
+    queries = 0;
+    await runWithEnv(env, () => morningJob(websiteMod.WEBSITE_HOUR));
+    assert.ok(queries <= QUERY_CAP, `the website check took ${queries} queries`);
+    assert.deepEqual({ ...lastRun('website') }, { ok: 1, message: '3 pages, 22 files (3 new, 1 changed, 0 gone); copied 2, 1 too large to copy, 1 failed; 0 waiting' });
+    assert.deepEqual([row('/videos/long-film.mp4').status, row('/videos/long-film.mp4').r2_key], ['too_large', null], 'given up on past 25 MB, size or no size');
+    assert.deepEqual([row('/assets/moved.jpg').status, row('/assets/moved.jpg').error], ['failed', 'the website sends it from another site']);
+    assert.equal(row('/assets/100%25.jpg').title, '100%', 'named, and copied');
+    assert.equal(row('/assets/100%25.jpg').status, 'copied');
+    const reverted = (await call('GET', '/api/website/files', { cookie: andrew })).data.files.find((f) => f.id === heroId);
+    assert.equal(reverted.versions.length, 2, 'going back is not a third version');
+    assert.equal(reverted.versions[0].id, versions[1].id, 'the first photo is the website’s file again, and listed first');
+    assert.deepEqual([reverted.versions[0].current, !!reverted.versions[0].last_copied_at, reverted.versions[1].current], [true, true, false]);
+    assert.deepEqual(Buffer.from(await (await fileOf(heroId)).arrayBuffer()), heroBytes);
+    // Pages that all load but show nothing: nothing is marked gone.
+    const saved = { ...pages };
+    for (const p of Object.keys(pages)) pages[p] = '<p>Down for maintenance</p>';
+    await runWithEnv(env, () => morningJob(websiteMod.WEBSITE_HOUR));
+    assert.match(lastRun('website').message, /^3 pages, 0 files \(0 new, 0 changed, 0 gone\)/);
+    assert.equal(raw.prepare('SELECT COUNT(*) c FROM site_files WHERE gone_at IS NOT NULL').get().c, 0);
+    Object.assign(pages, saved);
+    sitemapIndex = false;
     // A sitemap that does not answer is a failed check, said as such.
     sitemapStatus = 503;
     const down = await call('POST', '/api/website/check', { cookie: shane });

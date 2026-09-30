@@ -1029,7 +1029,8 @@ CREATE TABLE IF NOT EXISTS site_files (
   last_seen TEXT NOT NULL DEFAULT (datetime('now')),
   copied_at TEXT,
   changed_at TEXT,                      -- when a new version was copied
-  gone_at TEXT                          -- when the website stopped using it
+  gone_at TEXT,                         -- when the website stopped using it
+  was_gone_at TEXT                      -- the last time it had gone, kept once it is back
 );
 CREATE TABLE IF NOT EXISTS site_file_versions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1038,7 +1039,8 @@ CREATE TABLE IF NOT EXISTS site_file_versions (
   r2_key TEXT NOT NULL,
   bytes INTEGER NOT NULL,
   content_type TEXT,
-  copied_at TEXT NOT NULL DEFAULT (datetime('now')),
+  copied_at TEXT NOT NULL DEFAULT (datetime('now')),  -- first copied
+  last_copied_at TEXT,                  -- copied again, when the website went back to it
   UNIQUE (file_id, sha256)
 );
 

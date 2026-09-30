@@ -174,7 +174,7 @@ export const GUIDES = [
       'The check runs early each morning. It reads the website’s sitemap and every page on it, and copies up to 12 new or changed files a run; the rest follow each hour until all are copied.',
       '**Not copied yet** means the file shows from the website until it is copied. **Copy failed** is tried again at the next check.',
       'A file the website no longer uses moves to **No longer on the website** — its copy stays here. Nothing here changes the website.',
-      'Files over 25 MB and SVG drawings are not copied; open those on the website.',
+      'Files over 25 MB show **Too large to copy**: open those on the website. SVG drawings (small icons and line art) are left out, as they can carry code.',
     ],
   },
   {
