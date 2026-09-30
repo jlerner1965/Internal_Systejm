@@ -1,0 +1,33 @@
+// The passwords nobody may choose (WP-6): the ones every list of leaked
+// passwords begins with, the seasonal and keyboard patterns, and words that
+// belong to this company. Compared in lower case.
+export const COMMON_PASSWORDS = new Set([
+  '123456', 'password', '12345678', 'qwerty', '123456789', '12345', '1234', '111111', '1234567', 'dragon', '123123',
+  'baseball', 'abc123', 'football', 'monkey', 'letmein', 'shadow', 'master', '666666', 'qwertyuiop', '123321',
+  'mustang', '1234567890', 'michael', '654321', 'superman', '1qaz2wsx', '7777777', '121212', '000000', 'qazwsx',
+  '123qwe', 'killer', 'trustno1', 'jordan', 'jennifer', 'zxcvbnm', 'asdfgh', 'hunter', 'buster', 'soccer', 'harley',
+  'batman', 'andrew', 'tigger', 'sunshine', 'iloveyou', '2000', 'charlie', 'robert', 'thomas', 'hockey', 'ranger',
+  'daniel', 'starwars', 'klaster', '112233', 'george', 'computer', 'michelle', 'jessica', 'pepper', '1111', 'zxcvbn',
+  '555555', '11111111', '131313', 'freedom', '777777', 'pass', 'maggie', '159753', 'aaaaaa', 'ginger', 'princess',
+  'joshua', 'cheese', 'amanda', 'summer', 'love', 'ashley', 'nicole', 'chelsea', 'biteme', 'matthew', 'access',
+  'yankees', '987654321', 'dallas', 'austin', 'thunder', 'taylor', 'matrix', 'mobilemail', 'mom', 'monitor',
+  'monitoring', 'montana', 'moon', 'moscow', 'password1', 'password123', 'password1234', 'welcome', 'welcome1',
+  'welcome123', 'admin', 'admin123', 'administrator', 'letmein1', 'qwerty123', 'qwerty1234', 'abc12345', '1q2w3e4r',
+  '1q2w3e4r5t', '1q2w3e4r5t6y', 'zaq12wsx', 'passw0rd', 'p@ssw0rd', 'p@ssword', 'secret', 'whatever', 'hello',
+  'hello123', 'changeme', 'test', 'test123', 'testing', 'guest', 'root', 'toor', 'love123', 'iloveyou1', '123abc',
+  'asdfghjkl', 'asdf1234', 'qwer1234', '1234qwer', 'samsung', 'google', 'facebook', 'internet', 'cookie',
+  'chocolate', 'flower', 'purple', 'orange', 'banana', 'yellow', 'silver', 'golden', 'diamond', 'hannah', 'pokemon',
+  'naruto', 'minecraft', 'fortnite', 'liverpool', 'arsenal', 'chelsea1', 'football1', 'baseball1', 'basketball',
+  'jordan23', 'michael1', 'nothing', 'ncc1701', 'corvette', 'ferrari', 'porsche', 'mercedes', 'bigdog', 'cowboy',
+  'hunter1', 'master1', 'shadow1', 'dragon1', 'monkey1', 'sunshine1', 'princess1', 'abcd1234', 'abcdefgh',
+  'abcdefg123', '11223344', '12341234', '12121212', '1234512345', '0987654321', 'qwertyui', 'qwerty12', 'asdfasdf',
+  'zxczxc123', 'passwords', 'password!', 'password12', 'password2024', 'password2025', 'password2026', 'summer2026',
+  'winter2026', 'spring2026', 'autumn2026', 'january', 'february', 'march', 'april', 'june', 'july', 'august',
+  'september', 'october', 'november', 'december', 'aragocor', 'aragocor1', 'aragocor123', 'aragocor2026',
+  'aragonite', 'minerals', 'stockton', 'california', 'sample', 'invoice', 'welcome2026', 'letmein123', 'trustno1!',
+  'secret123', 'default', 'temp', 'temp123', 'temporary', 'user', 'user123', 'login', 'login123', 'admin1234',
+  'adminadmin', 'rootroot', 'superuser', 'system', 'sysadmin', 'manager', 'manager1', 'staff', 'staff123', 'office',
+  'office123', 'company', 'company1', 'business1', 'finance1', 'sales123', 'marketing1', 'iloveyou123',
+  'sunshine123', 'princess123', 'football123', 'baseball123', 'dragon123', 'monkey123', 'qwertyuiop123', '1qazxsw2',
+  '1qaz@wsx', 'zaq1xsw2', '!qaz2wsx', 'qazwsxedc', 'qweasdzxc',
+]);

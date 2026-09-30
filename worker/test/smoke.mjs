@@ -1208,6 +1208,61 @@ const elsewhere = await rawFetch('POST', '/api/auth/login', { 'Content-Type': 'a
   JSON.stringify({ username: 'andrew', password: 'andrew123' }));
 assert.equal(elsewhere.status, 200, 'a guesser elsewhere does not lock the owner out');
 
+// WP-6: the account counter across addresses; IPv6 by its /64; the hourly
+// prune; an unknown name costs the same; the password rules; the rehash.
+{
+  const attempt = (ip, username, password) => rawFetch('POST', '/api/auth/login', { 'Content-Type': 'application/json', 'cf-connecting-ip': ip }, JSON.stringify({ username, password }));
+  const { runWithEnv } = await import(path.join(workerDir, 'src/db.js'));
+  const { morningJob } = await import(path.join(workerDir, 'src/morning.js'));
+  // Rotating addresses buys nothing: twenty failures on one account from twenty addresses lock the account for an hour.
+  for (let i = 0; i < 20; i++) assert.equal((await attempt(`198.51.100.${10 + i}`, 'nick', `guess-${i}`)).status, 401);
+  const locked = await attempt('203.0.113.200', 'nick', 'nick123');
+  assert.equal(locked.status, 429);
+  assert.match((await locked.json()).error, /Too many attempts on this account. Try again in an hour or ask an admin/);
+  assert.equal(raw.prepare(`SELECT count FROM login_attempts WHERE key = 'user|nick'`).get().count, 20, 'counted per account');
+  // The hourly job prunes what no window counts any more; the account is free again.
+  raw.prepare(`UPDATE login_attempts SET first_at = ? WHERE key = 'user|nick'`).run(Date.now() - 2 * 3600 * 1000);
+  await runWithEnv(env, () => morningJob(3));
+  assert.equal(raw.prepare(`SELECT COUNT(*) c FROM login_attempts WHERE key = 'user|nick'`).get().c, 0, 'pruned by the hourly job, not on every failure');
+  assert.equal((await attempt('203.0.113.200', 'nick', 'nick123')).status, 200);
+  // One machine has billions of IPv6 addresses: its /64 is one address here.
+  for (let i = 0; i < 8; i++) assert.equal((await attempt(`2001:db8:1:2:${i}:abcd:1:1`, 'shane', 'wrong-password')).status, 401);
+  assert.equal((await attempt('2001:DB8:1:2::9999', 'shane', 'shane123')).status, 429, 'the same /64, however written');
+  assert.equal(raw.prepare(`SELECT count FROM login_attempts WHERE key = '2001:db8:1:2::/64|shane'`).get().count, 8);
+  assert.equal((await attempt('2001:db8:1:3::1', 'shane', 'shane123')).status, 200, 'a different /64 is a different address');
+  // An unknown name gets the same answer as a wrong password (and, in the code, the same PBKDF2 work).
+  const unknown = await attempt('203.0.113.201', 'nobody-here', 'whatever-password');
+  assert.equal(unknown.status, 401);
+  assert.equal((await unknown.json()).error, 'Invalid username or password');
+  // The password rules: 12 characters, not a common one, not the username. Set ones keep working until changed.
+  const andrewHash = raw.prepare(`SELECT password_hash FROM users WHERE username = 'andrew'`).get().password_hash;
+  const change = (body) => call('POST', '/api/auth/change-password', { cookie: andrew, body });
+  assert.match((await change({ current_password: 'andrew123', new_password: 'short-one11' })).data.error, /at least 12 characters/);
+  assert.match((await change({ current_password: 'andrew123', new_password: 'Password1234' })).data.error, /common passwords/);
+  assert.match((await change({ current_password: 'andrew123', new_password: 'my-Andrew-secret-1' })).data.error, /not contain your username/);
+  assert.equal((await change({ current_password: 'andrew123', new_password: 'correct horse battery' })).status, 200);
+  assert.equal((await change({ current_password: 'correct horse battery', new_password: 'andrew123' })).status, 400, 'the old 8-character rule is gone');
+  raw.prepare(`UPDATE users SET password_hash = ? WHERE username = 'andrew'`).run(andrewHash); // back to the seed password for the rest of the run
+  const weak = await call('POST', '/api/users', { cookie: adminC, body: { username: 'temp.user', full_name: 'Temp User', role: 'staff', password: 'temp.user-is-me' } });
+  assert.equal(weak.status, 400, JSON.stringify(weak.data));
+  assert.match(weak.data.error, /username/);
+  const madeUser = await call('POST', '/api/users', { cookie: adminC, body: { username: 'temp.user', full_name: 'Temp User', role: 'staff', password: 'a fine long passphrase' } });
+  assert.equal(madeUser.status, 201, JSON.stringify(madeUser.data));
+  assert.match((await call('PUT', `/api/users/${madeUser.data.id}/password`, { cookie: adminC, body: { password: 'welcome123' } })).data.error, /at least 12/);
+  assert.match((await call('PUT', `/api/users/${madeUser.data.id}/password`, { cookie: adminC, body: { password: 'password1234' } })).data.error, /common passwords/);
+  assert.equal((await call('PUT', `/api/users/${madeUser.data.id}/password`, { cookie: adminC, body: { password: 'another fine passphrase' } })).status, 200);
+  // Hashes are made with the configured rounds, and an older hash is replaced on the next sign-in.
+  assert.match(raw.prepare(`SELECT password_hash FROM users WHERE id = ?`).get(madeUser.data.id).password_hash, /^pbkdf2:100000:/);
+  const { pbkdf2Sync, randomBytes } = await import('node:crypto');
+  const salt = randomBytes(16);
+  const oldHash = `pbkdf2:40000:${salt.toString('hex')}:${pbkdf2Sync('another fine passphrase', salt, 40000, 32, 'sha256').toString('hex')}`;
+  raw.prepare(`UPDATE users SET password_hash = ? WHERE id = ?`).run(oldHash, madeUser.data.id);
+  assert.equal((await attempt('203.0.113.202', 'temp.user', 'another fine passphrase')).status, 200, 'an older hash still signs in');
+  assert.match(raw.prepare(`SELECT password_hash FROM users WHERE id = ?`).get(madeUser.data.id).password_hash, /^pbkdf2:100000:/, 'and is replaced with the configured rounds');
+  assert.equal((await attempt('203.0.113.202', 'temp.user', 'another fine passphrase')).status, 200, 'the new hash works too');
+  assert.match(raw.prepare(`SELECT password_hash FROM users WHERE username = 'shane'`).get().password_hash, /^pbkdf2:100000:/, 'the demo hashes were replaced at their first sign-in');
+}
+
 // Writes come from this app's own pages only, as JSON.
 const expenseJson = JSON.stringify({ date: '2031-08-05', vendor: 'Crossing', category: 'Other Operating', amount: 10, purpose: 'x', site_code: 'CA-STK-01' });
 const asForm = await rawFetch('POST', '/api/expenses', { Cookie: andrew, 'Content-Type': 'text/plain' }, expenseJson);

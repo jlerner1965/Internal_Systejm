@@ -1,12 +1,21 @@
 // Auth for the Workers runtime: PBKDF2-SHA256 password hashes and HS256
 // session tokens via WebCrypto. Hash format: pbkdf2:<iterations>:<salt>:<hash>.
-// Iterations are capped well below OWASP's server guidance because Workers
-// free-plan CPU budget is ~10 ms/request; the login rate-limiter, per-account
-// lockout behavior, and 6-known-users threat model carry the difference.
+// The iteration count comes from PBKDF2_ITERATIONS (wrangler.toml [vars]),
+// 100,000 by default, the most Workers allows (WP-6; the Workers Paid plan's
+// CPU allowance covers it). A hash made with fewer is verified as it is and
+// replaced on the next successful sign-in.
 import { get, currentEnv } from './db.js';
 import { ApiError } from './services.js';
+import { COMMON_PASSWORDS } from './common-passwords.js';
 
-const ITERATIONS = 40000;
+const DEFAULT_ITERATIONS = 100000;
+const MAX_ITERATIONS = 100000; // Workers refuses more
+export function configuredIterations() {
+  let env = null;
+  try { env = currentEnv(); } catch { env = null; }
+  const n = Number(env?.PBKDF2_ITERATIONS);
+  return Number.isInteger(n) && n >= 10000 && n <= MAX_ITERATIONS ? n : DEFAULT_ITERATIONS;
+}
 const enc = new TextEncoder();
 
 const toHex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -29,9 +38,38 @@ async function pbkdf2(password, salt, iterations) {
 }
 
 export async function hashPassword(password) {
+  const iterations = configuredIterations();
   const salt = crypto.getRandomValues(new Uint8Array(16));
-  const bits = await pbkdf2(password, salt, ITERATIONS);
-  return `pbkdf2:${ITERATIONS}:${toHex(salt)}:${toHex(bits)}`;
+  const bits = await pbkdf2(password, salt, iterations);
+  return `pbkdf2:${iterations}:${toHex(salt)}:${toHex(bits)}`;
+}
+
+/** The iteration count a stored hash was made with (0 if unreadable). */
+export const hashIterations = (stored) => {
+  const n = Number(String(stored).split(':')[1]);
+  return Number.isInteger(n) ? n : 0;
+};
+
+// A password check that goes nowhere, costing what a real one costs: run for
+// an unknown or inactive username, so how long a sign-in takes says nothing
+// about which usernames exist.
+const DUMMY_SALT = fromHex('a11ce0f0dd0c0ffeeba5eba11deadbee');
+export async function burnPasswordCheck(password) {
+  await pbkdf2(String(password), DUMMY_SALT, configuredIterations());
+}
+
+/**
+ * Why a password may not be chosen, or null: at least 12 characters, not on
+ * the common list, not containing the username (WP-6). Passwords already set
+ * keep working until changed.
+ */
+export const MIN_PASSWORD_LENGTH = 12;
+export function passwordProblem(password, username) {
+  if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) return `Password must be at least ${MIN_PASSWORD_LENGTH} characters`;
+  if (COMMON_PASSWORDS.has(password.toLowerCase())) return 'That password is on every list of common passwords — choose another';
+  const name = String(username || '').trim().toLowerCase();
+  if (name.length >= 3 && password.toLowerCase().includes(name)) return 'Password must not contain your username';
+  return null;
 }
 
 export async function verifyPassword(password, stored) {

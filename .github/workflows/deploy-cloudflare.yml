@@ -222,6 +222,12 @@ jobs:
           fi
 
       - name: Verify
+        env:
+          # Once Cloudflare Access fronts the app (WP-6, "Needs James"), the
+          # probes carry its service token; until the secrets exist they go
+          # as before. Actions masks both in the log.
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
           # The address comes from wrangler.toml, never from a URL found in a log.
           URL=$(sed -nE 's/^APP_URL *= *"([^"]+)".*/\1/p' wrangler.toml | head -n 1)
@@ -229,11 +235,16 @@ jobs:
             echo "::error title=Verify::APP_URL is not set in wrangler.toml"
             exit 1
           fi
+          ACCESS=()
+          if [ -n "$CF_ACCESS_CLIENT_ID" ] && [ -n "$CF_ACCESS_CLIENT_SECRET" ]; then
+            ACCESS=(-H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET")
+            echo "Verify: the probes carry the Cloudflare Access service token"
+          fi
           # 1. Wait, up to 2 minutes, until /api/health reports this commit
           #    with the database reachable.
           HEALTH=''
           for i in $(seq 1 24); do
-            HEALTH=$(curl -sS --max-time 10 "$URL/api/health" || true)
+            HEALTH=$(curl -sS --max-time 10 "${ACCESS[@]}" "$URL/api/health" || true)
             if printf '%s' "$HEALTH" | GIT_SHA="$GITHUB_SHA" node -e '
               let d = ""; process.stdin.on("data", (c) => d += c).on("end", () => {
                 try { const j = JSON.parse(d); process.exit(j.ok === true && j.db === true && j.sha === process.env.GIT_SHA ? 0 : 1); }
@@ -252,14 +263,14 @@ jobs:
           #    wrong password must get the clean 401 (routing, the D1 lookup,
           #    PBKDF2 within the CPU budget). Never a real account: a per-user
           #    limit on failures would lock it and fail good deploys.
-          LOGIN=$(curl -sS --max-time 20 -X POST "$URL/api/auth/login" -H 'Content-Type: application/json' \
+          LOGIN=$(curl -sS --max-time 20 "${ACCESS[@]}" -X POST "$URL/api/auth/login" -H 'Content-Type: application/json' \
                     -d "{\"username\":\"verify-probe-$GITHUB_RUN_ID\",\"password\":\"definitely-not-a-password\"}" || true)
           if ! printf '%s' "$LOGIN" | grep -q 'Invalid username or password'; then
             echo "::error title=Verify::the login probe did not get the clean 401 (answer: ${LOGIN:0:200})"
             exit 1
           fi
           # 3. The page shell.
-          SHELL_HEAD=$(curl -sS --max-time 20 "$URL/" | head -c 200 || true)
+          SHELL_HEAD=$(curl -sS --max-time 20 "${ACCESS[@]}" "$URL/" | head -c 200 || true)
           if ! printf '%s' "$SHELL_HEAD" | grep -qi '<!doctype html>'; then
             echo "::error title=Verify::the page shell did not answer with <!doctype html>"
             exit 1
