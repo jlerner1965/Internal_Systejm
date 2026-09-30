@@ -4,6 +4,7 @@ import { requireRole } from '../auth.js';
 import { badReq, isStr, isPos, isDate, isId, today, addDays, businessDate, readBody, billingAddress } from '../validate.js';
 import * as svc from '../services.js';
 import * as notify from '../notify.js';
+import * as deletion from '../deletion.js';
 
 // Samples program: sales steps (request, follow-ups, close) are open to every
 // signed-in user; approve/reject and pull/ship are manager+ — the operations
@@ -419,15 +420,11 @@ router.post('/:id/followups', async (c) => {
   return c.json(await detail(id));
 });
 
+// An admin deletes a sample whatever its status; a copy of it, its COAs and
+// follow-ups is kept in deleted_records (deletion.js).
 router.delete('/:id', requireRole('admin'), async (c) => {
-  const id = Number(c.req.param('id'));
-  const sample = await get('SELECT * FROM samples WHERE id = ?', id);
-  if (!sample) return c.json({ error: 'Sample not found' }, 404);
-  if (['pulled', 'shipped', 'closed'].includes(sample.status)) {
-    return c.json({ error: 'A pulled sample is part of the record — close it with an outcome instead of deleting it' }, 409);
-  }
-  await run('DELETE FROM samples WHERE id = ?', id); // documents & follow-ups cascade
-  return c.json({ ok: true });
+  const b = await c.req.json().catch(() => ({}));
+  return c.json({ ok: true, ...(await deletion.remove('sample', Number(c.req.param('id')), c.get('user').id, b?.reason)) });
 });
 
 export default router;

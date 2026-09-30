@@ -12,6 +12,7 @@ import { DocumentDetail } from './Documents.jsx';
 import EmailDocument from '../components/EmailDocument.jsx';
 import { WinLoss } from '../components/SalesInsights.jsx';
 import { fmtDate, fmtMoney, todayISO, personName } from '../format.js';
+import { DeleteRecord } from '../components/DeleteRecord.jsx';
 
 const QuoteBuilder = lazy(() => import('../components/QuoteBuilder.jsx'));
 
@@ -229,6 +230,13 @@ export default function Quotes() {
                     )}
                     {can('manager') && x.outcome && (x.state === 'accepted' || x.state === 'declined') && !x.converted_to_number && (
                       <button className="btn small ghost" title="Take the answer back" onClick={() => act(`/documents/${x.id}/outcome`, 'DELETE')}>Undo</button>
+                    )}
+                    {can('admin') && (
+                      <DeleteRecord
+                        small path={`/documents/${x.id}`} label={x.doc_number || 'this draft quote'}
+                        what={`The quote, whatever its state, with the customer’s answer and its emails.${x.converted_to_number ? ` Invoice ${x.converted_to_number} raised from it stays.` : ''}`}
+                        onDeleted={reload}
+                      />
                     )}
                   </td>
                 </tr>

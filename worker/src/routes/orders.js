@@ -3,6 +3,7 @@ import { get, all, run, batch, N } from '../db.js';
 import { requireRole } from '../auth.js';
 import { badReq, isStr, isPos, isNonNeg, isDate, isId, today, addDays, readBody } from '../validate.js';
 import * as svc from '../services.js';
+import * as deletion from '../deletion.js';
 
 const router = new Hono();
 
@@ -125,21 +126,26 @@ router.post('/:id/invoice', requireRole('manager'), async (c) => {
   return c.json({ invoice_id: invoiceId }, 201);
 });
 
+// A manager deletes a draft or cancelled order with nothing raised from it;
+// an admin deletes any order (what was raised from it stays, and lets go of
+// it). Either way a copy is kept in deleted_records (deletion.js).
 router.delete('/:id', requireRole('manager'), async (c) => {
   const id = Number(c.req.param('id'));
   const order = await get('SELECT * FROM orders WHERE id = ?', id);
   if (!order) return c.json({ error: 'Order not found' }, 404);
-  if (!['draft', 'cancelled'].includes(order.status)) {
-    return c.json({ error: 'Only draft or cancelled orders can be deleted' }, 409);
+  if (c.get('user').role !== 'admin') {
+    if (!['draft', 'cancelled'].includes(order.status)) {
+      return c.json({ error: 'Only draft or cancelled orders can be deleted' }, 409);
+    }
+    if (await get('SELECT id FROM invoices WHERE order_id = ?', id)) {
+      return c.json({ error: 'Cannot delete: order has an invoice' }, 409);
+    }
+    if (await get('SELECT id FROM shipments WHERE order_id = ?', id)) {
+      return c.json({ error: 'Cannot delete: order has shipments' }, 409);
+    }
   }
-  if (await get('SELECT id FROM invoices WHERE order_id = ?', id)) {
-    return c.json({ error: 'Cannot delete: order has an invoice' }, 409);
-  }
-  if (await get('SELECT id FROM shipments WHERE order_id = ?', id)) {
-    return c.json({ error: 'Cannot delete: order has shipments' }, 409);
-  }
-  await run('DELETE FROM orders WHERE id = ?', id);
-  return c.json({ ok: true });
+  const b = await c.req.json().catch(() => ({}));
+  return c.json({ ok: true, ...(await deletion.remove('order', id, c.get('user').id, b?.reason)) });
 });
 
 export default router;

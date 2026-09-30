@@ -18,19 +18,8 @@ export class ApiError extends Error {
 const round1 = (x) => Math.round(x * 10) / 10;
 export { round2, LINE_TOTAL, INVOICE_TOTAL, INVOICE_PAID, CENT_TOLERANCE } from './money.js';
 
-// ---- document numbering: ORD-2026-0001, INV-2026-0001, … --------------------
-export async function nextDocNumber(prefix, table, column, dateStr) {
-  const year = String(dateStr).slice(0, 4);
-  const row = await get(
-    `SELECT MAX(CAST(substr(${column}, -4) AS INTEGER)) AS maxSeq FROM ${table} WHERE ${column} LIKE ?`,
-    `${prefix}-${year}-%`
-  );
-  const seq = (row?.maxSeq || 0) + 1;
-  return `${prefix}-${year}-${String(seq).padStart(4, '0')}`;
-}
-
 // ---- numbers that are never reused (WP-4b, DATA-5) ---------------------------
-// INV, EXP and SMP numbers come from doc_sequences, the counter the documents
+// ORD-2026-0001, INV-2026-0001, … INV, EXP, SMP, ORD and SHP numbers come from doc_sequences, the counter the documents
 // module already keeps, not from "highest so far + 1": a voided invoice, or a
 // deleted expense or sample, never hands its number to the next one, and a
 // customer can never hold two different documents with one number. The counter
@@ -69,6 +58,16 @@ async function allocateNumber({ key, year, table, column, prefix }) {
 export const nextInvoiceNumber = (dateStr) => {
   const year = String(dateStr).slice(0, 4);
   return allocateNumber({ key: 'invoice', year: Number(year), table: 'invoices', column: 'invoice_number', prefix: `INV-${year}-` });
+};
+// Orders and shipments too, now that an admin can delete any of them: a
+// deleted order's number is not handed to the next one.
+export const nextOrderNumber = (dateStr) => {
+  const year = String(dateStr).slice(0, 4);
+  return allocateNumber({ key: 'order', year: Number(year), table: 'orders', column: 'order_number', prefix: `ORD-${year}-` });
+};
+export const nextShipmentNumber = (dateStr) => {
+  const year = String(dateStr).slice(0, 4);
+  return allocateNumber({ key: 'shipment', year: Number(year), table: 'shipments', column: 'shipment_number', prefix: `SHP-${year}-` });
 };
 export const nextExpenseNumber = (dateStr) => {
   const year = String(dateStr).slice(0, 4);
@@ -184,7 +183,7 @@ export async function deleteProduction(id) {
 // ---- orders -----------------------------------------------------------------
 export async function createOrder({ customer_id, warehouse_id, order_date, notes, items }, userId) {
   return withDocNumberRetry(async () => {
-    const number = await nextDocNumber('ORD', 'orders', 'order_number', order_date);
+    const number = await nextOrderNumber(order_date);
     const r = await run(
       `INSERT INTO orders (order_number, customer_id, warehouse_id, order_date, notes, created_by)
        VALUES (?, ?, ?, ?, ?, ?)`,
@@ -348,7 +347,7 @@ export async function createShipment(s, userId) {
     origin_warehouse_id = origin_warehouse_id || order.warehouse_id;
   }
   return withDocNumberRetry(async () => {
-    const number = await nextDocNumber('SHP', 'shipments', 'shipment_number', s.scheduled_date);
+    const number = await nextShipmentNumber(s.scheduled_date);
     const r = await run(
       `INSERT INTO shipments (shipment_number, order_id, customer_id, origin_warehouse_id, destination, carrier, equipment_id, scheduled_date, tonnage, notes, created_by)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

@@ -3,6 +3,7 @@ import { get, all, batch, N } from '../db.js';
 import { requireRole } from '../auth.js';
 import { badReq, isStr, isPos, isNonNeg, isDate, isId, today, readBody } from '../validate.js';
 import * as svc from '../services.js';
+import * as deletion from '../deletion.js';
 
 const router = new Hono();
 
@@ -97,7 +98,15 @@ router.delete('/:id/payments/:paymentId', requireRole('manager'), async (c) => {
   return c.json({ ok: true });
 });
 
-// Void is the only way out of an invoice: there is no delete (WP-4b, DATA-5),
+// An admin can delete an invoice outright, payments and all (James, 30 Sep
+// 2026): a copy is kept in deleted_records, its PDF stays in Documents, and
+// its number is never given again (the counter does not go back).
+router.delete('/:id', requireRole('admin'), async (c) => {
+  const b = await c.req.json().catch(() => ({}));
+  return c.json({ ok: true, ...(await deletion.remove('invoice', Number(c.req.param('id')), c.get('user').id, b?.reason)) });
+});
+
+// For everyone else, void is the only way out of an invoice (WP-4b, DATA-5),
 // so a number, once given, is never given again. Voiding the invoice voids its
 // documents with it, in the same batch (DATA-4): the PDF a customer was sent
 // cannot stay live, or be emailed, for an invoice that no longer stands, and a

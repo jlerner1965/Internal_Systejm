@@ -6,6 +6,7 @@ import { useLoad, PageHeader, Modal, Field, SelectInput, StatusBadge, Badge, Emp
 import { Collaboration } from '../components/hub.jsx';
 import { fmtMoney, fmtNum, fmtDate, todayISO } from '../format.js';
 import Attachments from '../components/Attachments.jsx';
+import { DeleteRecord } from '../components/DeleteRecord.jsx';
 // @react-pdf/renderer is ~1.2 MB and only matters once someone actually
 // generates a document, so it is split out of the main bundle.
 const InvoiceDocument = lazy(() => import('../components/InvoiceDocument.jsx'));
@@ -219,6 +220,15 @@ function InvoiceDetail({ invoiceId, onClose, onChanged }) {
       )}
       {actionError && !can('manager') && <div className="form-error">{actionError}</div>}
       <Collaboration entityType="invoice" entityId={invoiceId} />
+      {can('admin') && (
+        <div className="delete-row">
+          <DeleteRecord
+            inline path={`/invoices/${inv.id}`} label={inv.invoice_number}
+            what={`The invoice, whatever its status (${inv.status}), with its lines${inv.payments.length ? `, its ${inv.payments.length} recorded payment${inv.payments.length === 1 ? '' : 's'}` : ''} and attached files. Its PDF goes void. To take it off the books but keep the record, use Void instead.`}
+            onDeleted={() => { onChanged(); onClose(); }}
+          />
+        </div>
+      )}
     </Modal>
   );
 }

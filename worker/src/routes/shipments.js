@@ -3,6 +3,7 @@ import { get, all, run, N } from '../db.js';
 import { requireRole } from '../auth.js';
 import { badReq, isStr, isPos, isDate, isId, today, readBody } from '../validate.js';
 import * as svc from '../services.js';
+import * as deletion from '../deletion.js';
 
 const router = new Hono();
 
@@ -84,15 +85,17 @@ router.post('/:id/status', async (c) => {
   return c.json(await get(`${LIST_SQL} WHERE s.id = ?`, id));
 });
 
+// A manager deletes a scheduled or cancelled shipment; an admin, any. Either
+// way a copy is kept in deleted_records (deletion.js).
 router.delete('/:id', requireRole('manager'), async (c) => {
   const id = Number(c.req.param('id'));
   const shipment = await get('SELECT * FROM shipments WHERE id = ?', id);
   if (!shipment) return c.json({ error: 'Shipment not found' }, 404);
-  if (!['scheduled', 'cancelled'].includes(shipment.status)) {
+  if (c.get('user').role !== 'admin' && !['scheduled', 'cancelled'].includes(shipment.status)) {
     return c.json({ error: 'Only scheduled or cancelled shipments can be deleted' }, 409);
   }
-  await run('DELETE FROM shipments WHERE id = ?', id);
-  return c.json({ ok: true });
+  const b = await c.req.json().catch(() => ({}));
+  return c.json({ ok: true, ...(await deletion.remove('shipment', id, c.get('user').id, b?.reason)) });
 });
 
 export default router;

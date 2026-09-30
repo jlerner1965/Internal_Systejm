@@ -1084,7 +1084,7 @@ assert.equal(raw.prepare('SELECT status FROM invoices WHERE id = ?').get(payInv.
   assert.equal(docAlone.status, 409, JSON.stringify(docAlone.data));
   assert.match(docAlone.data.error, /Void the invoice itself/);
   assert.equal(raw.prepare('SELECT status FROM documents WHERE id = ?').get(first.data.document.id).status, 'issued');
-  assert.equal((await call('DELETE', `/api/invoices/${first.data.invoice_id}`, { cookie: shane })).status, 404, 'there is no delete');
+  assert.equal((await call('DELETE', `/api/invoices/${first.data.invoice_id}`, { cookie: shane })).status, 403, 'a manager voids; only an admin deletes');
   const voided = await call('POST', `/api/invoices/${first.data.invoice_id}/void`, { cookie: shane });
   assert.equal(voided.status, 200, JSON.stringify(voided.data));
   assert.equal(voided.data.status, 'void');
@@ -3550,6 +3550,170 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     delete env.WEBSITE_URL;
     raw.prepare(`UPDATE job_runs SET finished_at = datetime('now', '-2 days') WHERE ok = 0`).run();
   }
+}
+
+// ---- Deleting anything (an admin), a copy of everything kept ---------------------
+// James, 30 Sep 2026: samples, orders, shipments, invoices, quotes and other
+// documents can be deleted whatever their status — by an admin. Each goes to
+// deleted_records first, with what went with it; files held in the database
+// are copied to R2; what pointed at it stays and lets go; numbers are never
+// handed out again.
+{
+  const QUERY_CAP = 45;
+  const logOf = (kind, id) => raw.prepare('SELECT * FROM deleted_records WHERE kind = ? AND record_id = ? ORDER BY id DESC LIMIT 1').get(kind, id);
+  const one = (sql, ...p) => raw.prepare(sql).get(...p);
+  const count = (sql, ...p) => raw.prepare(sql).get(...p).c;
+  const del = (path, cookie, reason) => call('DELETE', path, { cookie, body: reason === undefined ? undefined : { reason } });
+
+  // A shipped sample, with its COA, a follow-up, a discussion, a task and an inbox line.
+  const shipped = one(`SELECT s.id, s.sample_no, s.status FROM samples s WHERE s.status IN ('shipped', 'closed')
+                        AND EXISTS (SELECT 1 FROM sample_documents d WHERE d.sample_id = s.id) ORDER BY s.id LIMIT 1`);
+  assert.ok(shipped, 'a shipped sample with a COA to delete');
+  const coa = one('SELECT id, filename, data FROM sample_documents WHERE sample_id = ? LIMIT 1', shipped.id);
+  const shaneId = one(`SELECT id FROM users WHERE username = 'shane'`).id;
+  raw.prepare(`INSERT INTO sample_followups (sample_id, date, method, summary, created_by) VALUES (?, '2031-01-02', 'call', 'Liked it', ?)`).run(shipped.id, shaneId);
+  raw.prepare(`INSERT INTO comments (entity_type, entity_id, author_id, body) VALUES ('sample', ?, ?, 'Ship it Tuesday')`).run(shipped.id, shaneId);
+  const task = raw.prepare(`INSERT INTO tasks (title, assignee_id, entity_type, entity_id, created_by) VALUES ('Call them about the sample', ?, 'sample', ?, ?)`).run(shaneId, shipped.id, shaneId).lastInsertRowid;
+  raw.prepare(`INSERT INTO inbox_items (user_id, kind, title, entity_type, entity_id) VALUES (?, 'mention', 'About the sample', 'sample', ?)`).run(shaneId, shipped.id);
+  assert.equal((await del(`/api/samples/${shipped.id}`, shane)).status, 403, 'a manager cannot');
+  assert.equal((await del(`/api/samples/${shipped.id}`, andrew)).status, 403, 'nor staff');
+  const gone = await del(`/api/samples/${shipped.id}`, adminC, 'Entered twice');
+  assert.equal(gone.status, 200, JSON.stringify(gone.data));
+  assert.ok(gone.queries <= QUERY_CAP, `deleting a sample took ${gone.queries} queries`);
+  assert.equal(gone.data.label, shipped.sample_no);
+  assert.equal(count('SELECT COUNT(*) c FROM samples WHERE id = ?', shipped.id), 0);
+  assert.equal(count('SELECT COUNT(*) c FROM sample_documents WHERE sample_id = ?', shipped.id), 0, 'its COAs went with it');
+  assert.equal(count(`SELECT COUNT(*) c FROM comments WHERE entity_type = 'sample' AND entity_id = ?`, shipped.id), 0, 'and its discussion');
+  assert.equal(count(`SELECT COUNT(*) c FROM inbox_items WHERE entity_type = 'sample' AND entity_id = ?`, shipped.id), 0);
+  assert.deepEqual({ ...one('SELECT entity_type, entity_id FROM tasks WHERE id = ?', task) }, { entity_type: null, entity_id: null }, 'the task stays, let go');
+  const sampleLog = logOf('sample', shipped.id);
+  assert.deepEqual([sampleLog.label, sampleLog.status, sampleLog.reason, sampleLog.deleted_by], [shipped.sample_no, shipped.status, 'Entered twice', one(`SELECT id FROM users WHERE username = 'admin'`).id]);
+  const sampleCopy = JSON.parse(sampleLog.snapshot);
+  assert.equal(sampleCopy.samples.id, shipped.id);
+  assert.equal(sampleCopy.sample_followups.at(-1).summary, 'Liked it');
+  assert.equal(sampleCopy.comments[0].body, 'Ship it Tuesday');
+  assert.equal(sampleCopy.tasks_unlinked[0].id, Number(task));
+  const keptCoa = sampleCopy.sample_documents.find((d) => d.id === coa.id);
+  assert.ok(!('data' in keptCoa), 'no bytes in the log');
+  assert.deepEqual(objects.get(keptCoa.data_r2_key).bytes, Buffer.from(coa.data), 'the COA itself, in R2');
+  // Its number is never given again.
+  const nextSample = await call('POST', '/api/samples', { cookie: andrew, body: { customer_id: geo.id, mineral_id: bulk.id, quantity_lb: 10, purpose: 'After a deletion' } });
+  assert.equal(nextSample.status, 201, JSON.stringify(nextSample.data));
+  assert.notEqual(nextSample.data.sample_no, shipped.sample_no);
+  assert.equal((await del(`/api/samples/${shipped.id}`, adminC)).status, 404, 'deleted already');
+
+  // An order with an invoice and a shipment raised from it: both stay, and let go.
+  const sold = one(`SELECT o.id, o.order_number, o.status FROM orders o WHERE EXISTS (SELECT 1 FROM invoices i WHERE i.order_id = o.id)
+                     AND o.status != 'draft' ORDER BY o.id LIMIT 1`);
+  assert.ok(sold, 'an order with an invoice');
+  const itsInvoice = one('SELECT id FROM invoices WHERE order_id = ? LIMIT 1', sold.id).id;
+  const itsShipment = raw.prepare(`INSERT INTO shipments (shipment_number, order_id, destination, status, scheduled_date) VALUES ('SHP-2031-9001', ?, 'Stockton', 'delivered', '2031-01-03')`).run(sold.id).lastInsertRowid;
+  const lines = count('SELECT COUNT(*) c FROM order_items WHERE order_id = ?', sold.id);
+  const refused = await del(`/api/orders/${sold.id}`, shane);
+  assert.equal(refused.status, 409, 'a manager: only a draft or cancelled order with nothing raised from it');
+  const orderGone = await del(`/api/orders/${sold.id}`, adminC);
+  assert.equal(orderGone.status, 200, JSON.stringify(orderGone.data));
+  assert.equal(count('SELECT COUNT(*) c FROM orders WHERE id = ?', sold.id), 0);
+  assert.equal(count('SELECT COUNT(*) c FROM order_items WHERE order_id = ?', sold.id), 0);
+  assert.deepEqual([one('SELECT order_id FROM invoices WHERE id = ?', itsInvoice).order_id, one('SELECT order_id FROM shipments WHERE id = ?', itsShipment).order_id], [null, null]);
+  const orderCopy = JSON.parse(logOf('order', sold.id).snapshot);
+  assert.equal(orderCopy.order_items.length, lines);
+  assert.deepEqual(orderCopy.invoices_unlinked.map((r) => r.id), [itsInvoice]);
+  const nextOrder = await call('POST', '/api/orders', { cookie: shane, body: { customer_id: geo.id, warehouse_id: plant.id, order_date: `${sold.order_number.slice(4, 8)}-06-01`, items: [{ mineral_id: bulk.id, quantity: 1, unit_price: 10 }] } });
+  assert.equal(nextOrder.status, 201, JSON.stringify(nextOrder.data));
+  assert.notEqual(nextOrder.data.order_number, sold.order_number, 'an order number is never reused');
+  // A manager still deletes a draft order, and it is kept in the log too.
+  const draftGone = await del(`/api/orders/${nextOrder.data.id}`, shane);
+  assert.equal(draftGone.status, 200, JSON.stringify(draftGone.data));
+  assert.ok(logOf('order', nextOrder.data.id));
+
+  // A delivered shipment: an admin's; a manager, only scheduled or cancelled.
+  assert.equal((await del(`/api/shipments/${itsShipment}`, shane)).status, 409);
+  assert.equal((await del(`/api/shipments/${itsShipment}`, adminC)).status, 200);
+  assert.equal(count('SELECT COUNT(*) c FROM shipments WHERE id = ?', itsShipment), 0);
+  assert.equal(logOf('shipment', itsShipment).label, 'SHP-2031-9001');
+
+  // An invoice with payments and an attached scan: all of it goes, the scan to
+  // R2 first; its PDF stays in Documents, let go; its number is never reused.
+  const paid = one(`SELECT i.id, i.invoice_number, i.issue_date FROM invoices i WHERE EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id = i.id) ORDER BY i.id LIMIT 1`);
+  assert.ok(paid, 'an invoice with a payment');
+  const scan = Buffer.from('%PDF-1.4 a scanned remittance');
+  const scanId = raw.prepare(`INSERT INTO attachments (parent_type, parent_id, filename, mime, size, data, uploaded_by) VALUES ('invoice', ?, 'remittance.pdf', 'application/pdf', ?, ?, ?)`).run(paid.id, scan.length, scan, shaneId).lastInsertRowid;
+  const brandVersion = one('SELECT MAX(version) AS v FROM brand_config').v;
+  const itsPdf = { id: raw.prepare(`INSERT INTO documents (doc_type, title, linked_type, linked_id, brand_version, status, created_by) VALUES ('invoice', 'Its PDF', 'invoice', ?, ?, 'issued', ?)`).run(paid.id, brandVersion, shaneId).lastInsertRowid };
+  raw.prepare(`INSERT INTO comments (entity_type, entity_id, author_id, body) VALUES ('invoice', ?, ?, 'Paid by wire')`).run(paid.id, shaneId);
+  const paymentCount = count('SELECT COUNT(*) c FROM payments WHERE invoice_id = ?', paid.id);
+  const invoiceGone = await del(`/api/invoices/${paid.id}`, adminC, 'Test invoice');
+  assert.equal(invoiceGone.status, 200, JSON.stringify(invoiceGone.data));
+  assert.ok(invoiceGone.queries <= QUERY_CAP, `deleting an invoice took ${invoiceGone.queries} queries`);
+  assert.equal(count('SELECT COUNT(*) c FROM invoices WHERE id = ?', paid.id), 0);
+  assert.equal(count('SELECT COUNT(*) c FROM payments WHERE invoice_id = ?', paid.id), 0);
+  assert.equal(count(`SELECT COUNT(*) c FROM attachments WHERE parent_type = 'invoice' AND parent_id = ?`, paid.id), 0);
+  const invoiceCopy = JSON.parse(logOf('invoice', paid.id).snapshot);
+  assert.equal(invoiceCopy.payments.length, paymentCount);
+  assert.deepEqual(objects.get(invoiceCopy.attachments.find((a) => a.id === Number(scanId)).data_r2_key).bytes, scan);
+  assert.equal(invoiceCopy.comments[0].body, 'Paid by wire');
+  assert.deepEqual({ ...one('SELECT status, void_reason, linked_type, linked_id FROM documents WHERE id = ?', itsPdf.id) },
+    { status: 'void', void_reason: `Invoice ${paid.invoice_number} deleted`, linked_type: 'invoice', linked_id: paid.id },
+    'its PDF goes void, as with a voided invoice, and keeps its place');
+  const { nextInvoiceNumber } = await import(path.join(workerDir, 'src/services.js'));
+  const { runWithEnv } = await import(path.join(workerDir, 'src/db.js'));
+  const nextInvoice = await runWithEnv(env, () => nextInvoiceNumber(paid.issue_date));
+  assert.notEqual(nextInvoice, paid.invoice_number, 'an invoice number is never reused');
+
+  // A quote raised into an invoice, and a file on an Assets shelf.
+  const quote = one(`SELECT d.id, d.doc_number FROM documents d WHERE d.doc_type = 'quote' AND EXISTS (SELECT 1 FROM invoices i WHERE i.quote_document_id = d.id) ORDER BY d.id LIMIT 1`);
+  assert.ok(quote, 'a quote raised into an invoice');
+  const raised = one('SELECT id FROM invoices WHERE quote_document_id = ?', quote.id).id;
+  assert.equal((await del(`/api/documents/${quote.id}`, shane)).status, 403);
+  const quoteGone = await del(`/api/documents/${quote.id}`, adminC);
+  assert.equal(quoteGone.status, 200, JSON.stringify(quoteGone.data));
+  assert.ok(quoteGone.queries <= QUERY_CAP, `deleting a document took ${quoteGone.queries} queries`);
+  assert.equal(quoteGone.data.label, quote.doc_number);
+  assert.equal(count('SELECT COUNT(*) c FROM documents WHERE id = ?', quote.id), 0);
+  assert.equal(count('SELECT COUNT(*) c FROM quote_outcomes WHERE document_id = ?', quote.id), 0);
+  assert.equal(one('SELECT quote_document_id FROM invoices WHERE id = ?', raised).quote_document_id, null, 'the invoice stays, let go');
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4520000000049454e44ae426082', 'hex');
+  const added = await call('POST', '/api/locker/files', { cookie: andrew, body: { title: 'Logo to delete', shelf: 'Brand', file_base64: png.toString('base64'), file_format: 'png', filename: 'logo.png' } });
+  assert.equal(added.status, 201, JSON.stringify(added.data));
+  const shelved = one('SELECT id, document_id FROM asset_files WHERE title = ?', 'Logo to delete');
+  const fileKeys = raw.prepare('SELECT r2_key FROM document_files WHERE document_id = ?').all(shelved.document_id).map((r) => r.r2_key);
+  const fileGone = await del(`/api/documents/${shelved.document_id}`, adminC);
+  assert.equal(fileGone.status, 200, JSON.stringify(fileGone.data));
+  assert.equal(count('SELECT COUNT(*) c FROM asset_files WHERE id = ?', shelved.id), 0, 'off its shelf');
+  const fileCopy = JSON.parse(logOf('document', shelved.document_id).snapshot);
+  assert.deepEqual(fileCopy.document_files.map((f) => f.r2_key), fileKeys, 'the log says where its files are');
+  for (const k of fileKeys) assert.ok(objects.has(k), 'and they are still there');
+
+  // A number is never handed out again, even where no counter had been kept
+  // for its year: the deletion holds the counter past it.
+  raw.prepare(`INSERT INTO orders (order_number, customer_id, warehouse_id, status, order_date) VALUES ('ORD-2034-0005', ?, ?, 'confirmed', '2034-02-01')`).run(geo.id, plant.id);
+  raw.prepare(`INSERT INTO shipments (shipment_number, destination, status, scheduled_date) VALUES ('SHP-2034-0003', 'Houston', 'in_transit', '2034-02-02')`).run();
+  assert.equal(count(`SELECT COUNT(*) c FROM doc_sequences WHERE doc_type IN ('order', 'shipment') AND year = 2034`), 0);
+  assert.equal((await del(`/api/orders/${one(`SELECT id FROM orders WHERE order_number = 'ORD-2034-0005'`).id}`, adminC)).status, 200);
+  assert.equal((await del(`/api/shipments/${one(`SELECT id FROM shipments WHERE shipment_number = 'SHP-2034-0003'`).id}`, adminC)).status, 200);
+  const { nextOrderNumber, nextShipmentNumber } = await import(path.join(workerDir, 'src/services.js'));
+  assert.equal(await runWithEnv(env, () => nextOrderNumber('2034-03-01')), 'ORD-2034-0006');
+  assert.equal(await runWithEnv(env, () => nextShipmentNumber('2034-03-01')), 'SHP-2034-0004');
+  const lastSample = one(`SELECT id, sample_no, site_code FROM samples ORDER BY id DESC LIMIT 1`);
+  raw.prepare(`DELETE FROM doc_sequences WHERE doc_type = ?`).run(`sample:${lastSample.site_code}`);
+  assert.equal((await del(`/api/samples/${lastSample.id}`, adminC, { not: 'a string' })).status, 200);
+  assert.equal(logOf('sample', lastSample.id).reason, null, 'a reason that is not text is not kept');
+  const { nextSampleNumber } = await import(path.join(workerDir, 'src/services.js'));
+  assert.notEqual(await runWithEnv(env, () => nextSampleNumber(lastSample.site_code)), lastSample.sample_no, 'nor a sample’s');
+
+  // The list, for an admin only, and one entry with its copy.
+  assert.equal((await call('GET', '/api/deleted', { cookie: shane })).status, 403);
+  const list = await call('GET', '/api/deleted', { cookie: adminC });
+  assert.equal(list.status, 200);
+  assert.deepEqual(list.data.map((d) => d.id), [...list.data.map((d) => d.id)].sort((a, b) => b - a), 'newest first');
+  assert.equal(list.data[0].kind, 'sample');
+  assert.ok(list.data.every((d) => !('snapshot' in d)), 'the list, without the copies');
+  assert.ok(list.data.find((d) => d.kind === 'sample' && d.reason === 'Entered twice' && d.deleted_by_name));
+  const oneEntry = await call('GET', `/api/deleted/${list.data.find((d) => d.reason === 'Entered twice').id}`, { cookie: adminC });
+  assert.equal(oneEntry.status, 200);
+  assert.equal(oneEntry.data.snapshot.samples.sample_no, shipped.sample_no);
+  assert.equal((await call('GET', `/api/deleted/${list.data[0].id}`, { cookie: shane })).status, 403);
 }
 
 // ---- Backup: every table, in an order that restores -------------------------

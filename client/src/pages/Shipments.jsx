@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, Modal, Field, SelectInput, StatusBadge, EmptyState, num } from '../components/ui.jsx';
 import { fmtNum, fmtDate, todayISO } from '../format.js';
+import { DeleteRecord } from '../components/DeleteRecord.jsx';
 
 function ShipmentForm({ initial, orders, customers, warehouses, equipment, onClose, onSaved }) {
   const isNew = !initial?.id;
@@ -97,17 +98,6 @@ export default function Shipments() {
     }
   };
 
-  const remove = async (s) => {
-    if (!window.confirm(`Delete ${s.shipment_number}?`)) return;
-    setBanner(null);
-    try {
-      await api(`/shipments/${s.id}`, { method: 'DELETE' });
-      reload();
-    } catch (err) {
-      setBanner(err.message);
-    }
-  };
-
   return (
     <>
       <PageHeader
@@ -152,8 +142,12 @@ export default function Shipments() {
                       <button className="btn small ghost" onClick={() => setShipmentStatus(s, 'cancelled')}>Cancel</button>
                     </>
                   )}
-                  {can('manager') && (s.status === 'scheduled' || s.status === 'cancelled') && (
-                    <button className="btn small ghost" onClick={() => remove(s)}>Delete</button>
+                  {(can('admin') || (can('manager') && (s.status === 'scheduled' || s.status === 'cancelled'))) && (
+                    <DeleteRecord
+                      small path={`/shipments/${s.id}`} label={s.shipment_number}
+                      what={`The shipment, whatever its status (${s.status.replace('_', ' ')}).`}
+                      onDeleted={reload}
+                    />
                   )}
                 </td>
               </tr>

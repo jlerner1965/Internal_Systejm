@@ -32,6 +32,8 @@ export const BACKUP_TABLES = [
   // The website's files as the nightly check found them, and each version it
   // copied (website.js). The copies themselves are in R2 under website/.
   'site_files', 'site_file_versions', 'site_pages', 'site_audits', 'site_changes',
+  // What an admin deleted, with a copy of it (deletion.js).
+  'deleted_records',
 ];
 
 // Left out on purpose. These hold file bytes inside the row (receipt photos,

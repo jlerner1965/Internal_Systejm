@@ -7,6 +7,7 @@ import { Collaboration } from '../components/hub.jsx';
 import { prepareFile, toBase64 } from '../components/Attachments.jsx';
 import { fmtMoney, fmtDate, todayISO, personName } from '../format.js';
 import { useSalesUnit, lbToUnit, lbToQty } from '../units.js';
+import { DeleteRecord } from '../components/DeleteRecord.jsx';
 
 // Samples program: request → approve → pull → ship → follow up → close.
 // The API enforces every rule; this screen only mirrors them in hints.
@@ -533,6 +534,15 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
         </>
       )}
       <Collaboration entityType="sample" entityId={id} />
+      {can('admin') && (
+        <div className="delete-row">
+          <DeleteRecord
+            inline path={`/samples/${sample.id}`} label={sample.sample_no}
+            what={`The sample request, whatever its status (${sample.status}), with its documents, follow-ups and discussion. Tasks about it stay.`}
+            onDeleted={() => { onChanged(); onClose(); }}
+          />
+        </div>
+      )}
     </Modal>
   );
 }
