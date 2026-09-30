@@ -2,7 +2,7 @@
 
 The autopilot (`AUTOPILOT.md`) keeps this file up to date in each pull request, and James reads it. To tick something off, edit this file on GitHub or tell the autopilot.
 
-Last updated: 30 Sep 2026, first autopilot session: WP-1, WP-12, WP-11, WP-2, WP-3, WP-4a and WP-4b done and live; WP-5 in progress.
+Last updated: 30 Sep 2026, first autopilot session: WP-1, WP-12, WP-11, WP-2, WP-3, WP-4a, WP-4b and WP-5 done and live; WP-6 in progress.
 
 ## Session capabilities
 
@@ -33,8 +33,8 @@ States: Not started · In progress · Done · Done, with notes · Blocked · Ski
 | 5 | WP-3 Quote → invoice | Done | [#29](https://github.com/jlerner1965/Internal_Systejm/pull/29) | [#52](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36644920195) | 29 Sep 2026. Merge `f25201a` deployed itself: migration 0003 applied, verified. Invoices raised from quotes now carry freight, the due date from the terms and the customer's reference. **The read-only check of already-converted invoices is due now** (Needs James). |
 | 6 | WP-4a Invoice integrity, part 1 | Done | [#30](https://github.com/jlerner1965/Internal_Systejm/pull/30) | [#53](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36647257540) | 29 Sep 2026. Merge `5cb41bd` deployed itself: migration 0004 re-rated every invoice to the cent, verified. Money to the cent, the payments race closed, lines in one batch, confirmations on Void and payment Delete. **One read-only query after the deploy is due now** (Needs James). |
 | 7 | WP-4b Invoice integrity, part 2 | Done | [#31](https://github.com/jlerner1965/Internal_Systejm/pull/31) | [#54](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36649323351) | 30 Sep 2026. Merge `d59263c` deployed itself: the one-invoice-per-quote index was created (no duplicate in the live data), migration 0005 applied, verified. One quote one invoice, void together, no hard delete, numbers never reused. |
-| 8 | WP-5 Website lead intake | In progress | (opening) | | Branch `claude/confident-curie-8h25z7` |
-| 9 | WP-6 Sign-in hardening | Not started | | | |
+| 8 | WP-5 Website lead intake | Done | [#32](https://github.com/jlerner1965/Internal_Systejm/pull/32) | [#55](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36651211465) | 30 Sep 2026. Merge `22e1dc9` deployed itself and verified. Enquiries named and matched properly, existing records never changed by the form, first-touch attribution, throttled notifications; keys on headers only, bodies capped. **Two things for James now:** the free-mail companies to split, and any other form tool sending `?key=` (Needs James). |
+| 9 | WP-6 Sign-in hardening | In progress | (opening) | | Branch `claude/confident-curie-8h25z7` |
 | 10 | WP-7 Know when something breaks | Not started | | | |
 | 11 | WP-8 A copy outside Cloudflare | Not started | | | |
 | 12 | WP-9 Google Ads page and sync | Not started | | | |
@@ -59,6 +59,8 @@ These need a person: they delete something, involve passwords or accounts, or ha
 
 ### When the autopilot reaches them
 
+- [ ] **Companies named after a free-mail domain, to split by hand — DUE NOW (WP-5 deployed 30 Sep 2026, run #55).** Run the read-only query in [#32](https://github.com/jlerner1965/Internal_Systejm/pull/32) under "Left for James"; for each company it lists (a "gmail.com" with several people's contacts), make each person their own company on Leads & customers, and give the ad click to the one who clicked.
+- [ ] **Any other form tool that sends the inbound key as `?key=` — DUE NOW (same deploy).** Since run #55 the key is accepted only as the `X-Inbound-Key` header; a Wix or Zapier form set up with `?key=` or a key in the body gets a 401. The website itself sends Vercel's token and is unaffected. Setup does not warn about this, so check once.
 - [ ] **Invoices a few cents short after the cent rule — DUE NOW (WP-4a deployed 29 Sep 2026, run #53).** In the Cloudflare dashboard (D1 → aragocor → Console) run the read-only query in [#30](https://github.com/jlerner1965/Internal_Systejm/pull/30) under "Left for James". It lists any invoice that was paid to the figure the old screen showed but now reads partial by a cent or two; record the cents as a "rounding" payment, or leave it. It may well list nothing.
 - [ ] **Check the invoices converted before WP-3 — DUE NOW (WP-3 deployed 29 Sep 2026, run #52).** In the Cloudflare dashboard (D1 → aragocor → Console) run the read-only query in [#29](https://github.com/jlerner1965/Internal_Systejm/pull/29) under "Left for James". It lists each invoice raised from a quote before this change beside its quote's total; one that lost its freight or due date is voided in the app and keyed again.
 - [ ] **The Resend key — DUE NOW (WP-2 deployed 29 Sep 2026, run #51).** Add it on Settings → Notifications → Mail service. Optionally set the **Finance copy** address on the same page (every document emailed to a customer is blind-copied there).
@@ -106,3 +108,4 @@ The autopilot adds each default it applies (see `AUTOPILOT.md`, section 5).
 - 29 Sep 2026: WP-3 merged (#29) and deployed (run #52, verified; migration 0003 applied). The check of already-converted invoices is due now. WP-4a started.
 - 29 Sep 2026: WP-4a merged (#30) and deployed (run #53, verified; migration 0004 applied). The cents query is due now. WP-4b started.
 - 30 Sep 2026: WP-4b merged (#31) and deployed (run #54, verified; the unique index created cleanly, migration 0005 applied). Nothing new for James. WP-5 started.
+- 30 Sep 2026: WP-5 merged (#32) and deployed (run #55, verified). The free-mail split query and the `?key=` check are due now. WP-6 started.
