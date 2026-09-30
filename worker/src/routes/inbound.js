@@ -52,10 +52,13 @@ async function caller(c) {
   return (await keyOk()) ? 'key' : null;
 }
 const REFUSED = 'Bad or missing inbound key';
+// An unknown caller's body is never read: told to go, with the stream let go
+// of, so the runtime does not wait for the rest of it.
+const refuse = (c) => { c.req.raw.body?.cancel().catch(() => {}); return c.json({ error: REFUSED }, 401); };
 
 router.post('/lead', async (c) => {
   const via = await caller(c);
-  if (!via) return c.json({ error: REFUSED }, 401);
+  if (!via) return refuse(c);
   const b = await body(c);
   if (b === null) return c.json({ error: 'Too much for a form — 64 KB at most' }, 413);
   try {
@@ -70,7 +73,7 @@ router.post('/lead', async (c) => {
 
 router.post('/check', async (c) => {
   const via = await caller(c);
-  if (!via) return c.json({ error: REFUSED }, 401);
+  if (!via) return refuse(c);
   await leads.noteInboundCheck(via);
   return c.json({ ok: true, via });
 });

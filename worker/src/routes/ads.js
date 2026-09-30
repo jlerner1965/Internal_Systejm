@@ -20,7 +20,7 @@ const constantEqual = (a, b) => {
 // of a month's days, terms and clicks comes to well under the cap (S10).
 export const MAX_BODY = 4_000_000;
 const keyOk = async (c) => constantEqual(c.req.header('X-Ads-Key'), await ads.scriptKey(false));
-const refused = (c) => c.json({ error: 'Bad or missing Google Ads script key' }, 401);
+const refused = (c) => { c.req.raw.body?.cancel().catch(() => {}); return c.json({ error: 'Bad or missing Google Ads script key' }, 401); };
 
 export const sync = new Hono();
 sync.get('/', async (c) => ((await keyOk(c)) ? c.json(await ads.pending()) : refused(c)));
