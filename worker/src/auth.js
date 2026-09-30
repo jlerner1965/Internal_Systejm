@@ -54,8 +54,8 @@ export const hashIterations = (stored) => {
 // an unknown or inactive username, so how long a sign-in takes says nothing
 // about which usernames exist.
 const DUMMY_SALT = fromHex('a11ce0f0dd0c0ffeeba5eba11deadbee');
-export async function burnPasswordCheck(password) {
-  await pbkdf2(String(password), DUMMY_SALT, configuredIterations());
+export async function burnPasswordCheck(password, iterations = configuredIterations()) {
+  if (iterations > 0) await pbkdf2(String(password), DUMMY_SALT, iterations);
 }
 
 /**
@@ -64,9 +64,21 @@ export async function burnPasswordCheck(password) {
  * keep working until changed.
  */
 export const MIN_PASSWORD_LENGTH = 12;
+// A listed password dressed up the usual ways ("Password2026!", "Welcome12345",
+// "p@ssw0rd!!") is still that password: digits and symbols trimmed from both
+// ends, and @ 0 3 $ read as a o e s.
+const undress = (lower) => lower.replace(/^[\d\W_]+|[\d\W_]+$/g, '');
+const unleet = (s) => s.replace(/@/g, 'a').replace(/0/g, 'o').replace(/3/g, 'e').replace(/\$/g, 's');
+function isCommon(password) {
+  const lower = password.toLowerCase();
+  if (COMMON_PASSWORDS.has(lower) || COMMON_PASSWORDS.has(unleet(lower))) return true;
+  const core = undress(lower);
+  const coreLeet = undress(unleet(lower));
+  return (core.length >= 4 && COMMON_PASSWORDS.has(core)) || (coreLeet.length >= 4 && COMMON_PASSWORDS.has(coreLeet));
+}
 export function passwordProblem(password, username) {
   if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) return `Password must be at least ${MIN_PASSWORD_LENGTH} characters`;
-  if (COMMON_PASSWORDS.has(password.toLowerCase())) return 'That password is on every list of common passwords — choose another';
+  if (isCommon(password)) return 'That password is on every list of common passwords — choose another';
   const name = String(username || '').trim().toLowerCase();
   if (name.length >= 3 && password.toLowerCase().includes(name)) return 'Password must not contain your username';
   return null;

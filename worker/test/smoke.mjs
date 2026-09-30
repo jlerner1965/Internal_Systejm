@@ -1230,15 +1230,34 @@ assert.equal(elsewhere.status, 200, 'a guesser elsewhere does not lock the owner
   assert.equal((await attempt('2001:DB8:1:2::9999', 'shane', 'shane123')).status, 429, 'the same /64, however written');
   assert.equal(raw.prepare(`SELECT count FROM login_attempts WHERE key = '2001:db8:1:2::/64|shane'`).get().count, 8);
   assert.equal((await attempt('2001:db8:1:3::1', 'shane', 'shane123')).status, 200, 'a different /64 is a different address');
-  // An unknown name gets the same answer as a wrong password (and, in the code, the same PBKDF2 work).
-  const unknown = await attempt('203.0.113.201', 'nobody-here', 'whatever-password');
+  // An unknown name gets the same answer as a wrong password, for the same
+  // PBKDF2 work: counted by watching WebCrypto's deriveBits.
+  const realDerive = SubtleCrypto.prototype.deriveBits;
+  let derived = [];
+  SubtleCrypto.prototype.deriveBits = function (algorithm, ...rest) { derived.push(algorithm.iterations); return realDerive.call(this, algorithm, ...rest); };
+  const rounds = async (fn) => { derived = []; await fn(); return derived.reduce((a, b) => a + b, 0); };
+  let unknown;
+  let wrongKnown;
+  try {
+    assert.equal(await rounds(async () => { unknown = await attempt('203.0.113.201', 'nobody-here', 'whatever-password'); }), 100000, 'an unknown name runs the configured rounds');
+    assert.equal(await rounds(async () => { wrongKnown = await attempt('203.0.113.201', 'nick', 'whatever-password'); }), 100000, 'as does a wrong password');
+  } finally {
+    SubtleCrypto.prototype.deriveBits = realDerive;
+  }
   assert.equal(unknown.status, 401);
-  assert.equal((await unknown.json()).error, 'Invalid username or password');
+  assert.equal(wrongKnown.status, 401);
+  assert.deepEqual(await unknown.json(), await wrongKnown.json(), 'the same answer');
+  // An address sent as IPv6 but holding an IPv4 is that IPv4; a header that is no address counts in one bucket.
+  const { addressBucket } = await import(path.join(workerDir, 'src/login-attempts.js'));
+  assert.equal(addressBucket('::ffff:203.0.113.9'), '203.0.113.9');
+  assert.equal(addressBucket('user'), 'unknown', 'no header value can pose as the account key');
   // The password rules: 12 characters, not a common one, not the username. Set ones keep working until changed.
   const andrewHash = raw.prepare(`SELECT password_hash FROM users WHERE username = 'andrew'`).get().password_hash;
   const change = (body) => call('POST', '/api/auth/change-password', { cookie: andrew, body });
   assert.match((await change({ current_password: 'andrew123', new_password: 'short-one11' })).data.error, /at least 12 characters/);
   assert.match((await change({ current_password: 'andrew123', new_password: 'Password1234' })).data.error, /common passwords/);
+  assert.match((await change({ current_password: 'andrew123', new_password: 'Password2026!' })).data.error, /common passwords/, 'dressed up with a year and a symbol');
+  assert.match((await change({ current_password: 'andrew123', new_password: 'p@ssw0rd!!2026' })).data.error, /common passwords/, 'or with @ and 0');
   assert.match((await change({ current_password: 'andrew123', new_password: 'my-Andrew-secret-1' })).data.error, /not contain your username/);
   assert.equal((await change({ current_password: 'andrew123', new_password: 'correct horse battery' })).status, 200);
   assert.equal((await change({ current_password: 'correct horse battery', new_password: 'andrew123' })).status, 400, 'the old 8-character rule is gone');
@@ -1257,10 +1276,24 @@ assert.equal(elsewhere.status, 200, 'a guesser elsewhere does not lock the owner
   const salt = randomBytes(16);
   const oldHash = `pbkdf2:40000:${salt.toString('hex')}:${pbkdf2Sync('another fine passphrase', salt, 40000, 32, 'sha256').toString('hex')}`;
   raw.prepare(`UPDATE users SET password_hash = ? WHERE id = ?`).run(oldHash, madeUser.data.id);
+  SubtleCrypto.prototype.deriveBits = function (algorithm, ...rest) { derived.push(algorithm.iterations); return realDerive.call(this, algorithm, ...rest); };
+  try {
+    assert.equal(await rounds(async () => { assert.equal((await attempt('203.0.113.203', 'temp.user', 'not the passphrase')).status, 401); }), 100000,
+      'a wrong password against a 40,000-round hash is topped up to the configured rounds');
+  } finally {
+    SubtleCrypto.prototype.deriveBits = realDerive;
+  }
   assert.equal((await attempt('203.0.113.202', 'temp.user', 'another fine passphrase')).status, 200, 'an older hash still signs in');
   assert.match(raw.prepare(`SELECT password_hash FROM users WHERE id = ?`).get(madeUser.data.id).password_hash, /^pbkdf2:100000:/, 'and is replaced with the configured rounds');
   assert.equal((await attempt('203.0.113.202', 'temp.user', 'another fine passphrase')).status, 200, 'the new hash works too');
   assert.match(raw.prepare(`SELECT password_hash FROM users WHERE username = 'shane'`).get().password_hash, /^pbkdf2:100000:/, 'the demo hashes were replaced at their first sign-in');
+  // "Ask an admin": a reset lets a locked account in at once.
+  raw.prepare(`INSERT INTO login_attempts (key, count, first_at) VALUES ('user|temp.user', 20, ?) ON CONFLICT (key) DO UPDATE SET count = 20, first_at = excluded.first_at`).run(Date.now());
+  const lockedOut = await attempt('203.0.113.204', 'temp.user', 'another fine passphrase');
+  assert.equal(lockedOut.status, 429);
+  assert.match((await lockedOut.json()).error, /on this account/, 'the account wait is the one told');
+  assert.equal((await call('PUT', `/api/users/${madeUser.data.id}/password`, { cookie: adminC, body: { password: 'a brand new passphrase' } })).status, 200);
+  assert.equal((await attempt('203.0.113.204', 'temp.user', 'a brand new passphrase')).status, 200, 'the admin’s reset lifted the lockout');
 }
 
 // Writes come from this app's own pages only, as JSON.

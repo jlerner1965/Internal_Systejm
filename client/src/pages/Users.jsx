@@ -62,7 +62,7 @@ function UserForm({ initial, profile, onClose, onSaved }) {
         </Field>
         <Field label="Role"><SelectInput value={form.role} onChange={(v) => set('role', v)} options={ROLE_OPTIONS} /></Field>
         {isNew ? (
-          <Field label="Password" hint="At least 8 characters">
+          <Field label="Password" hint="12 characters or more, not a common password, not the username">
             <input className="input" type="password" value={form.password} onChange={(e) => set('password', e.target.value)} />
           </Field>
         ) : (
@@ -101,7 +101,7 @@ function ResetPasswordModal({ user, onClose }) {
   return (
     <Modal title={`Reset password — ${user.username}`} onClose={onClose}>
       <form onSubmit={submit}>
-        <Field label="New password" hint="At least 8 characters">
+        <Field label="New password" hint="12 characters or more, not a common password, not the username">
           <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
         </Field>
         {error && <div className="form-error">{error}</div>}

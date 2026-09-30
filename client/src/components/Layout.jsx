@@ -114,7 +114,7 @@ function ChangePasswordModal({ onClose }) {
         <Field label="Current password">
           <input className="input" type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoFocus />
         </Field>
-        <Field label="New password" hint="At least 8 characters">
+        <Field label="New password" hint="12 characters or more, not a common password, not the username">
           <input className="input" type="password" value={next} onChange={(e) => setNext(e.target.value)} />
         </Field>
         {error && <div className="form-error">{error}</div>}

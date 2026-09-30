@@ -19,15 +19,25 @@ router.post('/login', async (c) => {
   const name = username.trim().toLowerCase();
   const addressKey = `${addressBucket(c.req.header('cf-connecting-ip'))}|${name}`;
   const accountKey = `user|${name}`;
-  if (await tooMany(addressKey, ADDRESS_WINDOW_MS, ADDRESS_MAX)) {
-    return c.json({ error: 'Too many failed attempts. Try again in 15 minutes.' }, 429);
-  }
+  // The account first: of the two waits it is the longer, so the one to tell.
   if (await tooMany(accountKey, ACCOUNT_WINDOW_MS, ACCOUNT_MAX)) {
     return c.json({ error: 'Too many attempts on this account. Try again in an hour or ask an admin.' }, 429);
   }
+  if (await tooMany(addressKey, ADDRESS_WINDOW_MS, ADDRESS_MAX)) {
+    return c.json({ error: 'Too many failed attempts. Try again in 15 minutes.' }, 429);
+  }
   const user = await get('SELECT * FROM users WHERE username = ?', username.trim());
-  // An unknown or inactive name costs the same as a wrong password.
-  const ok = user && user.active ? await verifyPassword(password, user.password_hash) : (await burnPasswordCheck(password), false);
+  // Every failure costs the configured rounds: an unknown or inactive name
+  // runs them on a dummy, and a wrong password against a hash made with fewer
+  // (until its owner next signs in) is topped up to the same, so how long a
+  // refusal takes says nothing about which usernames exist.
+  let ok = false;
+  if (user && user.active) {
+    ok = await verifyPassword(password, user.password_hash);
+    if (!ok) await burnPasswordCheck(password, configuredIterations() - hashIterations(user.password_hash));
+  } else {
+    await burnPasswordCheck(password);
+  }
   if (!ok) {
     await recordFailure([[addressKey, ADDRESS_WINDOW_MS], [accountKey, ACCOUNT_WINDOW_MS]]);
     return c.json({ error: 'Invalid username or password' }, 401);

@@ -10,10 +10,21 @@ export const ADDRESS_MAX = 8;
 export const ACCOUNT_WINDOW_MS = 60 * 60 * 1000;
 export const ACCOUNT_MAX = 20;
 
-/** An IPv4 address as is; an IPv6 address as its /64 block. */
+/**
+ * An IPv4 address as is; an IPv6 address as its /64 block; an IPv4 address
+ * written as IPv6 (::ffff:203.0.113.9) as the IPv4 it is. Anything that is not
+ * an address (the edge always sends one) counts in a single bucket, so no
+ * header value can pose as another key.
+ */
+const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
+const IPV6 = /^[0-9a-f:]+$/i;
 export function addressBucket(ip) {
-  const s = String(ip || 'local').trim();
-  if (!s.includes(':')) return s;
+  const raw = String(ip ?? '').trim();
+  if (!raw) return 'local';
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(raw);
+  const s = mapped ? mapped[1] : raw;
+  if (IPV4.test(s)) return s;
+  if (!s.includes(':') || !IPV6.test(s) || s.split('::').length > 2) return 'unknown';
   const [head, tail = ''] = s.split('::');
   const left = head ? head.split(':') : [];
   const right = tail ? tail.split(':') : [];
