@@ -2,7 +2,7 @@
 
 The autopilot (`AUTOPILOT.md`) keeps this file up to date in each pull request, and James reads it. To tick something off, edit this file on GitHub or tell the autopilot.
 
-Last updated: 29 Sep 2026, first autopilot session: WP-1, WP-12, WP-11, WP-2, WP-3 and WP-4a done and live; WP-4b in progress.
+Last updated: 30 Sep 2026, first autopilot session: WP-1, WP-12, WP-11, WP-2, WP-3, WP-4a and WP-4b done and live; WP-5 in progress.
 
 ## Session capabilities
 
@@ -32,8 +32,8 @@ States: Not started · In progress · Done · Done, with notes · Blocked · Ski
 | 4 | WP-2 Customer email and upload lockdown | Done | [#28](https://github.com/jlerner1965/Internal_Systejm/pull/28) | [#51](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36642637919) | 29 Sep 2026. Merge `788d029` deployed itself and verified. The Resend key can go in now (Needs James). |
 | 5 | WP-3 Quote → invoice | Done | [#29](https://github.com/jlerner1965/Internal_Systejm/pull/29) | [#52](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36644920195) | 29 Sep 2026. Merge `f25201a` deployed itself: migration 0003 applied, verified. Invoices raised from quotes now carry freight, the due date from the terms and the customer's reference. **The read-only check of already-converted invoices is due now** (Needs James). |
 | 6 | WP-4a Invoice integrity, part 1 | Done | [#30](https://github.com/jlerner1965/Internal_Systejm/pull/30) | [#53](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36647257540) | 29 Sep 2026. Merge `5cb41bd` deployed itself: migration 0004 re-rated every invoice to the cent, verified. Money to the cent, the payments race closed, lines in one batch, confirmations on Void and payment Delete. **One read-only query after the deploy is due now** (Needs James). |
-| 7 | WP-4b Invoice integrity, part 2 | In progress | (opening) | | Branch `claude/confident-curie-8h25z7` |
-| 8 | WP-5 Website lead intake | Not started | | | |
+| 7 | WP-4b Invoice integrity, part 2 | Done | [#31](https://github.com/jlerner1965/Internal_Systejm/pull/31) | [#54](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36649323351) | 30 Sep 2026. Merge `d59263c` deployed itself: the one-invoice-per-quote index was created (no duplicate in the live data), migration 0005 applied, verified. One quote one invoice, void together, no hard delete, numbers never reused. |
+| 8 | WP-5 Website lead intake | In progress | (opening) | | Branch `claude/confident-curie-8h25z7` |
 | 9 | WP-6 Sign-in hardening | Not started | | | |
 | 10 | WP-7 Know when something breaks | Not started | | | |
 | 11 | WP-8 A copy outside Cloudflare | Not started | | | |
@@ -105,3 +105,4 @@ The autopilot adds each default it applies (see `AUTOPILOT.md`, section 5).
 - 29 Sep 2026: WP-2 merged (#28) and deployed (run #51, verified). The Resend key is due now. WP-3 started.
 - 29 Sep 2026: WP-3 merged (#29) and deployed (run #52, verified; migration 0003 applied). The check of already-converted invoices is due now. WP-4a started.
 - 29 Sep 2026: WP-4a merged (#30) and deployed (run #53, verified; migration 0004 applied). The cents query is due now. WP-4b started.
+- 30 Sep 2026: WP-4b merged (#31) and deployed (run #54, verified; the unique index created cleanly, migration 0005 applied). Nothing new for James. WP-5 started.
