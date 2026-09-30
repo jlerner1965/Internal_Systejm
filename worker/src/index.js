@@ -37,6 +37,7 @@ import setupRoutes from './routes/setup.js';
 import { router as websiteRoutes } from './routes/website.js';
 import { router as websiteHistoryRoutes } from './routes/website-history.js';
 import { router as deletedRoutes } from './routes/deleted.js';
+import { imports as importRoutes } from './routes/imports.js';
 
 const app = new Hono();
 
@@ -134,6 +135,7 @@ app.route('/api/invoices', invoicesRoutes);
 app.route('/api/shipments', shipmentsRoutes);
 app.route('/api/expenses', expenses);
 app.route('/api/budgets', budgets);
+app.route('/api/import', importRoutes);
 app.route('/api/samples', samplesRoutes);
 app.route('/api/plan', planRoutes);
 app.route('/api/documents', documentsRoutes);
