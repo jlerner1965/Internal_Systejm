@@ -81,8 +81,9 @@ const matches = (needle, c) => !needle || [c.title, c.main.path, c.main.alt, ...
   .some((v) => v && String(v).toLowerCase().includes(needle));
 
 // A picture, the brochure's cover, or a PDF's first page drawn like Google
-// Drive shows a document. A PDF that cannot be drawn (not copied yet, so on
-// another site) gets no preview box at all, rather than a box saying PDF.
+// Drive shows a document. A PDF not copied yet (so still on the website) or
+// one that cannot be drawn gets no preview box at all, rather than a box
+// saying PDF.
 function Preview({ card, site, onFail }) {
   const { main } = card;
   if (main.kind === 'video') {

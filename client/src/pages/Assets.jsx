@@ -36,19 +36,21 @@ const fileUrl = (f) => `/api/documents/${f.document_id}/file`;
 
 // A picture shows itself and a PDF its first page (as Google Drive does);
 // anything else — or a PDF that cannot be drawn — has no preview box, rather
-// than a box with its format written in it.
+// than a box with its format written in it. The preview is named by when the
+// file last changed, so a replaced file never shows the old one's.
 function FilePreview({ file: f, onFail }) {
+  const preview = `${fileUrl(f)}?v=${encodeURIComponent(f.updated_at || '')}`;
   if (IMAGE.has(f.file_format)) {
     return (
       <a className="asset-preview" href={fileUrl(f)} target="_blank" rel="noopener noreferrer" tabIndex={-1} aria-hidden="true">
-        <img src={fileUrl(f)} alt="" loading="lazy" />
+        <img src={preview} alt="" loading="lazy" />
       </a>
     );
   }
   if (f.file_format !== 'pdf') return null;
   return (
     <a className="asset-preview doc" href={fileUrl(f)} target="_blank" rel="noopener noreferrer" tabIndex={-1} aria-hidden="true">
-      <PdfThumb url={fileUrl(f)} onFail={onFail} />
+      <PdfThumb url={preview} onFail={onFail} />
     </a>
   );
 }
@@ -417,7 +419,7 @@ export default function Assets() {
           <div className="asset-grid">
             {shelf.items.map((f) => (
               <FileCard
-                key={f.id} file={f} canEdit={canEdit} copied={copied === f.id}
+                key={`${f.id}:${f.updated_at}`} file={f} canEdit={canEdit} copied={copied === f.id}
                 onCopy={() => copyLink(f)} onEdit={() => setEditingFile(f)}
                 onDelete={() => remove(`/locker/files/${f.id}`, `Take “${f.title}” off the shelf? The file itself stays in Documents.`, files.reload)}
               />
