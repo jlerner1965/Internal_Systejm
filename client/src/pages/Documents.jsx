@@ -7,7 +7,7 @@
 // Documents are voided, never deleted. There is no delete action here because
 // there is no delete route: the register is the audit trail.
 import { lazy, Suspense, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import {
@@ -443,7 +443,7 @@ export default function Documents() {
     <>
       <PageHeader
         title="Documents"
-        sub="Every generated document and every filed one, with the record it came from"
+        sub={<>The company’s numbered business papers (quotes, invoices, purchase orders, data sheets, sample dispatch notes and filed papers such as COAs), each with the record it came from. Reusable files like logos, brochures and the website’s files are in <Link to="/assets">Assets</Link>.</>}
         actions={
           <>
             <button className="btn" onClick={() => setUploading(true)} disabled={!customers}>Add a file</button>

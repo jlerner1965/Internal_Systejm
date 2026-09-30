@@ -5,7 +5,7 @@ import { useLoad, PageHeader, Icon } from '../components/ui.jsx';
 import NeedsYou, { loadTasks } from '../components/NeedsYou.jsx';
 import { ColumnChart, FunnelChart } from '../components/Charts.jsx';
 import { MentionText, timeAgo } from '../components/hub.jsx';
-import { fmtNum, fmtCountShort, fmtMoneyCompact, fmtDate, monthLabel, prevMonth, todayISO } from '../format.js';
+import { fmtNum, fmtCountShort, fmtMoneyCompact, fmtDate, monthLabel, monthName, prevMonth, todayISO, personName, localDate } from '../format.js';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -14,9 +14,23 @@ function greeting() {
   return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 }
 
+// A person is greeted by their first name; a shared account named for its
+// role ("System Administrator") just gets the greeting.
+const ROLE_ACCOUNT = /^(system\s+)?(admin|administrator|manager|staff|user|office)$/i;
+function greetingName(fullName) {
+  const name = personName(fullName);
+  return !name || ROLE_ACCOUNT.test(name) ? '' : name.split(/\s+/)[0];
+}
+
+// When a figure was last brought up to date: the latest of its rows.
+const updatedOn = (rows) => {
+  const latest = rows.map((r) => r?.updated_at).filter(Boolean).sort().pop();
+  return latest ? `Updated ${fmtDate(localDate(latest))}` : null;
+};
+
 // A headline figure. The whole tile opens the page behind it. `alert` turns it
 // red: only for something late that is the viewer's to act on.
-function Tile({ to, icon, label, value, sub, alert }) {
+function Tile({ to, icon, label, value, sub, note, alert }) {
   return (
     <Link to={to} className={`stat stat-link ${alert ? 'alert' : ''}`}>
       <div className="stat-top">
@@ -25,6 +39,7 @@ function Tile({ to, icon, label, value, sub, alert }) {
       </div>
       <div className="value">{value}</div>
       {sub && <div className="sub">{sub}</div>}
+      {note && <div className="sub note">{note}</div>}
     </Link>
   );
 }
@@ -92,7 +107,7 @@ export default function Dashboard() {
   if (error) return <div className="banner error">{error}</div>;
 
   const { kpis } = data;
-  const firstName = (user?.full_name || '').split(' ')[0];
+  const firstName = greetingName(user?.full_name);
   const samplePipeline = samples
     ? samples.pipeline.requested + samples.pipeline.approved + samples.pipeline.pulled + samples.pipeline.shipped
     : 0;
@@ -102,29 +117,32 @@ export default function Dashboard() {
   const quotesOut = (quotes || []).filter((q) => q.status === 'issued' && !q.converted_to_number && !q.outcome);
   const quotesWon = (quotes || []).filter((q) => q.converted_to_number || q.outcome === 'accepted').length;
 
-  // Last month's marketing, and the month before it for the comparison.
+  // Last month's marketing (the last full month), and the month before it for
+  // the comparison. No figures for a month is said as such, never as a zero.
   const lastMonth = prevMonth(todayISO().slice(0, 7));
+  const lastName = monthName(lastMonth);
   const web = (webReports || []).find((r) => r.month === lastMonth);
   const webBefore = (webReports || []).find((r) => r.month === prevMonth(lastMonth));
-  const adSpend = (adResults || []).filter((r) => r.month === lastMonth).reduce((sum, r) => sum + (r.cost || 0), 0);
-  const adConv = (adResults || []).filter((r) => r.month === lastMonth).reduce((sum, r) => sum + (r.conversions || 0), 0);
+  const adRows = (adResults || []).filter((r) => r.month === lastMonth);
+  const adSpend = adRows.reduce((sum, r) => sum + (r.cost || 0), 0);
+  const adConv = adRows.reduce((sum, r) => sum + (r.conversions || 0), 0);
   const spent = (monthExpenses || []).filter((e) => e.status === 'approved').reduce((sum, e) => sum + e.amount, 0);
   const pendingSpend = (monthExpenses || []).filter((e) => e.status === 'pending').reduce((sum, e) => sum + e.amount, 0);
 
-  // Website visitors by month: the six months to last month, zero where no
-  // report was entered.
+  // Website visitors by month: the six months to last month; a month with no
+  // report shows as missing, not as zero visitors.
   const months = [];
   for (let i = 5; i >= 0; i--) {
     let m = lastMonth;
     for (let k = 0; k < i; k++) m = prevMonth(m);
     months.push(m);
   }
-  const visitors = months.map((m) => ({ month: m, quantity: (webReports || []).find((r) => r.month === m)?.users || 0 }));
+  const visitors = months.map((m) => ({ month: m, quantity: (webReports || []).find((r) => r.month === m)?.users ?? null }));
 
   return (
     <>
       <PageHeader
-        title={`${greeting()}, ${firstName}`}
+        title={firstName ? `${greeting()}, ${firstName}` : greeting()}
         sub={`${WEEKDAYS[new Date().getDay()]} ${fmtDate(todayISO())}`}
       />
 
@@ -143,17 +161,24 @@ export default function Dashboard() {
         <Tile to="/invoices" icon="receipt" label="Outstanding receivables" value={fmtMoneyCompact(kpis.unpaidAmount)}
           sub={plural(kpis.unpaidCount, 'open invoice') + (kpis.overdueInvoiceCount > 0 ? ` · ${kpis.overdueInvoiceCount} overdue` : '')}
           alert={lateIn('invoices')} />
-        <Tile to="/marketing/website" icon="globe" label={`Website, ${monthLabel(lastMonth)}`}
+        <Tile to="/marketing/website" icon="globe" label={`Website · ${lastName} (last full month)`}
           value={web ? fmtCountShort(web.users) : '—'}
-          sub={web ? `${plural(web.key_events ?? 0, 'enquiry', 'enquiries')}${webBefore ? ` · ${fmtCountShort(webBefore.users)} users in ${monthLabel(webBefore.month)}` : ''}` : 'no report entered yet'} />
-        <Tile to="/marketing/ads" icon="megaphone" label={`Google Ads, ${monthLabel(lastMonth)}`}
-          value={adResults ? fmtMoneyCompact(adSpend) : '—'}
-          sub={adSpend > 0 ? `${fmtNum(adConv)} conversions · ${adConv > 0 ? `${fmtMoneyCompact(adSpend / adConv)} each` : 'none yet'}` : 'no results entered for the month'} />
-        <Tile to="/expenses" icon="dollar" label="Spend this month" value={fmtMoneyCompact(spent)} alert={lateIn('expenses')}
+          sub={web
+            ? `users · ${web.key_events == null ? 'enquiries not recorded' : plural(web.key_events, 'enquiry', 'enquiries')}${webBefore?.users != null ? ` · ${fmtCountShort(webBefore.users)} in ${monthLabel(webBefore.month)}` : ''}`
+            : `No website figures for ${lastName} yet`}
+          note={web && updatedOn([web])} />
+        <Tile to="/marketing/ads" icon="megaphone" label={`Google Ads · ${lastName} (last full month)`}
+          value={adResults && adRows.length ? fmtMoneyCompact(adSpend) : '—'}
+          sub={!adResults ? null : adRows.length
+            ? `spent · ${adConv > 0 ? `${fmtNum(adConv)} conversions, ${fmtMoneyCompact(adSpend / adConv)} each` : 'no conversions'}`
+            : `No Google Ads figures for ${lastName} yet`}
+          note={adRows.length ? updatedOn(adRows) : null} />
+        <Tile to="/expenses" icon="dollar" label={`Spend · ${monthName(todayISO().slice(0, 7))} so far`} value={fmtMoneyCompact(spent)} alert={lateIn('expenses')}
           sub={[
+            spent > 0 ? 'logged' : 'nothing logged yet',
             pendingSpend > 0 && `${fmtMoneyCompact(pendingSpend)} pending`,
-            kpis.draftExpenseCount > 0 && plural(kpis.draftExpenseCount, 'draft'),
-          ].filter(Boolean).join(' · ') || 'approved so far'} />
+            kpis.draftExpenseCount > 0 && `${plural(kpis.draftExpenseCount, 'draft')} waiting`,
+          ].filter(Boolean).join(' · ')} />
         <Tile to="/quotes?state=draft" icon="check" label="Quotes to issue" value={(quotes || []).filter((q) => q.status === 'draft').length}
           sub="drafted, waiting for a manager to issue" />
       </div>

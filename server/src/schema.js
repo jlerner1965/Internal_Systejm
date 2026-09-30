@@ -379,7 +379,11 @@ CREATE TABLE IF NOT EXISTS samples (
   closed_at TEXT,
   notes TEXT,
   created_by INTEGER REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  -- The evaluation (30 Sep 2026): when the sample reached the customer, and
+  -- by when their feedback is expected (worker migration 0009 added these).
+  delivered_at TEXT,
+  feedback_due_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_samples_status ON samples(status);
 CREATE INDEX IF NOT EXISTS idx_samples_customer ON samples(customer_id);
@@ -925,6 +929,18 @@ CREATE TABLE IF NOT EXISTS document_emails (
   sent_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_document_emails_doc ON document_emails(document_id, id);
+
+-- Each reminder that went out (worker reminders.js), so none goes twice: an
+-- unanswered website enquiry (kind 'enquiry', the form's timeline line, stage
+-- 'owner' then 'managers') and late sample feedback (kind 'sample_feedback',
+-- the sample, stage the date it was expected).
+CREATE TABLE IF NOT EXISTS reminders_sent (
+  kind TEXT NOT NULL,
+  ref_id INTEGER NOT NULL,
+  stage TEXT NOT NULL,
+  sent_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (kind, ref_id, stage)
+);
 
 -- When an owner was last told a lead of theirs is going cold (hub.js
 -- goingCold): once a fortnight per company at most.

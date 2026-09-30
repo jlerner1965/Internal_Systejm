@@ -42,7 +42,9 @@ export function ColumnChart({ data, fmt = fmtNum, what, ariaLabel, xKey = 'month
   const pad = { top: 18, right: 18, bottom: 26, left: 44 }; // room for the last day's label
   const plotW = Math.max(width - pad.left - pad.right, 60);
   const plotH = height - pad.top - pad.bottom;
-  const max = Math.max(...data.map((d) => d.quantity), 1);
+  // A month with no figures (quantity null) is not a zero: it gets no bar,
+  // a dashed stub on the baseline, and says so.
+  const max = Math.max(...data.map((d) => d.quantity ?? 0), 1);
   const step = whole ? Math.max(1, Math.ceil(niceStep(max / 4))) : niceStep(max / 4);
   const yMax = step * 4;
   const ticks = [0, 1, 2, 3, 4].map((i) => i * step);
@@ -68,10 +70,10 @@ export function ColumnChart({ data, fmt = fmtNum, what, ariaLabel, xKey = 'month
     <div className="chart-wrap" ref={wrapRef}>
       {headline || (
         <div className="chart-headline">
-          <span className="big">{fmt(current.quantity)}</span>
+          <span className="big">{current.quantity == null ? '—' : fmt(current.quantity)}</span>
           <span className="note">
-            {running ? 'so far in' : 'in'} {label(current[xKey])}
-            {previous && ` · ${fmt(previous.quantity)} in ${label(previous[xKey])}`}
+            {current.quantity == null ? 'no figures yet for' : running ? 'so far in' : 'in'} {label(current[xKey])}
+            {previous && previous.quantity != null && ` · ${fmt(previous.quantity)} in ${label(previous[xKey])}`}
           </span>
         </div>
       )}
@@ -89,7 +91,9 @@ export function ColumnChart({ data, fmt = fmtNum, what, ariaLabel, xKey = 'month
           const isLast = i === data.length - 1;
           return (
             <g key={d[xKey]}>
-              <path d={barPath(cx, d.quantity)} fill={hover === i ? BAR_HOVER : BAR} />
+              {d.quantity == null
+                ? <line x1={cx - barW / 2} x2={cx + barW / 2} y1={pad.top + plotH - 1.5} y2={pad.top + plotH - 1.5} stroke="var(--ink-3)" strokeWidth="1.5" strokeDasharray="2 2" />
+                : <path d={barPath(cx, d.quantity)} fill={hover === i ? BAR_HOVER : BAR} />}
               {isLast && d.quantity > 0 && (
                 <text x={cx} y={y(d.quantity) - 6} textAnchor="middle" fontSize="11.5" fontWeight="650" fill="var(--ink)" style={{ fontVariantNumeric: 'tabular-nums' }}>
                   {fmtNum(d.quantity)}
@@ -102,7 +106,7 @@ export function ColumnChart({ data, fmt = fmtNum, what, ariaLabel, xKey = 'month
               )}
               <rect
                 x={pad.left + band * i} y={pad.top} width={band} height={plotH} fill="transparent"
-                tabIndex={0} aria-label={`${label(d[xKey])}: ${fmt(d.quantity)}`}
+                tabIndex={0} aria-label={`${label(d[xKey])}: ${d.quantity == null ? 'no figures' : fmt(d.quantity)}`}
                 onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}
                 onFocus={() => setHover(i)} onBlur={() => setHover(null)}
               />
@@ -111,8 +115,8 @@ export function ColumnChart({ data, fmt = fmtNum, what, ariaLabel, xKey = 'month
         })}
       </svg>
       {hover !== null && (
-        <div className="chart-tip" style={{ left: pad.left + band * hover + band / 2, top: y(data[hover].quantity) }}>
-          <div className="v">{fmt(data[hover].quantity)}</div>
+        <div className="chart-tip" style={{ left: pad.left + band * hover + band / 2, top: y(data[hover].quantity ?? 0) }}>
+          <div className="v">{data[hover].quantity == null ? 'No figures' : fmt(data[hover].quantity)}</div>
           <div className="l">{label(data[hover][xKey])} {what}</div>
         </div>
       )}

@@ -6,11 +6,12 @@
 // script is not sending (the script runs by itself at script.google.com), the
 // morning digest at 15:00 (8am in California, 7am in winter), the going-cold
 // nudges at 16:00, and the nightly backup into R2 from 10:00, a part an hour
-// (backups.js). Every hour: the sign-in counters' prune and the count of
-// website enquiries past the hourly cap. At midnight UTC: housekeeping of the
-// error log. At 12:00 UTC: the website check, which copies the website's files
-// into R2 (website.js); in any other hour with files still waiting, the next
-// batch of them. At 16:00, after the night's last job: the optional heartbeat.
+// (backups.js). Every hour: the sign-in counters' prune, the count of
+// website enquiries past the hourly cap, and (in California's working hours)
+// the reminders of unanswered enquiries and late sample feedback. At
+// midnight UTC: housekeeping of the error log. At 12:00 UTC: the website
+// check, which copies the website's files into R2 (website.js); in any other
+// hour with files still waiting, the next batch of them. At 16:00, after the night's last job: the optional heartbeat.
 //
 // Each job runs on its own (WP-7): a failing one is written down with its
 // message and never stops the next; every run lands in job_runs, where Setup
@@ -23,6 +24,7 @@ import * as hub from './hub.js';
 import * as backups from './backups.js';
 import * as leads from './leads.js';
 import * as website from './website.js';
+import { reminders } from './reminders.js';
 import { currentEnv } from './db.js';
 import { pruneLoginAttempts } from './login-attempts.js';
 import { sqlNow, recordRuns, trimLogs, raiseProblems, heartbeat, backupJob } from './problems.js';
@@ -63,6 +65,8 @@ export async function morningJob(hourUtc) {
   };
   await job('login_attempts', pruneLoginAttempts);
   await job('enquiries', leads.enquiriesPastCap);
+  // Unanswered enquiries and late sample feedback, in working hours (reminders.js).
+  await job('reminders', () => reminders());
   if (hourUtc === 13 || hourUtc === 21) await job('sweep', sweep);
   if (hourUtc === 14) await job('ga4', analyticsPull);
   if (hourUtc === 15) await job('digests', hub.digests);

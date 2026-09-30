@@ -7,7 +7,7 @@
 // video in two (MP4 and WebM) is one card with both; a brochure shows its
 // cover. Nothing here changes the website.
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import {
@@ -229,7 +229,7 @@ export default function WebsiteFiles() {
     <>
       <PageHeader
         title="Assets"
-        sub="Every file on the company website — data sheets, brochures, white papers, photos and videos — copied here each night, with the earlier versions kept"
+        sub={<>Reusable files: every file on the company website (data sheets, brochures, white papers, photos and videos), copied here each night with the earlier versions kept. Numbered business papers are in <Link to="/documents">Documents</Link>.</>}
         actions={
           <>
             <SearchBox value={q} onChange={setQ} placeholder="Search the website’s files…" />

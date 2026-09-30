@@ -195,6 +195,13 @@ export async function loadTasks(user, isManager, isAdmin) {
     detail: preview(followups, (s) => `${s.customer_name} · ${fmtDate(s.next_followup_at)}`),
     late: followups.some((s) => s.next_followup_at < today),
   });
+  // Feedback past the date it was expected (the sample reached them; they have not said).
+  const feedbackLate = mine.filter((s) => !s.stale && s.feedback_due_at && s.feedback_due_at < today);
+  add('sample-feedback', feedbackLate, 'sample whose feedback is late', 'samples whose feedback is late', '/samples?status=shipped', {
+    area: 'samples',
+    detail: preview(feedbackLate, (s) => `${s.customer_name} · expected ${fmtDate(s.feedback_due_at)}`),
+    late: true,
+  });
   const toClose = mine.filter((s) => s.stale);
   add('sample-close', toClose, 'shipped sample to close with its outcome', 'shipped samples to close with their outcome', '/samples?status=shipped', {
     area: 'samples',

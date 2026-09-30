@@ -200,7 +200,7 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
   const { user, can } = useAuth();
   const { data: sample, reload } = useLoad(() => api(`/samples/${id}`), [id]);
   const [error, setError] = useState(null);
-  const [pane, setPane] = useState(null); // 'reject' | 'pull' | 'ship' | 'close' | 'followup'
+  const [pane, setPane] = useState(null); // 'reject' | 'pull' | 'ship' | 'close' | 'followup' | 'delivery'
   const [form, setForm] = useState({});
   const [docType, setDocType] = useState('coa');
   const [uploading, setUploading] = useState(false);
@@ -418,7 +418,32 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
           {sample.ship_to && <><dt>Ship to</dt><dd style={{ fontWeight: 400 }}>{sample.ship_to}</dd></>}
           <dt>Tracking</dt><dd style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5 }}>{sample.tracking_number}</dd>
           {sample.status === 'shipped' && <><dt>Next follow-up</dt><dd>{sample.next_followup_at ? fmtDate(sample.next_followup_at) : 'none scheduled'}</dd></>}
+          <dt>Delivered</dt>
+          <dd>{sample.delivered_at ? fmtDate(sample.delivered_at) : <span className="dim">not recorded</span>}</dd>
+          <dt>Feedback expected by</dt>
+          <dd>
+            {sample.feedback_due_at ? fmtDate(sample.feedback_due_at) : <span className="dim">—</span>}
+            {sample.status === 'shipped' && sample.feedback_due_at && sample.feedback_due_at < todayISO() && <> <Badge kind="danger">late</Badge></>}
+            {sample.status === 'shipped' && pane !== 'delivery' && (
+              <> · <button className="link-btn" onClick={() => openPane('delivery', { delivered_at: sample.delivered_at || todayISO(), feedback_due_at: sample.feedback_due_at || '' })}>
+                {sample.delivered_at ? 'Change the dates' : 'Record delivery'}
+              </button></>
+            )}
+          </dd>
         </dl>
+      )}
+      {pane === 'delivery' && (
+        <>
+          <div className="form-grid">
+            <Field label="Delivered on" hint="From the carrier’s tracking">
+              <input className="input" type="date" max={todayISO()} value={form.delivered_at || ''} onChange={(e) => set('delivered_at', e.target.value)} />
+            </Field>
+            <Field label="Feedback expected by" hint={`Left empty: ${meta?.feedback_days ?? 14} days after delivery. You are reminded if it passes with the sample still open.`}>
+              <input className="input" type="date" value={form.feedback_due_at || ''} onChange={(e) => set('feedback_due_at', e.target.value)} />
+            </Field>
+          </div>
+          {paneFoot('Save the dates', () => act('/delivery', { delivered_at: form.delivered_at || null, feedback_due_at: form.feedback_due_at || null }))}
+        </>
       )}
 
       {/* ---- follow-ups ---- */}

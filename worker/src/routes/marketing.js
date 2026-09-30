@@ -10,7 +10,7 @@ import { requireRole } from '../auth.js';
 import * as ga4 from '../ga4.js';
 import * as keys from '../keys.js';
 import * as ads from '../ads.js';
-import { badReq, isStr, isNum, isNonNeg, isDate, isMonth, isId, sqlNow, parseLink, readBody } from '../validate.js';
+import { badReq, isStr, isNum, isNonNeg, isDate, isMonth, isId, sqlNow, parseLink, readBody, today } from '../validate.js';
 
 const blank = (v) => v === undefined || v === null || v === '';
 const isCount = (v) => Number.isInteger(v) && v >= 0;
@@ -175,6 +175,30 @@ approvedAdSpend.get('/', async (c) => c.json(await all(
     GROUP BY month
     ORDER BY month DESC`
 )));
+
+// ---- what marketing brought in (review item 5, 30 Sep 2026) ----------------
+// The business a month produced, before its traffic: website enquiries,
+// sample requests, quotes sent and quotes won, with the month before for the
+// comparison. Months are California's: timestamps are moved back eight hours
+// (at most an hour early at a month's turn in summer). One query.
+const monthOf = (col) => `strftime('%Y-%m', ${col}, '-8 hours')`;
+const RESULTS_SQL = ['?1', '?2'].map((m, i) => `
+  (SELECT COUNT(*) FROM customer_activities WHERE kind = 'form' AND substr(happened_at, 1, 7) = ${m}) AS enquiries${i ? '_before' : ''},
+  (SELECT COUNT(*) FROM samples WHERE ${monthOf('created_at')} = ${m}) AS samples${i ? '_before' : ''},
+  (SELECT COUNT(*) FROM documents WHERE doc_type = 'quote' AND status != 'void' AND issued_at IS NOT NULL AND ${monthOf('issued_at')} = ${m}) AS quotes${i ? '_before' : ''},
+  (SELECT IFNULL(SUM(amount), 0) FROM documents WHERE doc_type = 'quote' AND status != 'void' AND issued_at IS NOT NULL AND ${monthOf('issued_at')} = ${m}) AS quoted${i ? '_before' : ''},
+  (SELECT COUNT(*) FROM quote_outcomes qo JOIN documents d ON d.id = qo.document_id
+    WHERE qo.outcome = 'accepted' AND d.status != 'void' AND substr(qo.decided_at, 1, 7) = ${m}) AS wins${i ? '_before' : ''},
+  (SELECT IFNULL(SUM(d.amount), 0) FROM quote_outcomes qo JOIN documents d ON d.id = qo.document_id
+    WHERE qo.outcome = 'accepted' AND d.status != 'void' AND substr(qo.decided_at, 1, 7) = ${m}) AS won${i ? '_before' : ''}`).join(',');
+
+export const results = new Hono();
+results.get('/', async (c) => {
+  const month = isMonth(c.req.query('month')) ? c.req.query('month') : today().slice(0, 7);
+  const [y, m] = month.split('-').map(Number);
+  const before = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+  return c.json({ month, before, ...(await get(`SELECT ${RESULTS_SQL}`, month, before)) });
+});
 
 // ---- Google Analytics, pulled (ga4.js) ------------------------------------
 export const ga = new Hono();

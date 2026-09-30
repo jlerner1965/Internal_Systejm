@@ -60,6 +60,7 @@ router.get('/meta', (c) =>
     auto_approve_max_lb: svc.SAMPLE_AUTO_APPROVE_MAX_LB,
     followup_days: svc.SAMPLE_FOLLOWUP_DAYS,
     followup_ladder_days: svc.SAMPLE_FOLLOWUP_LADDER_DAYS,
+    feedback_days: svc.SAMPLE_FEEDBACK_DAYS,
     overdue_rules: svc.SAMPLE_OVERDUE_RULES,
     pipeline_stages: svc.PIPELINE_STAGES,
   })
@@ -396,6 +397,19 @@ router.post('/:id/close', async (c) => {
     },
     c.get('user').id
   );
+  return c.json(await detail(id));
+});
+
+// Delivered on, and feedback expected by: anyone following the sample up.
+router.post('/:id/delivery', async (c) => {
+  const id = Number(c.req.param('id'));
+  const b = await readBody(c);
+  const date = (v, label) => {
+    if (v == null || v === '') return null;
+    if (!isDate(v)) throw badReq(`${label} must be YYYY-MM-DD`);
+    return v;
+  };
+  await svc.setSampleDelivery(id, { delivered_at: date(b.delivered_at, 'Delivered on'), feedback_due_at: date(b.feedback_due_at, 'Feedback expected by') });
   return c.json(await detail(id));
 });
 
