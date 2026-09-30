@@ -440,7 +440,13 @@ export async function reviseDocument(id, file, note, userId) {
   const doc = await get('SELECT * FROM documents WHERE id = ?', id);
   if (!doc) throw new ApiError(404, 'Document not found');
   if (doc.status !== 'issued') throw new ApiError(409, 'Only an issued document can be reissued');
-  if (doc.doc_type === 'invoice') await assertPaymentDetails();
+  if (doc.doc_type === 'invoice') {
+    if (doc.linked_type === 'invoice' && doc.linked_id) {
+      const inv = await get('SELECT status FROM invoices WHERE id = ?', doc.linked_id);
+      if (!inv || inv.status === 'void') throw new ApiError(409, 'This invoice is void — its document cannot be reissued');
+    }
+    await assertPaymentDetails();
+  }
 
   const nextNo = ((await get('SELECT MAX(revision_no) AS n FROM document_revisions WHERE document_id = ?', id))?.n || 1) + 1;
   const { key, stmt } = await putObject(id, file, { note, userId });
@@ -528,9 +534,11 @@ export async function convertQuoteToInvoice(id, opts, userId) {
   // so the quote is still convertible and never twice.
   const brand = await loadActiveBrand();
   const customerName = payload.customer?.name ?? 'customer';
-  return withDocNumberRetry(async () => {
+  const { number, invoiceId, docId } = await withDocNumberRetry(async () => {
     const number = await nextInvoiceNumber(issueDate);
-    const [invRes, , docRes] = await batch([
+    let results;
+    try {
+      results = await batch([
       {
         sql: `INSERT INTO invoices (invoice_number, customer_id, site_code, issue_date, due_date, notes, customer_po, quote_document_id, created_by)
               VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
@@ -545,19 +553,27 @@ export async function convertQuoteToInvoice(id, opts, userId) {
         params: [`Invoice ${number} — ${customerName}`, number, siteCode, invoiceTotal, quote.id, brand.version, userId],
       },
     ]);
-    const invoiceId = Number(invRes.meta.last_row_id);
-    const doc = await getDocument(Number(docRes.meta.last_row_id));
-    // An invoice raised from it is the customer's yes.
-    await run(
-      `INSERT INTO quote_outcomes (document_id, outcome, reason, decided_at, decided_by) VALUES (?, 'accepted', NULL, date('now'), ?)
-       ON CONFLICT (document_id) DO UPDATE SET outcome = 'accepted', reason = NULL, decided_at = excluded.decided_at, decided_by = excluded.decided_by`,
-      quote.id, userId ?? null
-    );
-    // What Google is told the yes was worth is what the invoice bills.
-    await ads.milestone(customerId, 'quote_accepted', { value: invoiceTotal });
-
-    return { invoice_id: invoiceId, invoice_number: number, invoice_total: invoiceTotal, due_date: dueDate, document: doc };
+    } catch (err) {
+      // Two conversions of one quote at the same moment: the checks above let
+      // both through, the index lets one in. The other is told, not a 500.
+      if (/UNIQUE constraint failed: invoices\.quote_document_id/.test(String(err?.message))) {
+        throw new ApiError(409, 'This quote has already been converted');
+      }
+      throw err;
+    }
+    return { number, invoiceId: Number(results[0].meta.last_row_id), docId: Number(results[2].meta.last_row_id) };
   });
+  const doc = await getDocument(docId);
+  // An invoice raised from it is the customer's yes.
+  await run(
+    `INSERT INTO quote_outcomes (document_id, outcome, reason, decided_at, decided_by) VALUES (?, 'accepted', NULL, date('now'), ?)
+     ON CONFLICT (document_id) DO UPDATE SET outcome = 'accepted', reason = NULL, decided_at = excluded.decided_at, decided_by = excluded.decided_by`,
+    quote.id, userId ?? null
+  );
+  // What Google is told the yes was worth is what the invoice bills.
+  await ads.milestone(customerId, 'quote_accepted', { value: invoiceTotal });
+
+  return { invoice_id: invoiceId, invoice_number: number, invoice_total: invoiceTotal, due_date: dueDate, document: doc };
 }
 
 /**

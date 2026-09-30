@@ -41,17 +41,20 @@ export async function nextDocNumber(prefix, table, column, dateStr) {
 async function allocateNumber({ key, year, table, column, prefix }) {
   const format = (seq) => `${prefix}${String(seq).padStart(4, '0')}`;
   for (let attempt = 0; attempt < 5; attempt++) {
+    // The highest number in use, read every time: a counter row can sit behind
+    // the table (the snapshot the documents module primed from, or an older
+    // Worker allocating "highest + 1" during a rollback), and a number below
+    // the table's highest was somebody's once even if it is free now.
+    const used = await get(`SELECT MAX(CAST(substr(${column}, -4) AS INTEGER)) AS maxSeq FROM ${table} WHERE ${column} LIKE ?`, `${prefix}%`);
+    const floor = (used?.maxSeq || 0) + 1;
     let row = await get('SELECT next_seq FROM doc_sequences WHERE doc_type = ? AND year = ?', key, year);
     if (!row) {
-      const used = await get(
-        `SELECT MAX(CAST(substr(${column}, -4) AS INTEGER)) AS maxSeq FROM ${table} WHERE ${column} LIKE ?`, `${prefix}%`
-      );
-      await run('INSERT OR IGNORE INTO doc_sequences (doc_type, year, next_seq) VALUES (?, ?, ?)', key, year, (used?.maxSeq || 0) + 1);
+      await run('INSERT OR IGNORE INTO doc_sequences (doc_type, year, next_seq) VALUES (?, ?, ?)', key, year, floor);
       row = await get('SELECT next_seq FROM doc_sequences WHERE doc_type = ? AND year = ?', key, year);
       if (!row) continue;
     }
     const read = row.next_seq;
-    let seq = read;
+    let seq = Math.max(read, floor);
     while (await get(`SELECT 1 AS x FROM ${table} WHERE ${column} = ?`, format(seq))) seq++;
     const claimed = await run(
       'UPDATE doc_sequences SET next_seq = ? WHERE doc_type = ? AND year = ? AND next_seq = ?',
@@ -72,14 +75,16 @@ export const nextExpenseNumber = (dateStr) => {
   return allocateNumber({ key: 'expense', year: Number(year), table: 'expenses', column: 'expense_number', prefix: `EXP-${year}-` });
 };
 
-// Two simultaneous writers can compute the same number; retry on the UNIQUE
-// collision instead of failing the request.
+// Two simultaneous writers can compute the same number; retry on that UNIQUE
+// collision, and only that one, instead of failing the request. Any other
+// UNIQUE failure (one invoice per quote, say) is the caller's to explain.
+export const NUMBER_COLLISION = /UNIQUE constraint failed: \w+\.(invoice_number|expense_number|sample_no|order_number|shipment_number)\b/;
 export async function withDocNumberRetry(fn) {
   for (let attempt = 0; ; attempt++) {
     try {
       return await fn();
     } catch (err) {
-      if (attempt < 3 && /UNIQUE constraint/.test(String(err?.message))) continue;
+      if (attempt < 3 && NUMBER_COLLISION.test(String(err?.message))) continue;
       throw err;
     }
   }

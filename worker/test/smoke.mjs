@@ -1083,6 +1083,50 @@ assert.equal(raw.prepare('SELECT status FROM invoices WHERE id = ?').get(payInv.
   const smp2 = await call('POST', '/api/samples', { cookie: andrew, body: { customer_id: cust, mineral_id: bulk.id, quantity_lb: 5, purpose: 'Trial' } });
   assert.notEqual(smp2.data.sample_no, smp1.data.sample_no, 'a deleted sample does not hand its number on');
   assert.ok(raw.prepare(`SELECT next_seq FROM doc_sequences WHERE doc_type = 'sample:CA-STK-01' AND year = 0`).get().next_seq > 1, 'the counter is kept');
+  // A counter row behind the table (the priming snapshot, or an older Worker
+  // during a rollback) never hands out a number at or below the highest in
+  // use: a gap below it was somebody's once.
+  raw.prepare(`UPDATE doc_sequences SET next_seq = 1 WHERE doc_type = 'invoice' AND year = 2031`).run();
+  const highest = raw.prepare(`SELECT MAX(CAST(substr(invoice_number, -4) AS INTEGER)) AS n FROM invoices WHERE invoice_number LIKE 'INV-2031-%'`).get().n;
+  const afterStale = await call('POST', '/api/invoices', { cookie: shane, body: { customer_id: cust, issue_date: '2031-08-04', items: [{ description: 'Bulk', quantity: 1, unit_price: 10 }] } });
+  assert.equal(afterStale.status, 201, JSON.stringify(afterStale.data));
+  assert.equal(afterStale.data.invoice_number, `INV-2031-${String(highest + 1).padStart(4, '0')}`, 'a stale counter is lifted past the highest number in use');
+  assert.ok(afterStale.queries <= 45, `a stale counter cost ${afterStale.queries} queries`);
+  assert.equal(raw.prepare(`SELECT next_seq FROM doc_sequences WHERE doc_type = 'invoice' AND year = 2031`).get().next_seq, highest + 2);
+  // The number retry is for number collisions only: any other UNIQUE failure
+  // is the caller's to explain, not something to try three more times.
+  {
+    const svc = await import(path.join(workerDir, 'src/services.js'));
+    let tries = 0;
+    await assert.rejects(svc.withDocNumberRetry(async () => { tries++; throw new Error('UNIQUE constraint failed: invoices.quote_document_id'); }), /quote_document_id/);
+    assert.equal(tries, 1, 'one invoice per quote is not retried');
+    tries = 0;
+    await assert.rejects(svc.withDocNumberRetry(async () => { tries++; throw new Error('D1_ERROR: UNIQUE constraint failed: invoices.invoice_number: SQLITE_CONSTRAINT'); }));
+    assert.equal(tries, 4, 'a number collision is retried three times');
+  }
+  // Voiding any other document still takes, and keeps, the reason typed.
+  const q3 = await quoteFor('Voided with a reason');
+  const withReason = await call('POST', `/api/documents/${q3.id}/void`, { cookie: shane, body: { reason: 'Superseded' } });
+  assert.equal(withReason.status, 200, JSON.stringify(withReason.data));
+  assert.equal(withReason.data.status, 'void');
+  assert.equal(withReason.data.void_reason, 'Superseded');
+  // An invoice voided before this change left its issued PDF live. It cannot
+  // be reissued now, and migration 0005 voids it, once, safely twice.
+  raw.prepare(`UPDATE documents SET status = 'issued', voided_at = NULL, voided_by = NULL, void_reason = NULL WHERE id = ?`).run(first.data.document.id);
+  const legacyRevise = await call('POST', `/api/documents/${first.data.document.id}/revise`, { cookie: shane, body: { file_base64: FAKE_PDF, file_format: 'pdf', note: 'again' } });
+  assert.equal(legacyRevise.status, 409, JSON.stringify(legacyRevise.data));
+  assert.match(legacyRevise.data.error, /This invoice is void/);
+  const { readFileSync: readSql } = await import('node:fs');
+  const migration5 = readSql(path.join(workerDir, 'migrations/0005_void_documents_of_void_invoices.sql'), 'utf8');
+  const docStatuses = () => raw.prepare('SELECT id, status, void_reason FROM documents ORDER BY id').all().map((r) => `${r.id}:${r.status}:${r.void_reason || ''}`).join(',');
+  raw.exec(migration5);
+  const legacyDoc = raw.prepare('SELECT status, void_reason FROM documents WHERE id = ?').get(first.data.document.id);
+  assert.equal(legacyDoc.status, 'void', 'the migration voids the document of a void invoice');
+  assert.match(legacyDoc.void_reason, /before its documents went with it/);
+  const afterOnce = docStatuses();
+  raw.exec(migration5);
+  assert.equal(docStatuses(), afterOnce, 'running it again changes nothing');
+  assert.equal(raw.prepare(`SELECT status FROM documents WHERE id = ?`).get(q3.id).status, 'void', 'and it leaves other documents alone');
 }
 
 // A vault upload that fails leaves no issued document without a file.
