@@ -3794,6 +3794,118 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   assert.equal(raw.prepare(`SELECT COUNT(*) c FROM budgets WHERE site_code = 'TX-NEW-01'`).get().c, 0);
 }
 
+// ---- Import from Excel or CSV (James, 30 Sep 2026) ---------------------------
+// The browser reads the file and sends rows the forms would send; each row
+// comes back added, already here (left alone) or with the reason it was not
+// taken. Nothing already here is changed, a batch lands whole, and even a
+// full batch of 50 stays inside the query budget.
+{
+  const SITE = 'TX-BGT-01';
+  const imp = (kind, cookie, body) => call('POST', `/api/import/${kind}`, { cookie, body });
+  const statuses = (r) => r.data.results.map((x) => x.status);
+
+  // Budgets: a manager's, like Set budgets.
+  assert.equal((await imp('budgets', andrew, { rows: [{ site_code: SITE, category: 'Marketing', amount: 1 }] })).status, 403);
+  assert.equal((await imp('budgets', shane, { rows: [] })).status, 400);
+  assert.equal((await imp('budgets', shane, { rows: Array(51).fill({ site_code: SITE, category: 'Marketing', amount: 1 }) })).status, 400);
+  const changesBefore = raw.prepare('SELECT COUNT(*) c FROM budget_changes WHERE site_code = ?').get(SITE).c;
+  const bud = await imp('budgets', shane, { rows: [
+    { site_code: SITE, category: 'Marketing', amount: 1500 },
+    { site_code: SITE, category: 'Travel & Entertainment', amount: 300.456 },
+    { site_code: SITE, category: 'Travel & Entertainment', amount: 999 },
+    { site_code: SITE, category: 'Snacks', amount: 5 },
+    { site_code: 'XX-NOPE-01', category: 'Marketing', amount: 5 },
+    { site_code: SITE, category: 'Equipment', amount: -1 },
+    { site_code: SITE, category: 'Other Operating', amount: 25 },
+  ] });
+  assert.equal(bud.status, 200, JSON.stringify(bud.data));
+  assert.deepEqual(statuses(bud), ['same', 'added', 'error', 'error', 'error', 'error', 'added']);
+  assert.match(bud.data.results[2].message, /twice/);
+  assert.equal(bud.data.results[6].message, 'Was $0.00 a month');
+  assert.equal(bud.data.results[1].message, 'New budget');
+  const fixedOf = (cat) => raw.prepare('SELECT amount, updated_by FROM fixed_budgets WHERE site_code = ? AND category = ?').get(SITE, cat);
+  assert.equal(fixedOf('Travel & Entertainment').amount, 300.46, 'to the cent');
+  assert.equal(fixedOf('Other Operating').amount, 25);
+  assert.ok(fixedOf('Other Operating').updated_by, 'who imported it');
+  assert.deepEqual(raw.prepare('SELECT category, amount, source FROM budget_changes WHERE site_code = ? ORDER BY id').all(SITE).slice(changesBefore).map((r) => [r.category, r.amount, r.source]),
+    [['Travel & Entertainment', 300.46, 'import'], ['Other Operating', 25, 'import']], 'each change kept, as an import');
+  const bigBudget = await imp('budgets', shane, { rows: Array.from({ length: 50 }, (_, i) => ({ site_code: SITE, category: ['Marketing', 'Equipment'][i % 2], amount: 10 + i })) });
+  assert.equal(bigBudget.status, 200);
+  assert.ok(bigBudget.queries <= 45, `50 budget rows took ${bigBudget.queries} queries`);
+  assert.deepEqual(statuses(bigBudget).slice(0, 3), ['added', 'added', 'error']);
+  assert.equal(fixedOf('Marketing').amount, 10);
+
+  // Spend: logged as Log spend logs it, numbered from the counter; anyone who can log spend.
+  const expCount = () => raw.prepare('SELECT COUNT(*) c FROM expenses').get().c;
+  const before = expCount();
+  const year = today().slice(0, 4);
+  const spendRow = (n, extra = {}) => ({ date: `${year}-01-${String((n % 28) + 1).padStart(2, '0')}`, vendor: `Import vendor ${n}`, category: 'Processing Supplies', amount: 10 + n, purpose: `Bags ${n}`, site_code: SITE, ...extra });
+  const spend = await imp('expenses', andrew, { file: 'spend.xlsx', rows: [
+    spendRow(1, { category: 'Equipment', is_capital: true, receipt_ref: 'R-1' }),
+    spendRow(2, { is_capital: true }),
+    spendRow(1, { category: 'Equipment', is_capital: true, receipt_ref: 'R-1' }),
+    spendRow(3, { date: `${year}-02-30` }),
+    spendRow(4, { amount: 0 }),
+    spendRow(5, { purpose: '  ' }),
+    spendRow(6, { site_code: 'XX-NOPE-01' }),
+    spendRow(7, { category: 'Snacks' }),
+    spendRow(8, { vendor: '' }),
+    spendRow(9, { site_code: undefined }),
+  ] });
+  assert.equal(spend.status, 200, JSON.stringify(spend.data));
+  assert.deepEqual(statuses(spend), ['added', 'added', 'same', 'error', 'error', 'error', 'error', 'error', 'error', 'added']);
+  assert.equal(expCount(), before + 3);
+  const [n1, n2, n9] = [0, 1, 9].map((i) => spend.data.results[i].message);
+  assert.match(n1, new RegExp(`^EXP-${year}-\\d{4}$`));
+  assert.deepEqual([Number(n2.slice(-4)) - Number(n1.slice(-4)), Number(n9.slice(-4)) - Number(n1.slice(-4))], [1, 2], 'numbered in the order of the file');
+  const logged = raw.prepare('SELECT * FROM expenses WHERE expense_number = ?').get(n1);
+  assert.deepEqual([logged.status, logged.is_capital, logged.receipt_ref, logged.site_code, logged.late_submission, logged.submitted_by],
+    ['approved', 1, 'R-1', SITE, 1, raw.prepare(`SELECT id FROM users WHERE username = 'andrew'`).get().id], 'on the books, logged late by the same rule');
+  assert.equal(raw.prepare('SELECT is_capital FROM expenses WHERE expense_number = ?').get(n2).is_capital, 0, 'only equipment is bought outright');
+  assert.equal(raw.prepare('SELECT site_code FROM expenses WHERE expense_number = ?').get(n9).site_code, 'CA-STK-01', 'no site: the main one');
+  const again = await imp('expenses', andrew, { rows: [spendRow(1, { category: 'Equipment', vendor: 'IMPORT VENDOR 1 ' }), spendRow(2)] });
+  assert.deepEqual(statuses(again), ['same', 'same'], 'importing the file again adds nothing');
+  const next = await call('POST', '/api/expenses', { cookie: andrew, body: { date: `${year}-01-05`, vendor: 'After import', category: 'Marketing', amount: 5, purpose: 'x', site_code: SITE } });
+  assert.equal(Number(next.data.expense_number.slice(-4)), Number(n9.slice(-4)) + 1, 'the next one carries on from the block');
+  assert.equal((await imp('expenses', andrew, { rows: ['2021', '2022', '2023', '2024'].map((y, n) => spendRow(n, { date: `${y}-03-03` })) })).status, 400, 'three years a batch at most');
+  const full = await imp('expenses', andrew, { rows: Array.from({ length: 50 }, (_, n) => spendRow(100 + n, { date: n % 2 ? `${year}-03-0${(n % 9) + 1}` : `${Number(year) - 1}-12-1${n % 9}` })) });
+  assert.equal(full.status, 200, JSON.stringify(full.data));
+  assert.ok(statuses(full).every((x) => x === 'added'));
+  assert.ok(full.queries <= 45, `50 spend rows took ${full.queries} queries`);
+  assert.equal(new Set(full.data.results.map((r) => r.message)).size, 50, 'fifty numbers, all different');
+  assert.ok(full.data.results.some((r) => r.message.startsWith(`EXP-${Number(year) - 1}-`)), 'last year’s spend, numbered in last year');
+
+  // Leads & customers: added as Add a company adds them; one already here is left alone.
+  const existingName = raw.prepare('SELECT name FROM customers ORDER BY id LIMIT 1').get().name;
+  const shaneId = raw.prepare(`SELECT id FROM users WHERE username = 'shane'`).get().id;
+  const people = await imp('customers', andrew, { file: 'Leads 2026.xlsx', rows: [
+    { name: 'Import Test Aqua Farms', contact_name: 'Rita Moss', email: 'rita@aqua.example', phone: '555-0100', website: 'aqua.example', country: 'Tampa, FL',
+      address: '1 Dock St\nTampa, FL', segment: 'Aquaculture', source: 'trade_show', owner_id: shaneId, stage: 'customer', ask: 'Tote pricing', notes: 'Met at the show' },
+    { name: `  ${existingName.toUpperCase()}  ` },
+    { name: 'Import Test Bad Email', email: 'not-an-email' },
+    { name: '' },
+    { name: 'Import Test Plain', source: 'billboard', owner_id: 999999, stage: 'frozen' },
+    { name: 'import test plain' },
+  ] });
+  assert.equal(people.status, 200, JSON.stringify(people.data));
+  assert.deepEqual(statuses(people), ['added', 'same', 'error', 'error', 'added', 'same']);
+  const aqua = raw.prepare(`SELECT c.*, l.source, l.segment, l.owner_id, l.ask, l.website FROM customers c JOIN lead_details l ON l.customer_id = c.id WHERE c.name = 'Import Test Aqua Farms'`).get();
+  assert.deepEqual([aqua.contact_name, aqua.email, aqua.address, aqua.country, aqua.pipeline_stage, aqua.source, aqua.segment, aqua.owner_id, aqua.ask, aqua.website],
+    ['Rita Moss', 'rita@aqua.example', '1 Dock St\nTampa, FL', 'Tampa, FL', 'customer', 'trade_show', 'Aquaculture', shaneId, 'Tote pricing', 'aqua.example']);
+  const plain = raw.prepare(`SELECT c.pipeline_stage, l.source, l.owner_id FROM customers c JOIN lead_details l ON l.customer_id = c.id WHERE c.name = 'Import Test Plain'`).get();
+  assert.deepEqual({ ...plain }, { pipeline_stage: null, source: 'other', owner_id: null }, 'an unknown source is Other; no such person, no owner');
+  assert.equal(raw.prepare(`SELECT summary FROM customer_activities WHERE customer_id = ? AND kind = 'system'`).get(aqua.id).summary, 'Imported from Leads 2026.xlsx');
+  const view = await call('GET', `/api/customers/${aqua.id}`, { cookie: andrew });
+  assert.equal(view.status, 200);
+  assert.equal(view.data.owner_name, raw.prepare('SELECT full_name FROM users WHERE id = ?').get(shaneId).full_name);
+  const many = await imp('customers', andrew, { rows: Array.from({ length: 50 }, (_, n) => ({ name: `Import Batch Co ${n}`, email: `co${n}@example.com`, source: 'outreach' })) });
+  assert.equal(many.status, 200);
+  assert.ok(statuses(many).every((x) => x === 'added'));
+  assert.ok(many.queries <= 45, `50 companies took ${many.queries} queries`);
+  assert.equal(raw.prepare(`SELECT COUNT(*) c FROM lead_details l JOIN customers c ON c.id = l.customer_id WHERE c.name LIKE 'Import Batch Co %'`).get().c, 50);
+  assert.equal((await imp('customers', null, { rows: [{ name: 'Nobody' }] })).status, 401);
+}
+
 // ---- Backup: every table, in an order that restores -------------------------
 // The JSON export is the restore path on D1, and for a while it left out the
 // whole document register. So rather than check tables one at a time, check

@@ -12,6 +12,7 @@ import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, Badge, StatusBadge, EmptyState, Icon, num, useUrlSearch } from '../components/ui.jsx';
 import { MentionInput, MentionText, RecordTasks } from '../components/hub.jsx';
 import { WhatConverts } from '../components/SalesInsights.jsx';
+import ImportDialog from '../components/ImportDialog.jsx';
 import { fmtDate, fmtMoney, localDate, todayISO, personName } from '../format.js';
 
 // Advanced automatically by the samples program (request → sampling,
@@ -460,6 +461,7 @@ export default function Customers() {
   const { data: sources } = useLoad(() => api('/customers/sources'));
   const { data: owners } = useLoad(() => api('/customers/owners'));
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [openId, setOpenId] = useState(() => (searchParams.get('open') ? Number(searchParams.get('open')) : null));
   const [tab, setTab] = useState(searchParams.get('stage') || 'all');
   const [banner, setBanner] = useState(null);
@@ -540,6 +542,7 @@ export default function Customers() {
         actions={
           <>
             <SearchBox value={q} onChange={setQ} placeholder="Search companies…" />
+            <button className="btn" onClick={() => setImporting(true)} title="Add companies from an Excel or CSV file">Import</button>
             <button className="btn primary" onClick={() => setAdding(true)}>Add a company</button>
           </>
         }
@@ -615,6 +618,7 @@ export default function Customers() {
       )}
 
       {adding && <CompanyForm initial={{}} sources={sources || []} owners={owners || []} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); reload(); }} />}
+      {importing && <ImportDialog kind="customers" onClose={() => setImporting(false)} onDone={(added) => { setImporting(false); if (added) reload(); }} />}
       {openId && <CompanyView id={openId} sources={sources || []} owners={owners || []} onClose={closeView} onChanged={reload} />}
     </>
   );

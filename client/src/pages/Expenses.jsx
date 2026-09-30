@@ -15,6 +15,7 @@ import {
 import { fmtMoney, fmtDate, todayISO, personName } from '../format.js';
 import Attachments, { uploadDocument } from '../components/Attachments.jsx';
 import { Collaboration } from '../components/hub.jsx';
+import ImportDialog from '../components/ImportDialog.jsx';
 
 const CATEGORIES = ['Equipment', 'FOB & Freight', 'Processing Supplies', 'Marketing', 'Travel & Entertainment', 'Other Operating'];
 
@@ -63,7 +64,7 @@ function BudgetMeters({ budgets }) {
   );
 }
 
-function BudgetsModal({ site, budgets, onClose, onSaved }) {
+function BudgetsModal({ site, budgets, onClose, onSaved, onImport }) {
   const [values, setValues] = useState(Object.fromEntries(budgets.categories.map((b) => [b.category, b.budget ?? ''])));
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -115,6 +116,7 @@ function BudgetsModal({ site, budgets, onClose, onSaved }) {
         </details>
       )}
       <div className="modal-foot" style={{ padding: '4px 0 14px', borderTop: 'none' }}>
+        <button type="button" className="btn ghost" onClick={onImport} style={{ marginRight: 'auto' }}>Import from Excel or CSV</button>
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
         <button type="button" className="btn primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save budgets'}</button>
       </div>
@@ -348,6 +350,7 @@ export default function Expenses() {
   const [preset, setPreset] = useState(() => presetFrom(searchParams));
   const [editing, setEditing] = useState(null);
   const [editingBudgets, setEditingBudgets] = useState(false);
+  const [importing, setImporting] = useState(null);
   const [openExpense, setOpenExpense] = useState(null);
   // ?open=ID — a link from the inbox, a task or an email opens that entry.
   const openParam = searchParams.get('open');
@@ -430,6 +433,7 @@ export default function Expenses() {
               </Menu>
             )}
             {!view && can('manager') && <button className="btn" onClick={() => setEditingBudgets(true)} disabled={!budgets}>Set budgets</button>}
+            <button className="btn" onClick={() => setImporting('expenses')} title="Log spend from an Excel or CSV file">Import</button>
             <button className="btn primary" onClick={() => setLogging(true)}>Log spend</button>
           </>
         }
@@ -506,7 +510,12 @@ export default function Expenses() {
       )}
       {editingBudgets && budgets && (
         <BudgetsModal site={site} budgets={budgets} onClose={() => setEditingBudgets(false)}
-          onSaved={() => { setEditingBudgets(false); refresh(); }} />
+          onSaved={() => { setEditingBudgets(false); refresh(); }}
+          onImport={() => { setEditingBudgets(false); setImporting('budgets'); }} />
+      )}
+      {importing && (
+        <ImportDialog kind={importing} site={site} onClose={() => setImporting(null)}
+          onDone={(added) => { setImporting(null); if (added) refresh(); }} />
       )}
       {openExpense && (
         <ExpenseDetail
