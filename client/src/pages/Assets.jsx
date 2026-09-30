@@ -13,7 +13,7 @@ import { useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import {
-  useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, EmptyState, Icon, RenewalBadge, useUrlSearch,
+  useLoad, PageHeader, PageTabs, ASSETS_TABS, Modal, Field, SelectInput, SearchBox, EmptyState, Icon, RenewalBadge, useUrlSearch,
 } from '../components/ui.jsx';
 import { toBase64 } from '../components/Attachments.jsx';
 import { fmtDate, personName } from '../format.js';
@@ -353,6 +353,7 @@ export default function Assets() {
           </>
         }
       />
+      <PageTabs label="Assets" tabs={ASSETS_TABS} />
       {error && <div className="banner error">{error}</div>}
 
       <div className="locker-head">

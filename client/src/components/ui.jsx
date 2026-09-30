@@ -359,10 +359,17 @@ export function PageHeader({ title, sub, actions }) {
 export function PageTabs({ label, tabs }) {
   return (
     <nav className="tabs" aria-label={label}>
-      {tabs.map((t) => <NavLink key={t.to} to={t.to}>{t.label}</NavLink>)}
+      {tabs.map((t) => <NavLink key={t.to} to={t.to} end={t.end}>{t.label}</NavLink>)}
     </nav>
   );
 }
+
+// Assets: the team's own files, links and domains; and the website's files,
+// copied in by the nightly website check.
+export const ASSETS_TABS = [
+  { to: '/assets', label: 'Files, links & domains', end: true },
+  { to: '/assets/website', label: 'From the website' },
+];
 
 // Website analytics and Google Ads are the two tabs of one Marketing page.
 export const MARKETING_TABS = [

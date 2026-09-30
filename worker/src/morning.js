@@ -8,7 +8,9 @@
 // nudges at 16:00, and the nightly backup into R2 from 10:00, a part an hour
 // (backups.js). Every hour: the sign-in counters' prune and the count of
 // website enquiries past the hourly cap. At midnight UTC: housekeeping of the
-// error log. At 16:00, after the night's last job: the optional heartbeat.
+// error log. At 12:00 UTC: the website check, which copies the website's files
+// into R2 (website.js); in any other hour with files still waiting, the next
+// batch of them. At 16:00, after the night's last job: the optional heartbeat.
 //
 // Each job runs on its own (WP-7): a failing one is written down with its
 // message and never stops the next; every run lands in job_runs, where Setup
@@ -20,6 +22,7 @@ import * as ga4 from './ga4.js';
 import * as hub from './hub.js';
 import * as backups from './backups.js';
 import * as leads from './leads.js';
+import * as website from './website.js';
 import { currentEnv } from './db.js';
 import { pruneLoginAttempts } from './login-attempts.js';
 import { sqlNow, recordRuns, trimLogs, raiseProblems, heartbeat, backupJob } from './problems.js';
@@ -69,6 +72,8 @@ export async function morningJob(hourUtc) {
     await job(backupJob(part), () => backupPart(part));
   }
   if (hourUtc === HOUSEKEEPING_HOUR) await job('housekeeping', trimLogs);
+  if (hourUtc === website.WEBSITE_HOUR) await job('website', website.check);
+  else if (await website.hasWaiting()) await job('website_files', website.copyWaiting);
   // Written before what follows reads them.
   await writeRuns(runs);
   // The heartbeat looks at the day's runs, and its own row goes in before the

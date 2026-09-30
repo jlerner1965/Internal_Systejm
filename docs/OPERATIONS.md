@@ -17,6 +17,7 @@ job ran*. California is 7 hours behind UTC in summer, 8 in winter.
 | UTC | California (summer) | What | Where to see it |
 |---|---|---|---|
 | 10:00, 11:00 | 3am, 4am | Nightly backup into R2, a part an hour; old copies pruned | Settings → Users & Access → Nightly backups |
+| 12:00 | 5am | Website check: reads every page on the website's sitemap and copies each file its pages use (data sheets, brochures, photos, videos) into R2, 12 at a time; any other hour with files still waiting copies the next 12 | Assets → From the website |
 | 13:00 | 6am | Notifications sweep: samples waiting, quotes unanswered, invoices overdue, domains lapsing, Google Ads stopped | Settings → Notify → the log |
 | 14:00 | 7am | Google Analytics pull, only with a key file and not while the Google script is sending | Marketing → Website analytics |
 | 15:00 | 8am | Morning digest to each person who wants it | Settings → Notify → the log |

@@ -43,6 +43,15 @@ States: Not started · In progress · Done · Done, with notes · Blocked · Ski
 
 Phase 2 (from 16 Oct): A2, A1, A6, A7, A3, A8, A5, A10, A9, A4. None started yet.
 
+### Asked for by James during the freeze
+
+On 30 Sep James asked for the website's files in the system and a history of the website. Each is its own pull request, through the same loop (tests, review, merge, deploy watched).
+
+| # | Change | State | Pull request | Deploy run | Notes |
+|---|---|---|---|---|---|
+| 15 | Website files on Assets: a nightly check copies every data sheet, brochure, white paper, photo, logo and video the website uses into R2; a new **Assets → From the website** tab shows them | In progress | | | New tables `site_files`, `site_file_versions` (in the schema; no migration). The check runs at 12:00 UTC (5 am in California) and copies 12 files a run; the rest follow each hour. |
+| 16 | Website history on Marketing: page checks with a score, changes found each night, the site's past from its repository, notes of what James changed, and enquiries and visitors beside them | Not started | | | |
+
 ## Needs James
 
 These need a person: they delete something, involve passwords or accounts, or happen outside GitHub. The autopilot adds to this list as it goes.
@@ -128,3 +137,4 @@ The autopilot adds each default it applies (see `AUTOPILOT.md`, section 5).
 - 30 Sep 2026: WP-10 merged (#38) and deployed (run #61, verified). Billing addresses can go in now.
 - 30 Sep 2026, 03:53 UTC (20:53 on 29 Sep in California): the session secret rotated ("Rotate session secret" run #1, started from the session): everyone signs in again.
 - 30 Sep 2026: wrap-up. Final status merged (docs only, no deploy). Skipped in this session: only L3 (renaming a Google Ads conversion status), as the brief says; nothing else. The launch freeze is on until 15 Oct.
+- 30 Sep 2026: James asked for the website's files and its history in the system (allowed during the freeze). Item 15, website files on Assets, started.

@@ -24,12 +24,14 @@ export const JOBS = {
   going_cold: 'Going-cold nudges',
   ...Object.fromEntries(BACKUP_JOBS.map((job, i) => [job, `Nightly backup, part ${i + 1} of ${PARTS}`])),
   housekeeping: 'Housekeeping',
+  website: 'Website check',
+  website_files: 'Website files copy',
   heartbeat: 'Heartbeat',
   problems: 'Problems check',
 };
 // The ones that run once a day (the sweep twice): each should have a run in
 // any 25 hours, once the system has been running that long.
-export const DAILY_JOBS = ['sweep', 'ga4', 'digests', 'going_cold', ...BACKUP_JOBS, 'housekeeping'];
+export const DAILY_JOBS = ['sweep', 'ga4', 'digests', 'going_cold', ...BACKUP_JOBS, 'housekeeping', 'website'];
 export const jobLabel = (job) => JOBS[job] || job;
 const clip = (text, n) => String(text ?? '').slice(0, n);
 const list = (items) => items.map((s) => `'${s}'`).join(', ');
