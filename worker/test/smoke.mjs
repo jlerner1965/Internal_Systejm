@@ -3838,7 +3838,8 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   // Spend: logged as Log spend logs it, numbered from the counter; anyone who can log spend.
   const expCount = () => raw.prepare('SELECT COUNT(*) c FROM expenses').get().c;
   const before = expCount();
-  const year = today().slice(0, 4);
+  // Last year's dates: always in the past, and always "logged late", whatever today is.
+  const year = String(Number(today().slice(0, 4)) - 1);
   const spendRow = (n, extra = {}) => ({ date: `${year}-01-${String((n % 28) + 1).padStart(2, '0')}`, vendor: `Import vendor ${n}`, category: 'Processing Supplies', amount: 10 + n, purpose: `Bags ${n}`, site_code: SITE, ...extra });
   const spend = await imp('expenses', andrew, { file: 'spend.xlsx', rows: [
     spendRow(1, { category: 'Equipment', is_capital: true, receipt_ref: 'R-1' }),
