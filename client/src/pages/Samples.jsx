@@ -143,8 +143,8 @@ function SampleForm({ customers, minerals, meta, onClose, onSaved }) {
               <Field label="Email"><input className="input" value={newAccount.email || ''} onChange={(e) => setAcc('email', e.target.value)} /></Field>
               <Field label="Phone"><input className="input" value={newAccount.phone || ''} onChange={(e) => setAcc('phone', e.target.value)} /></Field>
               <div className="full">
-                <Field label="Billing address" hint="Optional — for quotes and invoices later, one line per line">
-                  <textarea className="input" rows={2} value={newAccount.address || ''} onChange={(e) => setAcc('address', e.target.value)} />
+                <Field label="Billing address" hint="Optional — the whole address, country included, one address line per line, for quotes and invoices later">
+                  <textarea className="input" rows={2} maxLength={400} value={newAccount.address || ''} onChange={(e) => setAcc('address', e.target.value)} />
                 </Field>
               </div>
             </div>

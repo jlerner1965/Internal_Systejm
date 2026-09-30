@@ -14,6 +14,19 @@ export const isDate = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test
 export const isId = (v) => Number.isInteger(v) && v > 0;
 export const isMonth = (v) => typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
 
+/**
+ * A billing address as it prints on quotes and invoices (WP-10): text, at
+ * most 8 lines and 400 characters, trimmed at the ends. Missing stays
+ * missing; anything but text is refused.
+ */
+export function billingAddress(v) {
+  if (v == null) return undefined;
+  if (typeof v !== 'string') throw badReq('The billing address is text, one address line per line');
+  const t = v.trim();
+  if (t.length > 400 || t.split('\n').filter((l) => l.trim()).length > 8) throw badReq('Keep the billing address to 8 lines and 400 characters');
+  return t;
+}
+
 // ---- dates: the business runs on California time ------------------------------
 // The server's clock is UTC, which after 5pm Pacific (4pm in winter) is already
 // tomorrow: an order fulfilled that evening, an invoice's due date, a sample's

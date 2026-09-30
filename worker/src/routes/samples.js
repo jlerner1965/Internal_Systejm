@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { get, all, run, blobBytes } from '../db.js';
 import { requireRole } from '../auth.js';
-import { badReq, isStr, isPos, isDate, isId, today, addDays, businessDate, readBody } from '../validate.js';
+import { badReq, isStr, isPos, isDate, isId, today, addDays, businessDate, readBody, billingAddress } from '../validate.js';
 import * as svc from '../services.js';
 import * as notify from '../notify.js';
 
@@ -287,6 +287,7 @@ router.post('/', async (c) => {
   }
   const newContact = b.new_contact && isStr(b.new_contact.name) ? b.new_contact : null;
   if (contact_id && newContact) throw badReq('Pick an existing contact or add a new one — not both');
+  const newAddress = newAccount ? billingAddress(newAccount.address) : undefined;
 
   let id;
   try {
@@ -299,7 +300,7 @@ router.post('/', async (c) => {
           email: newAccount.email?.trim(),
           phone: newAccount.phone?.trim(),
           country: newAccount.country?.trim(),
-          address: newAccount.address?.trim(),
+          address: newAddress,
           notes: newAccount.notes?.trim(),
         },
         contact_id,

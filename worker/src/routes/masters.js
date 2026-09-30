@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { get, all, run, N } from '../db.js';
 import { requireRole } from '../auth.js';
-import { badReq, isStr, isNum, isNonNeg, isDate, isId, readBody, today } from '../validate.js';
+import { badReq, isStr, isNum, isNonNeg, isDate, isId, readBody, today, billingAddress } from '../validate.js';
 import * as leads from '../leads.js';
 
 // Generic CRUD router for master-data entities, mirroring the Express factory.
@@ -218,7 +218,7 @@ export const customers = crudRouter({
       contact_name: b.contact_name?.trim(),
       email: b.email?.trim(),
       phone: b.phone?.trim(),
-      address: b.address?.trim(),
+      address: billingAddress(b.address),
       country: b.country?.trim(),
       notes: b.notes?.trim(),
     };

@@ -83,8 +83,8 @@ function CompanyForm({ initial, sources, owners, onClose, onSaved }) {
           <Field label="Phone"><input className="input" value={form.phone} onChange={(e) => set('phone', e.target.value)} /></Field>
           <Field label="Location"><input className="input" value={form.country} onChange={(e) => set('country', e.target.value)} placeholder="City, state or country" /></Field>
           <div className="full">
-            <Field label="Billing address" hint="As it goes under “Bill to” on quotes and invoices, one line per line">
-              <textarea className="input" rows={3} value={form.address} onChange={(e) => set('address', e.target.value)} placeholder={'1200 Harbor Way, Suite 4\nTampa, FL 33602\nUSA'} />
+            <Field label="Billing address" hint="The whole address, country included, one address line per line (up to 8). It prints under “Prepared for” on quotes and “Bill to” on invoices, in place of the location.">
+              <textarea className="input" rows={3} maxLength={400} value={form.address} onChange={(e) => set('address', e.target.value)} placeholder={'1200 Harbor Way, Suite 4\nTampa, FL 33602\nUSA'} />
             </Field>
           </div>
         </div>
@@ -272,7 +272,9 @@ function CompanyView({ id, sources, owners, onClose, onChanged }) {
         {c.country && <><dt>Location</dt><dd style={{ fontWeight: 400 }}>{c.country}</dd></>}
         <dt>Billing address</dt>
         <dd style={{ fontWeight: 400, whiteSpace: 'pre-line' }}>
-          {c.address || <span className="dim">none yet — quotes and invoices show only the name and country; add it with Edit…</span>}
+          {c.address
+            ? c.address.split('\n').map((l) => l.trim()).filter(Boolean).join('\n')
+            : <span className="dim">none yet — quotes and invoices show only the name, contact and location; add it with Edit…</span>}
         </dd>
         {c.notes && <><dt>Notes</dt><dd style={{ fontWeight: 400 }}>{c.notes}</dd></>}
       </dl>

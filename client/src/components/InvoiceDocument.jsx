@@ -151,8 +151,11 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
       }
     >
       {error && <div className="banner error">{error}</div>}
-      {data && !(data.customer.address || []).length && (
-        <div className="banner warn">Bill to will show only the name and country — add the address on the company.</div>
+      {data && !['issued', 'void'].includes(doc?.status) && !(data.customer.address || []).length && (
+        <div className="banner warn">
+          “Bill to” will show only the company’s name, contact and location: it has no billing address. Add it on the company
+          (Leads &amp; customers → the company → Edit…) before issuing — an issued invoice keeps what it was issued with.
+        </div>
       )}
       {gaps.length > 0 && (
         <div className="banner error">
