@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
 import { get, all, run } from '../db.js';
-import { requireRole, hashPassword } from '../auth.js';
+import { requireRole, hashPassword, passwordProblem } from '../auth.js';
 import { badReq, isStr, readBody } from '../validate.js';
+import { clearAttempts } from '../login-attempts.js';
 
 const router = new Hono();
 router.use('*', requireRole('admin'));
@@ -19,7 +20,8 @@ router.post('/', async (c) => {
   }
   if (!isStr(full_name)) throw badReq('Full name is required');
   if (!ROLES.includes(role)) throw badReq('Role must be admin, manager or staff');
-  if (!isStr(password) || password.length < 8) throw badReq('Password must be at least 8 characters');
+  const problem = passwordProblem(password, username.trim());
+  if (problem) throw badReq(problem);
   if (await get('SELECT id FROM users WHERE username = ?', username.trim())) {
     return c.json({ error: 'Username already exists' }, 409);
   }
@@ -60,8 +62,12 @@ router.put('/:id/password', async (c) => {
   const user = await get('SELECT * FROM users WHERE id = ?', id);
   if (!user) return c.json({ error: 'User not found' }, 404);
   const { password } = await readBody(c);
-  if (!isStr(password) || password.length < 8) throw badReq('Password must be at least 8 characters');
+  const problem = passwordProblem(password, user.username);
+  if (problem) throw badReq(problem);
   await run('UPDATE users SET password_hash = ? WHERE id = ?', await hashPassword(password), id);
+  // "Ask an admin", the lockout says: a reset lets the account in again at
+  // once, whatever its failed attempts (the per-address counts stay).
+  await clearAttempts([`user|${String(user.username).trim().toLowerCase()}`]);
   return c.json({ ok: true });
 });
 

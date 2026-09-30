@@ -58,6 +58,10 @@ crons = ["0 * * * *"]
 # WEBSITE_OIDC_PROJECT_IDS here would change that.
 [vars]
 APP_URL = "https://aragocor.jameslerner7.workers.dev"
+# PBKDF2 rounds for password hashes (auth.js): the most Workers allows. The
+# Workers Paid plan's CPU allowance covers it; hashes made with fewer are
+# replaced on the next sign-in.
+PBKDF2_ITERATIONS = "100000"
 
 # Secrets (set with `wrangler secret put`):
 #   JWT_SECRET      — session signing key (required)

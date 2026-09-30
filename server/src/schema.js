@@ -647,6 +647,9 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   count INTEGER NOT NULL,
   first_at INTEGER NOT NULL
 );
+-- The hourly prune scans by age (WP-6); without this every failed sign-in
+-- read the whole table.
+CREATE INDEX IF NOT EXISTS login_attempts_first_at ON login_attempts(first_at);
 
 -- ---- Notifications (notify.js) ----------------------------------------------
 -- Nothing in the system waits for a vote: when something happens that a team

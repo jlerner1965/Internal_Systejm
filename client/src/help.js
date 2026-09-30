@@ -14,7 +14,7 @@ export const ROLE_STARTS = [
     role: 'everyone',
     title: 'Everyone — your first ten minutes',
     steps: [
-      'Change your password: the key icon at the bottom of the sidebar. Click your name there to add your **email** — it is where your mentions, tasks and morning summary go.',
+      'Change your password: the key icon at the bottom of the sidebar (12 characters or more, not a common password, not your username). Click your name there to add your **email** — it is where your mentions, tasks and morning summary go.',
       'Start each day on the **Dashboard**. **Needs you** shows what is waiting on you, and the buttons under it start the everyday jobs.',
       'On any page, the **?** at the top right (How this page works) explains it in a minute.',
       'Talk to the team where the work is: every company, sample, quote, invoice, spend entry and campaign has a **Discussion** and **Tasks**. Type **@** and a name to bring someone in — they get it in their **Inbox** and by email.',
@@ -368,7 +368,7 @@ export const GUIDES = [
     summary: 'Accounts, roles, passwords and backups. Admins only.',
     steps: [
       '**New user** — choose the role. Staff log and record; managers also edit anyone’s entries, sign off documents and set budgets; admins add users and edit the brand.',
-      '**Reset password** when someone is locked out. Everyone changes their own with the key icon at the bottom of the sidebar.',
+      '**Reset password** when someone is locked out (a new password is 12 characters or more, not a common one, not their username). Everyone changes their own with the key icon at the bottom of the sidebar. Eight wrong tries in a quarter of an hour, or twenty on one account in an hour, lock sign-in for a while.',
       '**Nightly backups**: a copy of everything is made every night by itself, kept 30 days and the first of each month for a year. Once a month, **Download** the latest and put it in the company Google Drive — then even losing the hosting account would not lose the business.',
       '**Download backup** makes a copy right now — before a big change, say.',
     ],

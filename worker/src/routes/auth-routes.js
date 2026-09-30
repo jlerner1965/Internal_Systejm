@@ -1,52 +1,53 @@
 import { Hono } from 'hono';
 import { get, run } from '../db.js';
-import { verifyPassword, hashPassword, signToken, authRequired, setAuthCookie, clearAuthCookie } from '../auth.js';
+import { verifyPassword, hashPassword, hashIterations, configuredIterations, burnPasswordCheck, passwordProblem, signToken, authRequired, setAuthCookie, clearAuthCookie } from '../auth.js';
 import { badReq, isStr, readBody } from '../validate.js';
+import { addressBucket, tooMany, recordFailure, clearAttempts, ADDRESS_WINDOW_MS, ADDRESS_MAX, ACCOUNT_WINDOW_MS, ACCOUNT_MAX } from '../login-attempts.js';
 
 const router = new Hono();
 
-// Brute-force back-off: at most 8 failed sign-ins per IP and username in 15
-// minutes. The count lives in D1: each Worker instance has its own memory, so
-// a count kept there reset whenever a request reached a fresh instance and
-// never really held anyone back. The username in the key is the one the
-// account lookup uses — trimmed, any case — so " andrew" or "ANDREW\t" count
-// against the same account instead of each starting afresh.
-const WINDOW_MS = 15 * 60 * 1000;
-const MAX_ATTEMPTS = 8;
-
-async function tooManyAttempts(key) {
-  const row = await get('SELECT count, first_at FROM login_attempts WHERE key = ?', key);
-  return !!row && Date.now() - row.first_at <= WINDOW_MS && row.count >= MAX_ATTEMPTS;
-}
-
-async function recordFailure(key) {
-  const now = Date.now();
-  await run('DELETE FROM login_attempts WHERE first_at < ?', now - WINDOW_MS);
-  await run(
-    `INSERT INTO login_attempts (key, count, first_at) VALUES (?, 1, ?)
-     ON CONFLICT (key) DO UPDATE SET
-       count = CASE WHEN ? - first_at > ? THEN 1 ELSE count + 1 END,
-       first_at = CASE WHEN ? - first_at > ? THEN ? ELSE first_at END`,
-    key, now, now, WINDOW_MS, now, WINDOW_MS, now
-  );
-}
-
+// Brute-force back-off (login-attempts.js): at most 8 failed sign-ins per
+// address and username in 15 minutes, and 20 per username across every
+// address in an hour. The username in the keys is the one the account lookup
+// uses — trimmed, any case — so " andrew" or "ANDREW\t" count against the
+// same account instead of each starting afresh.
 const publicUser = (u) => ({ id: u.id, username: u.username, full_name: u.full_name, role: u.role });
 
 router.post('/login', async (c) => {
   const { username, password } = await readBody(c);
   if (!isStr(username) || !isStr(password)) throw badReq('Username and password are required');
-  const ip = c.req.header('cf-connecting-ip') || 'local';
-  const key = `${ip}|${username.trim().toLowerCase()}`;
-  if (await tooManyAttempts(key)) {
+  const name = username.trim().toLowerCase();
+  const addressKey = `${addressBucket(c.req.header('cf-connecting-ip'))}|${name}`;
+  const accountKey = `user|${name}`;
+  // The account first: of the two waits it is the longer, so the one to tell.
+  if (await tooMany(accountKey, ACCOUNT_WINDOW_MS, ACCOUNT_MAX)) {
+    return c.json({ error: 'Too many attempts on this account. Try again in an hour or ask an admin.' }, 429);
+  }
+  if (await tooMany(addressKey, ADDRESS_WINDOW_MS, ADDRESS_MAX)) {
     return c.json({ error: 'Too many failed attempts. Try again in 15 minutes.' }, 429);
   }
   const user = await get('SELECT * FROM users WHERE username = ?', username.trim());
-  if (!user || !user.active || !(await verifyPassword(password, user.password_hash))) {
-    await recordFailure(key);
+  // Every failure costs the configured rounds: an unknown or inactive name
+  // runs them on a dummy, and a wrong password against a hash made with fewer
+  // (until its owner next signs in) is topped up to the same, so how long a
+  // refusal takes says nothing about which usernames exist.
+  let ok = false;
+  if (user && user.active) {
+    ok = await verifyPassword(password, user.password_hash);
+    if (!ok) await burnPasswordCheck(password, configuredIterations() - hashIterations(user.password_hash));
+  } else {
+    await burnPasswordCheck(password);
+  }
+  if (!ok) {
+    await recordFailure([[addressKey, ADDRESS_WINDOW_MS], [accountKey, ACCOUNT_WINDOW_MS]]);
     return c.json({ error: 'Invalid username or password' }, 401);
   }
-  await run('DELETE FROM login_attempts WHERE key = ?', key);
+  await clearAttempts([addressKey, accountKey]);
+  // A hash made with fewer iterations than configured is replaced now, while
+  // the password is in hand; only if nobody changed it in the meantime.
+  if (hashIterations(user.password_hash) < configuredIterations()) {
+    await run('UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?', await hashPassword(password), user.id, user.password_hash);
+  }
   setAuthCookie(c, await signToken({ uid: user.id }));
   return c.json(publicUser(user));
 });
@@ -61,8 +62,9 @@ router.get('/me', authRequired, (c) => c.json(publicUser(c.get('user'))));
 router.post('/change-password', authRequired, async (c) => {
   const { current_password, new_password } = await readBody(c);
   if (!isStr(current_password) || !isStr(new_password)) throw badReq('Current and new password are required');
-  if (new_password.length < 8) throw badReq('New password must be at least 8 characters');
   const user = await get('SELECT * FROM users WHERE id = ?', c.get('user').id);
+  const problem = passwordProblem(new_password, user.username);
+  if (problem) throw badReq(problem);
   if (!(await verifyPassword(current_password, user.password_hash))) {
     return c.json({ error: 'Current password is incorrect' }, 401);
   }
