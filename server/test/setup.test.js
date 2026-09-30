@@ -209,6 +209,17 @@ test('the website ticks on its daily check alone; signed by Vercel, the key it h
 
 test('the Worker’s checks say exactly the same', async () => {
   const worker = await import(path.join(__dirname, '../../worker/src/setup.js'));
+  // WP-7 gave the Worker two checks of its own (server errors, the hourly
+  // jobs) and a shorter website silence (26 hours, "for over a day"); this
+  // frozen server keeps its own. Everything else still says exactly the same.
+  const WORKER_ONLY = ['errors', 'jobs'];
+  const asServer = (out) => {
+    const items = out.items.filter((i) => !WORKER_ONLY.includes(i.key))
+      .map((i) => (i.key === 'website' ? { ...i, detail: i.detail.replace('for over a day', 'for two days') } : i));
+    const counted = items.filter((i) => ['essentials', 'team'].includes(i.group));
+    const done = counted.filter((i) => i.state === 'done').length;
+    return { items, done, total: counted.length, left: counted.length - done };
+  };
   const facts = {
     mailKey: true, sender: 'AragoCor System <system@aragocorminerals.com>', lastMail: { status: 'failed', error: 'domain not verified' }, lastSent: '2031-06-01 10:00:00',
     recipients: [{ name: 'Andrew', events: ['lead.new'] }, { name: 'Nick', events: ['spend.over'] }],
@@ -221,24 +232,24 @@ test('the Worker’s checks say exactly the same', async () => {
     latestBackup: '2031-06-01', team: [{ full_name: 'A', email: 'a@b.c' }, { full_name: 'B', email: null }],
     marks: {}, chat: { chat_configured: true, chat_kind: 'slack' }, myEmail: null, today: '2031-06-05',
   };
-  assert.deepEqual(worker.composeSetup(facts), composeSetup(facts));
+  assert.deepEqual(asServer(worker.composeSetup(facts)), composeSetup(facts));
   // A near miss is named, on both.
   const near = { ...facts, ads: { ...facts.ads, checks: { auto_tagging: true, actions: [{ key: 'customer_paid', name: 'AragoCor - Customer paid', found: false, ok: false, near: 'Aragocor - customer paid' }] } } };
-  assert.deepEqual(worker.composeSetup(near), composeSetup(near));
+  assert.deepEqual(asServer(worker.composeSetup(near)), composeSetup(near));
   assert.match(composeSetup(near).items.find((i) => i.key === 'ads_actions').detail, /Google Ads has “Aragocor - customer paid” — make the two names match/);
   // The website: heard from by its check (Vercel-signed), by a lead, or not yet.
   const signed = { ...facts, inboundCheckedAt: '2031-06-04 07:00:00', inboundVia: 'vercel' };
-  assert.deepEqual(worker.composeSetup(signed), composeSetup(signed));
+  assert.deepEqual(asServer(worker.composeSetup(signed)), composeSetup(signed));
   const site = composeSetup(signed).items.find((i) => i.key === 'website');
   assert.deepEqual([site.state, site.at, site.at_label], ['done', '2031-06-04 07:00:00', 'last heard from']);
   const checkedOnly = { ...facts, inboundLast: null, inboundCheckedAt: '2031-06-04 07:00:00', inboundVia: 'vercel' };
-  assert.deepEqual(worker.composeSetup(checkedOnly), composeSetup(checkedOnly));
+  assert.deepEqual(asServer(worker.composeSetup(checkedOnly)), composeSetup(checkedOnly));
   const unheard = { ...facts, inboundLast: null, inboundCheckedAt: null, inboundVia: null };
-  assert.deepEqual(worker.composeSetup(unheard), composeSetup(unheard));
+  assert.deepEqual(asServer(worker.composeSetup(unheard)), composeSetup(unheard));
   assert.equal(composeSetup(unheard).items.find((i) => i.key === 'website').state, 'todo');
   const hoursAgo = (h) => new Date(Date.now() - h * 36e5).toISOString().slice(0, 19).replace('T', ' ');
   const websiteOf = (f) => {
-    assert.deepEqual(worker.composeSetup(f), composeSetup(f));
+    assert.deepEqual(asServer(worker.composeSetup(f)), composeSetup(f));
     const w = composeSetup(f).items.find((i) => i.key === 'website');
     return `${w.state}:${w.how}`;
   };
@@ -272,7 +283,7 @@ test('the Worker’s checks say exactly the same', async () => {
   assert.deepEqual(worker.inboundFacts(probe), inboundFacts(probe));
   assert.equal(inboundFacts(probe).inboundVia, 'vercel', 'a Wix lead after the check does not speak for the website');
   const probed = { ...facts, ...inboundFacts(probe), inboundKeyAt: '2031-06-04 13:00:00' };
-  assert.deepEqual(worker.composeSetup(probed), composeSetup(probed));
+  assert.deepEqual(asServer(worker.composeSetup(probed)), composeSetup(probed));
   assert.equal(composeSetup(probed).items.find((i) => i.key === 'website').detail, 'The website’s form reaches the system — Vercel signs each request, so there is no key to keep in step');
   assert.equal(inboundFacts(rows({ inbound_last_at: '2031-06-04 12:00:00', inbound_last_via: 'key' })).inboundVia, 'key', 'no check yet: the lead’s');
   // Google Analytics through the Google script: done while it sends, a look once it goes quiet.
@@ -283,7 +294,7 @@ test('the Worker’s checks say exactly the same', async () => {
   const unset = { ...facts, ga: { mode: null, account_email: null, script_account: null, property_id: '555034543', configured: false, last_run: null } };
   // The account it sent as, but no run of it here — as after restoring a backup.
   const unheardGa = { ...facts, ga: { ...script, last_run: null } };
-  for (const f of [fresh, quiet, unset, unheardGa]) assert.deepEqual(worker.composeSetup(f), composeSetup(f));
+  for (const f of [fresh, quiet, unset, unheardGa]) assert.deepEqual(asServer(worker.composeSetup(f)), composeSetup(f));
   const ga = (f) => composeSetup(f).items.find((i) => i.key === 'analytics');
   assert.deepEqual([ga(fresh).state, ga(fresh).detail], ['done', 'Reading through the Google script, as shane@aragocorminerals.com']);
   assert.equal(ga(quiet).state, 'warn');

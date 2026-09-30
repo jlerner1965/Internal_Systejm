@@ -28,6 +28,7 @@ import tasksRoutes from './routes/tasks.js';
 import inboxRoutes from './routes/inbox.js';
 import peopleRoutes from './routes/people.js';
 import { morningJob } from './morning.js';
+import { recordError } from './problems.js';
 import leadsRoutes from './routes/leads.js';
 import inboundRoutes from './routes/inbound.js';
 import { sync as adsSync, router as adsRoutes } from './routes/ads.js';
@@ -149,9 +150,16 @@ app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));
 // keep a fallback for completeness.
 app.notFound((c) => (c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : c.text('Not found', 404)));
 
-app.onError((err, c) => {
+// An unexpected error, or a refusal of the server's own (500 and up), is
+// written to error_log (problems.js) as well as the console: the method, the
+// path without its query string, the status and the message, never the body.
+app.onError(async (err, c) => {
+  const status = err instanceof ApiError ? err.status : 500;
+  if (status >= 500) {
+    console.error(err);
+    await recordError({ method: c.req.method, path: new URL(c.req.url).pathname, status, message: err?.message || String(err) });
+  }
   if (err instanceof ApiError) return c.json({ error: err.message }, err.status);
-  console.error(err);
   return c.json({ error: 'Internal server error' }, 500);
 });
 

@@ -787,6 +787,29 @@ CREATE TABLE IF NOT EXISTS sync_runs (
   message TEXT
 );
 
+-- ---- Knowing when something breaks (WP-7, problems.js) -------------------------
+-- Each unexpected server error: what was asked for and what went wrong, never
+-- the request's body. The newest 1,000 are kept (the nightly housekeeping).
+CREATE TABLE IF NOT EXISTS error_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL DEFAULT (datetime('now')),
+  method TEXT,
+  path TEXT,
+  status INTEGER,
+  message TEXT
+);
+-- Each run of each hourly job (morning.js): one failing never stops the next,
+-- and Setup reads here whether every nightly job ran.
+CREATE TABLE IF NOT EXISTS job_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  finished_at TEXT,
+  ok INTEGER NOT NULL DEFAULT 0,
+  message TEXT
+);
+CREATE INDEX IF NOT EXISTS job_runs_finished_at ON job_runs(finished_at);
+
 -- ---- Google Ads, connected (ads.js) ------------------------------------------
 -- A script in the Google Ads account (Marketing → Google Ads shows it) sends
 -- each campaign's days, the search terms, and which campaign each lead's ad

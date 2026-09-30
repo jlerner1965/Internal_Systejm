@@ -58,6 +58,20 @@ there. Managers see the steps left in **Needs you** on the dashboard.
 
 ## When something looks wrong
 
+- **"Something failed: …"**, by email (whoever ticked it on Settings →
+  Notifications), at most once an hour. It names the latest server error and
+  any hourly job that failed. Settings → Setup shows what is still wrong under
+  *No server errors in the last 24 hours* and *Every nightly job ran*; each
+  ticks again by itself once a day passes cleanly. The errors are also in
+  Cloudflare → Workers & Pages → aragocor → Logs. A failed backup part: download
+  a backup by hand on Settings → Users & Access until a night passes cleanly.
+  *The hourly jobs have not run since …*: Cloudflare → Workers & Pages →
+  aragocor → Settings → Trigger events must show the cron `0 * * * *`.
+- **An outside monitor.** Set `HEARTBEAT_URL` in `worker/wrangler.toml`
+  (a pull request) to a check at Healthchecks.io, Better Stack or the like: the
+  system calls it once a day after the night's jobs, only when none failed, so
+  the monitor alerts when it stops hearing from the system. Pair it with an
+  uptime check on `/api/health`, which answers 503 when the database is down.
 - **"Google Ads has stopped syncing"**, by email or on the Ads page. Open
   Google Ads → Tools → Bulk actions → Scripts and read the script's log. Most
   often its authorization has lapsed: open the script and press Authorize.

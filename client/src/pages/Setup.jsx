@@ -71,6 +71,23 @@ const HOW = {
     'Nothing to do: a copy is made every night by itself.',
     'Once a month, download the latest from Users & Access and keep it in the company Google Drive.',
   ],
+  errors: [
+    'The detail names the latest: what was asked for, and what went wrong. Whoever ticked “Something failed” on Settings → Notifications has had an email about it.',
+    'Try what it names again. If it fails again, send James the detail; Cloudflare → Workers & Pages → aragocor → Logs has the rest.',
+    'This ticks by itself once a day passes without another.',
+  ],
+  jobs: [
+    'Nothing to do by hand: every hour the system runs its jobs by itself, and a whole day of them has not been seen yet.',
+  ],
+  jobs_failed: [
+    'The detail names the job and what went wrong; each runs again at its hour tomorrow (the sweep twice a day).',
+    'A backup part failed: download a backup by hand on Settings → Users & Access until a night passes cleanly.',
+    'The Google Analytics pull failed: Marketing → Website analytics says why, often a key that has lapsed.',
+  ],
+  jobs_stopped: [
+    'The hourly schedule has stopped. Cloudflare → Workers & Pages → aragocor → Settings → Trigger events must show the cron “0 * * * *”.',
+    'If it is there, the latest deploy may have failed: GitHub → Actions → Deploy to Cloudflare shows the last run.',
+  ],
   emails: [
     'Each person adds theirs on their profile — their name, at the foot of the menu.',
     'Or an admin adds it: Users & Access → Edit.',
