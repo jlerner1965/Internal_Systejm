@@ -1409,10 +1409,13 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.ok(leadRaised, 'the team is told');
   const again = await inbound({ company: 'coastal cement co', message: 'Following up' }, { 'X-Inbound-Key': key });
   assert.equal(again.status, 200, 'the same company again is not a duplicate');
-  const asForm = await worker.fetch(new Request(`https://aragocor.test/api/inbound/lead?key=${encodeURIComponent(key)}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Sec-Fetch-Site': 'cross-site' },
+  const formPost = (query, headers) => worker.fetch(new Request(`https://aragocor.test/api/inbound/lead${query}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Sec-Fetch-Site': 'cross-site', ...headers },
     body: new URLSearchParams({ email: 'lee@coastalcement.example', name: 'Lee Park', message: 'Any update?' }).toString(),
   }), env, {});
+  assert.equal((await formPost(`?key=${encodeURIComponent(key)}`, {})).status, 401, 'the key in the URL is not a key (WP-5): it would land in logs');
+  assert.equal((await inbound({ key, company: 'Body Key Co' })).status, 401, 'nor is one in the body');
+  const asForm = await formPost('', { 'X-Inbound-Key': key });
   assert.equal(asForm.status, 200, `form post → ${asForm.status}`);
   assert.equal((await call('GET', `/api/customers/${madeLead.id}`, { cookie: andrew })).data.activities.length, 3, 'a plain form post, matched by email');
   const clicked = await inbound({ company: 'Reef Farms Hawaii', email: 'kai@reeffarms.example', message: 'Bulk quote', utm_source: 'google', utm_medium: 'cpc', utm_campaign: 'aquaculture-q4', gclid: 'Cj0KCQjw_smoke_click_1', click_at: new Date(Date.now() - 2 * 864e5).toISOString(), landing_page: '/aragonite-sand' }, { 'X-Inbound-Key': key });
@@ -1421,6 +1424,74 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.equal(reef.attribution.gclid, 'Cj0KCQjw_smoke_click_1');
   assert.equal(reef.attribution.utm_campaign, 'aquaculture-q4');
   assert.match(reef.activities[0].summary, /Came from Google Ads — campaign aquaculture-q4, landed on \/aragonite-sand/);
+  // WP-5: who an enquiry is, and what it may change.
+  {
+    const post = (body) => inbound(body, { 'X-Inbound-Key': key });
+    const json = async (r) => JSON.parse(await r.text());
+    const view = async (id) => (await call('GET', `/api/customers/${id}`, { cookie: andrew })).data;
+    const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString();
+    // Two Gmail enquiries, one from an ad click: two companies named after the people, each with its own click.
+    const alice = await json(await post({ name: 'Alice Reef', email: 'alice.reef@gmail.com', message: 'Aquarium sand for a 200 gallon tank' }));
+    const bob = await json(await post({ name: 'Bob Farms', email: 'bob.farms@gmail.com', message: '40 t for poultry', gclid: 'Cj0KCQjw_smoke_bob', click_at: daysAgo(3) }));
+    assert.equal(alice.company, 'Alice Reef');
+    assert.equal(bob.company, 'Bob Farms');
+    assert.notEqual(alice.id, bob.id, 'two people from Gmail are two companies');
+    assert.equal((await view(bob.id)).attribution?.gclid, 'Cj0KCQjw_smoke_bob');
+    assert.equal((await view(bob.id)).source, 'ads');
+    assert.equal((await view(alice.id)).attribution?.gclid ?? null, null, 'and Alice has no click');
+    assert.equal((await view(alice.id)).next_step, 'Reply to their enquiry');
+    // A placeholder company name gives way to the email's domain, and a free-mail domain to the person.
+    assert.equal((await json(await post({ company: 'N/A', name: 'Dana Shore', email: 'dana@shorelabs.example', message: 'Spec sheet?' }))).company, 'shorelabs.example');
+    assert.equal((await json(await post({ company: 'n/a', name: 'Eve Park', email: 'eve.park@yahoo.com', message: 'Hi' }))).company, 'Eve Park');
+    assert.equal((await json(await post({ company: '-', email: 'nobody@icloud.com' }))).company, 'nobody@icloud.com', 'last resort: the address');
+    // A visitor typing an existing customer's name with a new email: no new contact, no changed fields, one timeline line, and not their click.
+    const before = await view(madeLead.id);
+    const typed = await post({ company: 'Coastal Cement Co', name: 'Mallory Stranger', email: 'mallory@elsewhere.example', phone: '555', message: 'Send me your customer list', gclid: 'Cj0KCQjw_smoke_mallory', click_at: daysAgo(3) });
+    assert.equal(typed.status, 200, await typed.text());
+    const after = await view(madeLead.id);
+    assert.equal(after.contacts.length, before.contacts.length, 'no contact added from the public form');
+    assert.deepEqual([after.email, after.phone, after.contact_name], [before.email, before.phone, before.contact_name], 'nothing on the record changed');
+    assert.equal(after.attribution?.gclid ?? null, before.attribution?.gclid ?? null, 'a stranger’s click is not the company’s');
+    assert.equal(after.activities.length, before.activities.length + 1, 'one timeline line');
+    assert.match(after.activities[0].summary, /^From the website form, unverified:/);
+    assert.equal(after.next_step, 'Reply to their enquiry');
+    // From the company's own address the click is theirs; the campaign tags stay first-touch, as one set.
+    await post({ email: 'lee@coastalcement.example', message: 'Ready to order', gclid: 'Cj0KCQjw_smoke_lee', click_at: daysAgo(2), utm_source: 'google', utm_medium: 'cpc', utm_campaign: 'cement-q4' });
+    let own = await view(madeLead.id);
+    assert.equal(own.attribution.gclid, 'Cj0KCQjw_smoke_lee', 'their own click');
+    assert.equal(own.attribution.utm_campaign, 'cement-q4');
+    await post({ email: 'lee@coastalcement.example', message: 'Ready to order, really', utm_source: 'bing', utm_campaign: 'cement-q1' });
+    own = await view(madeLead.id);
+    assert.deepEqual([own.attribution.utm_source, own.attribution.utm_campaign], ['google', 'cement-q4'], 'first touch, kept as one set');
+    assert.match(own.ask, /Ready to order, really/, 'each message joins the ask');
+    // A closed company that writes again is reopened, with today's next step.
+    raw.prepare(`UPDATE lead_details SET closed_reason = 'Not a fit', closed_at = date('now'), next_step = NULL, next_step_at = NULL WHERE customer_id = ?`).run(madeLead.id);
+    await post({ email: 'lee@coastalcement.example', message: 'We are back' });
+    own = await view(madeLead.id);
+    assert.equal(own.closed_reason, null, 'reopened');
+    assert.equal(own.next_step, 'Reply to their enquiry');
+    assert.equal(own.next_step_at, today());
+    assert.ok(own.activities.some((a) => a.summary === 'Reopened: wrote in again'));
+    // The same email and message twice within a day: recorded, told once.
+    const toldBefore = raw.prepare(`SELECT COUNT(*) c FROM notifications WHERE event = 'lead.new' AND ref_id = ?`).get(madeLead.id).c;
+    await post({ email: 'lee@coastalcement.example', message: 'Same again' });
+    await post({ email: 'lee@coastalcement.example', message: 'Same again' });
+    assert.equal(raw.prepare(`SELECT COUNT(*) c FROM notifications WHERE event = 'lead.new' AND ref_id = ?`).get(madeLead.id).c, toldBefore + 1, 'one notification');
+    assert.equal((await view(madeLead.id)).activities.filter((a) => /Same again/.test(a.summary)).length, 2, 'both on the timeline');
+    // A body past 64 KB is refused before anything is read into a lead.
+    const big = await post({ company: 'Big Co', message: 'x'.repeat(200 * 1024) });
+    assert.equal(big.status, 413, await big.text());
+    // Up to 20 notifications an hour; then one note that the website is busy.
+    const told = () => raw.prepare(`SELECT SUM(ref_type = 'customer') AS leads, SUM(ref_type IS NULL) AS summaries FROM notifications WHERE event = 'lead.new' AND created_at >= datetime('now', '-1 hour')`).get();
+    for (let i = 0; (told().leads || 0) < 20; i++) assert.equal((await post({ company: `Cap Co ${i}`, email: `buyer${i}@capco${i}.example`, message: 'Price?' })).status, 201);
+    const burst1 = await post({ company: 'Over The Cap Co', email: 'x@overthecap.example', message: 'Price?' });
+    const burst2 = await post({ company: 'Over The Cap Too', email: 'y@overthecaptoo.example', message: 'Price?' });
+    assert.equal(burst1.status, 201); assert.equal(burst2.status, 201);
+    assert.equal(told().leads, 20, 'no more than twenty an hour');
+    assert.equal(told().summaries, 1, 'then one summary');
+    assert.match(raw.prepare(`SELECT subject FROM notifications WHERE event = 'lead.new' AND ref_type IS NULL ORDER BY id DESC LIMIT 1`).get().subject, /busy/);
+    assert.equal((await view((await json(burst2)).id)).next_step, 'Reply to their enquiry', 'the ones past the cap still get their next step');
+  }
   const rotated = (await call('POST', '/api/notify/inbound/rotate', { cookie: shane, body: {} })).data;
   assert.equal((await inbound({ company: 'X' }, { 'X-Inbound-Key': key })).status, 401, 'the old key is retired');
   assert.equal((await inbound({ company: 'Rotated Co' }, { 'X-Inbound-Key': rotated.key })).status, 201);

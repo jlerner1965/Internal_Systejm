@@ -1,6 +1,6 @@
 // Leads — the Worker port of server/src/leads.js. Same lists and wording;
 // D1 calls are async.
-import { get, all, run, N } from './db.js';
+import { get, all, run, batch, N } from './db.js';
 import { today, businessDate } from './validate.js';
 import * as notify from './notify.js';
 import { INVOICE_TOTAL } from './money.js';
@@ -371,27 +371,35 @@ export function attributionFrom(p) {
   return a;
 }
 
-// First touch kept; the newest ad click replaces an older one.
+// First touch kept as one set: the campaign tags are written only while the
+// row has none, so one visit's source never sits beside another visit's
+// campaign (WP-5). A newer ad click replaces an older one only when the
+// caller says the enquiry is the company's own (its email matched): a
+// visitor typing an existing customer's name must not become that
+// customer's click.
+const NO_UTM_YET = `lead_attribution.utm_source IS NULL AND lead_attribution.utm_medium IS NULL AND lead_attribution.utm_campaign IS NULL
+       AND lead_attribution.utm_term IS NULL AND lead_attribution.utm_content IS NULL`;
 const SAVE_ATTRIBUTION_SQL = `
   INSERT INTO lead_attribution (customer_id, utm_source, utm_medium, utm_campaign, utm_term, utm_content,
                                 gclid, gbraid, wbraid, click_at, landing_page, referrer)
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT (customer_id) DO UPDATE SET
-    utm_source = COALESCE(lead_attribution.utm_source, excluded.utm_source),
-    utm_medium = COALESCE(lead_attribution.utm_medium, excluded.utm_medium),
-    utm_campaign = COALESCE(lead_attribution.utm_campaign, excluded.utm_campaign),
-    utm_term = COALESCE(lead_attribution.utm_term, excluded.utm_term),
-    utm_content = COALESCE(lead_attribution.utm_content, excluded.utm_content),
+    utm_source = CASE WHEN ${NO_UTM_YET} THEN excluded.utm_source ELSE lead_attribution.utm_source END,
+    utm_medium = CASE WHEN ${NO_UTM_YET} THEN excluded.utm_medium ELSE lead_attribution.utm_medium END,
+    utm_campaign = CASE WHEN ${NO_UTM_YET} THEN excluded.utm_campaign ELSE lead_attribution.utm_campaign END,
+    utm_term = CASE WHEN ${NO_UTM_YET} THEN excluded.utm_term ELSE lead_attribution.utm_term END,
+    utm_content = CASE WHEN ${NO_UTM_YET} THEN excluded.utm_content ELSE lead_attribution.utm_content END,
     landing_page = COALESCE(lead_attribution.landing_page, excluded.landing_page),
     referrer = COALESCE(lead_attribution.referrer, excluded.referrer),
-    gclid = CASE WHEN excluded.click_at IS NOT NULL THEN excluded.gclid ELSE lead_attribution.gclid END,
-    gbraid = CASE WHEN excluded.click_at IS NOT NULL THEN excluded.gbraid ELSE lead_attribution.gbraid END,
-    wbraid = CASE WHEN excluded.click_at IS NOT NULL THEN excluded.wbraid ELSE lead_attribution.wbraid END,
-    click_at = COALESCE(excluded.click_at, lead_attribution.click_at),
+    gclid = CASE WHEN ? = 1 AND excluded.click_at IS NOT NULL THEN excluded.gclid ELSE lead_attribution.gclid END,
+    gbraid = CASE WHEN ? = 1 AND excluded.click_at IS NOT NULL THEN excluded.gbraid ELSE lead_attribution.gbraid END,
+    wbraid = CASE WHEN ? = 1 AND excluded.click_at IS NOT NULL THEN excluded.wbraid ELSE lead_attribution.wbraid END,
+    click_at = CASE WHEN ? = 1 AND excluded.click_at IS NOT NULL THEN excluded.click_at ELSE lead_attribution.click_at END,
     last_seen_at = datetime('now')`;
 
-const attributionParams = (customerId, a) => [customerId, a.utm_source, a.utm_medium, a.utm_campaign, a.utm_term, a.utm_content,
-  a.gclid, a.gbraid, a.wbraid, a.click_at, a.landing_page, a.referrer];
+const attributionParams = (customerId, a, replaceClick) => [customerId, a.utm_source, a.utm_medium, a.utm_campaign, a.utm_term, a.utm_content,
+  a.gclid, a.gbraid, a.wbraid, a.click_at, a.landing_page, a.referrer,
+  replaceClick ? 1 : 0, replaceClick ? 1 : 0, replaceClick ? 1 : 0, replaceClick ? 1 : 0];
 
 /** One line for the timeline: "Came from Google Ads — campaign …, searched “…”, landed on /…". */
 export function describeAttribution(a) {
@@ -407,53 +415,139 @@ export function describeAttribution(a) {
   return `Came from ${from || 'the website'}${bits.length ? ` — ${bits.join(', ')}` : ''}`;
 }
 
+// A "company name" that is not one (WP-5): the form's placeholder answers.
+const PLACEHOLDER_NAMES = /^(n\/?a|none|-{1,2}|self|individual|personal|home|private|test)$/i;
+// The team hears about each enquiry, up to this many an hour; past it, one
+// note that the website is busy, and the rest wait on Leads & customers.
+const NOTIFY_PER_HOUR = 20;
+
+/**
+ * An enquiry from the website form. Two people from Gmail are two companies,
+ * named after themselves; an existing customer is matched by email before
+ * name and never changed by what a visitor typed; every enquiry lands on the
+ * timeline and sets a next step; the same message twice in a day tells the
+ * team once.
+ */
 export async function inboundLead(payload, { sourceLabel = 'website' } = {}) {
   const p = payload || {};
-  const name = clean(p.company || p.company_name || p.organization, 160);
+  const given = clean(p.company || p.company_name || p.organization, 160);
+  const name = given && !PLACEHOLDER_NAMES.test(given) ? given : null;
   const person = clean(p.name || p.contact_name || p.full_name, 120);
-  const email = clean(p.email, 160);
+  const emailRaw = clean(p.email, 160);
+  const email = emailRaw ? emailRaw.toLowerCase() : null;
   const phone = clean(p.phone, 60);
   const message = clean(p.message || p.enquiry || p.comments, 4000);
   const segment = clean(p.segment || p.market || p.industry, 80);
   const website = clean(p.website || p.url, 200);
-  const companyName = name || (email ? email.split('@')[1] : null) || person;
+  const domain = email ? email.split('@')[1] || '' : '';
+  // The name given; else the email's domain unless it is free mail; else the
+  // person; as a last resort the address itself.
+  const companyName = name || (domain && !FREE_MAIL.test(domain) ? domain : null) || person || email;
   if (!companyName) throw Object.assign(new Error('The form needs a company name, an email address or a person’s name'), { status: 400 });
   const attribution = attributionFrom(p);
+  const clicked = !!attribution.click_at;
+  const hasAttribution = Object.values(attribution).some(Boolean);
 
-  let row = await get('SELECT * FROM customers WHERE lower(name) = lower(?)', companyName);
-  if (!row && email) row = await get('SELECT * FROM customers WHERE lower(email) = lower(?)', email);
+  // Who this is: the company whose email it is; the company of a contact whose
+  // email it is; the company with exactly that name, only when a real name
+  // was given. Never a name made from a free-mail domain.
+  let row = null;
+  let matchedByEmail = false;
+  if (email) {
+    row = await get('SELECT * FROM customers WHERE lower(email) = ?', email);
+    if (!row) {
+      const c = await get('SELECT customer_id FROM contacts WHERE lower(email) = ? ORDER BY id LIMIT 1', email);
+      if (c) row = await get('SELECT * FROM customers WHERE id = ?', c.customer_id);
+    }
+    matchedByEmail = !!row;
+  }
+  if (!row && name) row = await get('SELECT * FROM customers WHERE lower(name) = lower(?)', name);
   const created = !row;
+  const stamp = today();
+  const askLine = message ? `${stamp}: ${message}` : null;
+  const line = [person && `${person}${email ? ` <${email}>` : ''}${phone ? `, ${phone}` : ''}`, segment && `Segment: ${segment}`, message, describeAttribution(attribution)]
+    .filter(Boolean).join('\n') || 'Website form, no message';
+  const activity = (kind, summary) => ({
+    sql: 'INSERT INTO customer_activities (customer_id, kind, summary, happened_at, created_by) VALUES (?, ?, ?, ?, NULL)',
+    params: [null, kind, summary, stamp], // customer_id filled in below
+  });
+  let reopened = false;
+  let summary = line;
+
   if (created) {
     const r = await run(
       `INSERT INTO customers (name, contact_name, email, phone, notes, pipeline_stage) VALUES (?, ?, ?, ?, NULL, 'prospect')`,
       companyName, person, email, phone
     );
     row = await get('SELECT * FROM customers WHERE id = ?', Number(r.lastInsertRowid));
-    const source = attribution.click_at ? 'ads' : SOURCE_KEYS.includes(sourceLabel) ? sourceLabel : 'website';
-    await upsertLead(row.id, { source, segment, ask: message, website, next_step: 'Reply to their enquiry', next_step_at: today() }, null);
+    const source = clicked ? 'ads' : SOURCE_KEYS.includes(sourceLabel) ? sourceLabel : 'website';
+    const stmts = [{
+      sql: `INSERT INTO lead_details (customer_id, source, segment, ask, website, next_step, next_step_at, updated_by, updated_at)
+            VALUES (?, ?, ?, ?, ?, 'Reply to their enquiry', ?, NULL, datetime('now'))`,
+      params: [row.id, source, N(segment), askLine, N(website), stamp],
+    }];
+    if (person) stmts.push({ sql: 'INSERT INTO contacts (customer_id, name, email, phone) VALUES (?, ?, ?, ?)', params: [row.id, person, email, phone] });
+    if (hasAttribution) stmts.push({ sql: SAVE_ATTRIBUTION_SQL, params: attributionParams(row.id, attribution, true) });
+    const a = activity('form', summary); a.params[0] = row.id;
+    stmts.push(a);
+    await batch(stmts);
   } else {
-    await run(
-      'UPDATE customers SET contact_name = IFNULL(contact_name, ?), email = IFNULL(email, ?), phone = IFNULL(phone, ?) WHERE id = ?',
-      person, email, phone, row.id
+    // An existing company: nothing on its record changes from a public form.
+    // The enquiry goes on the timeline, marked unverified, the message joins
+    // the ask, and a next step is set unless an earlier one is already due.
+    summary = `From the website form, unverified:\n${line}`;
+    const lead = await get('SELECT * FROM lead_details WHERE customer_id = ?', row.id);
+    reopened = !!lead?.closed_reason;
+    const earlierDue = !!(lead?.next_step && lead.next_step_at && lead.next_step_at <= stamp);
+    const stmts = [];
+    if (lead) {
+      stmts.push({
+        sql: `UPDATE lead_details SET
+                ask = CASE WHEN ? IS NULL THEN ask WHEN ask IS NULL OR ask = '' THEN ? ELSE ask || char(10) || ? END,
+                next_step = CASE WHEN ? = 1 THEN next_step ELSE 'Reply to their enquiry' END,
+                next_step_at = CASE WHEN ? = 1 THEN next_step_at ELSE ? END,
+                source = COALESCE(source, ?),
+                closed_reason = NULL, closed_at = NULL, updated_at = datetime('now')
+              WHERE customer_id = ?`,
+        params: [askLine, askLine, askLine, earlierDue ? 1 : 0, earlierDue ? 1 : 0, stamp, clicked ? 'ads' : 'website', row.id],
+      });
+    } else {
+      stmts.push({
+        sql: `INSERT INTO lead_details (customer_id, source, segment, ask, website, next_step, next_step_at, updated_by, updated_at)
+              VALUES (?, ?, ?, ?, ?, 'Reply to their enquiry', ?, NULL, datetime('now'))`,
+        params: [row.id, clicked ? 'ads' : 'website', N(segment), askLine, N(website), stamp],
+      });
+    }
+    // The click and the campaign tags are the company's only when the
+    // enquiry came from one of its own addresses.
+    if (matchedByEmail && hasAttribution) stmts.push({ sql: SAVE_ATTRIBUTION_SQL, params: attributionParams(row.id, attribution, true) });
+    if (reopened) { const re = activity('system', 'Reopened: wrote in again'); re.params[0] = row.id; stmts.push(re); }
+    const a = activity('form', summary); a.params[0] = row.id;
+    stmts.push(a);
+    await batch(stmts);
+  }
+
+  // The team: once per message a day, and up to NOTIFY_PER_HOUR an hour.
+  const repeat = await get(
+    `SELECT id FROM customer_activities WHERE customer_id = ? AND kind = 'form' AND summary = ? AND created_at >= datetime('now', '-1 day') AND id < (SELECT MAX(id) FROM customer_activities WHERE customer_id = ?)`,
+    row.id, summary, row.id
+  );
+  if (!repeat) {
+    const hour = await get(
+      `SELECT SUM(ref_type = 'customer') AS leads, SUM(ref_type IS NULL) AS summaries FROM notifications WHERE event = 'lead.new' AND created_at >= datetime('now', '-1 hour')`
     );
-    if (!(await get('SELECT customer_id FROM lead_details WHERE customer_id = ?', row.id))) {
-      await upsertLead(row.id, { source: 'website', segment, ask: message, website }, null);
+    if ((hour?.leads || 0) < NOTIFY_PER_HOUR) {
+      await notify.notify('lead.new', {
+        ref: { type: 'customer', id: row.id },
+        subject: created ? `New lead from the website: ${companyName}` : `${row.name} wrote in through the website form again`,
+        body: `${person || 'Someone'}${email ? ` (${email})` : ''} at ${created ? companyName : row.name} sent the website form.${created ? '' : ' Not verified: the record was not changed.'}${segment ? `\nSegment: ${segment}` : ''}${message ? `\n\n"${message}"` : ''}\n\nOpen it: ${notify.link(`/customers?open=${row.id}`)}`,
+      });
+    } else if (!(hour?.summaries > 0)) {
+      await notify.notify('lead.new', {
+        subject: 'The website is busy: more enquiries than usual',
+        body: `${NOTIFY_PER_HOUR} website enquiries in the last hour were sent one by one; the rest of this hour's are only on Leads & customers, each with a next step.\n\nOpen them: ${notify.link('/customers')}`,
+      });
     }
   }
-  if (Object.values(attribution).some(Boolean)) await run(SAVE_ATTRIBUTION_SQL, ...attributionParams(row.id, attribution));
-  if (person && !(await get('SELECT id FROM contacts WHERE customer_id = ? AND lower(name) = lower(?)', row.id, person))) {
-    await run('INSERT INTO contacts (customer_id, name, email, phone) VALUES (?, ?, ?, ?)', row.id, person, email, phone);
-  }
-  await addActivity(row.id, {
-    kind: 'form',
-    summary: [person && `${person}${email ? ` <${email}>` : ''}${phone ? `, ${phone}` : ''}`, segment && `Segment: ${segment}`, message, describeAttribution(attribution)]
-      .filter(Boolean).join('\n') || 'Website form, no message',
-  }, null);
-
-  await notify.notify('lead.new', {
-    ref: { type: 'customer', id: row.id },
-    subject: created ? `New lead from the website: ${companyName}` : `${companyName} filled in the website form again`,
-    body: `${person || 'Someone'}${email ? ` (${email})` : ''} at ${companyName} sent the website form.${segment ? `\nSegment: ${segment}` : ''}${message ? `\n\n"${message}"` : ''}\n\nOpen it: ${notify.link(`/customers?open=${row.id}`)}`,
-  });
   return { customer: await company(row.id), created };
 }
