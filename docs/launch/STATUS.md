@@ -2,7 +2,7 @@
 
 The autopilot (`AUTOPILOT.md`) keeps this file up to date in each pull request, and James reads it. To tick something off, edit this file on GitHub or tell the autopilot.
 
-Last updated: 30 Sep 2026, first autopilot session: WP-1, WP-12, WP-11, WP-2, WP-3, WP-4a, WP-4b, WP-5, WP-6 and WP-7 done and live; WP-8 in progress.
+Last updated: 30 Sep 2026, first autopilot session: WP-1, WP-12, WP-11, WP-2, WP-3, WP-4a, WP-4b, WP-5, WP-6, WP-7 and WP-8 done and live; WP-9 in progress.
 
 ## Session capabilities
 
@@ -36,8 +36,8 @@ States: Not started · In progress · Done · Done, with notes · Blocked · Ski
 | 8 | WP-5 Website lead intake | Done | [#32](https://github.com/jlerner1965/Internal_Systejm/pull/32) | [#55](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36651211465) | 30 Sep 2026. Merge `22e1dc9` deployed itself and verified. Enquiries named and matched properly, existing records never changed by the form, first-touch attribution, throttled notifications; keys on headers only, bodies capped. **Two things for James now:** the free-mail companies to split, and any other form tool sending `?key=` (Needs James). |
 | 9 | WP-6 Sign-in hardening | Done | [#33](https://github.com/jlerner1965/Internal_Systejm/pull/33) | [#56](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36652932430) | 30 Sep 2026. Merge `3de7b0f` deployed itself and verified. Per-account and per-/64 sign-in limits, 12-character passwords not on the common list, 100,000 PBKDF2 rounds (each hash upgraded at its owner's next sign-in), deploy verification ready for Access. **Cloudflare Access is due now** (Needs James). |
 | 10 | WP-7 Know when something breaks | Done | [#34](https://github.com/jlerner1965/Internal_Systejm/pull/34) | [#57](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36656162170) | 30 Sep 2026. Merge `7a50a7b` deployed itself: migration 0006 applied, the new tables and indexes created, verified. Server errors and every hourly job recorded, a "Something failed" alert at most once an hour, two new Setup checks, the website's silence said after 26 hours. The uptime monitor (with the optional heartbeat) can go on now (Needs James). |
-| 11 | WP-8 A copy outside Cloudflare | In progress | (opening) | | Branch `claude/confident-curie-8h25z7` |
-| 12 | WP-9 Google Ads page and sync | Not started | | | |
+| 11 | WP-8 A copy outside Cloudflare | Done | [#35](https://github.com/jlerner1965/Internal_Systejm/pull/35) | [#58](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36662554537) | 30 Sep 2026. Merge `c687c3d` deployed itself: migration 0007 applied, verified. Backups judged by the newest whole night, no password hash or inbound key in a backup, the inbound key in `connection_keys`, the restore runbook, and the off-site workflow ready for James's private repository. **The off-site copy is due now** (Needs James). |
+| 12 | WP-9 Google Ads page and sync | In progress | | | Branch `claude/confident-curie-8h25z7` |
 | 13 | WP-10 Billing address | Not started | | | |
 | 14 | Wrap-up: rotate the session secret (overnight; everyone signs in again), final report | Not started | | | |
 
@@ -70,10 +70,12 @@ These need a person: they delete something, involve passwords or accounts, or ha
   3. Add Bypass for the paths that authenticate themselves: `/api/inbound/*`, `/api/ads/sync`, `/api/ga4/push` and `/api/health`.
   4. Test a real website lead, a Google Ads script Preview and the Google Analytics script.
 - [ ] **An uptime monitor — can go on now (WP-7 deployed 30 Sep 2026, run #57).** Use any free service, on `https://aragocor.jameslerner7.workers.dev/api/health` and `https://www.aragocorminerals.com/api/health`, alerting James and one company admin. The system's health check tests the database (503 when it is down). After WP-7, optionally a heartbeat check too (period 1 day, grace 2 hours), its address set as the Worker secret `HEARTBEAT_URL`: it hears from the system once a day only when every nightly job ran (docs/OPERATIONS.md).
-- [ ] **The off-site copy, after WP-8.**
-  1. Pick the destination: company Google Drive, or a Backblaze B2 or S3 bucket with object lock.
-  2. Make a separate private repository that only the owners can reach.
-  3. Put `docs/launch/backup-offsite.yml` there as a workflow, add the secrets it lists, and run it once.
+- [ ] **The off-site copy — DUE NOW (WP-8 deployed 30 Sep 2026, run #58).** Until it runs, the monthly download to Google Drive is the only copy outside Cloudflare, and receipt photos and sample COAs are only in D1 Time Travel. The steps are in `docs/OPERATIONS.md`, "Setting up the off-site copy (James, once)":
+  1. Make a private GitHub repository that only the owners can reach, and put `docs/launch/backup-offsite.yml` there as `.github/workflows/backup-offsite.yml`.
+  2. Pick the destination: a Google shared drive with a service account added as Content manager (secrets `GDRIVE_SERVICE_ACCOUNT_JSON` and `GDRIVE_SHARED_DRIVE_ID`), or a private Backblaze B2 or S3 bucket with versioning on (the `DEST_S3_*` secrets and the variable `DEST_S3_REGION`). Set the repository variable `DEST_KIND` to `gdrive` or `s3`.
+  3. Add the other secrets: `BACKUP_CF_API_TOKEN` (this account only, D1 Read; raise it to D1 Edit only if the first run is refused for permission, knowing Edit could also change the live database), `CF_ACCOUNT_ID`, and an R2 token with Object Read on `aragocor-documents` only (`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`).
+  4. Run it once by hand and check that `aragocor-backups/d1/` holds today's `.sql.gz` and `aragocor-backups/documents/` the files.
+- [ ] **Optional, after WP-8: the nightly copies made before 30 Sep 2026.** They still hold the password hashes and the website's inbound key; they age out within 30 days, except September's first whole night, which is kept a year. If a backup file from before then may have left the company's hands, press **New key** on Settings → Notifications (and give the new key to any other form tool that sends one), and have everyone who has not yet changed their password do so. Deleting those nights from R2 by hand is also yours to decide; the autopilot deletes nothing.
 - [ ] **The Google Ads script, after WP-9 deploys.** Copy it again from Marketing → Google Ads → Script & settings, and paste it over the old one in Google Ads.
 - [ ] **Settings → Brand — DUE NOW (WP-11 deployed 29 Sep 2026, run #50).** From now on, invoice documents can't be issued until the payment details are in. Edit brand (executives), then fill in:
   - **How to pay:** bank name, routing number and account number (an invoice cannot be issued until these three are in); cheque payable to and the remit-to address (blank prints the legal name and the company address);
@@ -94,8 +96,12 @@ The autopilot adds each default it applies (see `AUTOPILOT.md`, section 5).
 - **WP-11, the ton unit:** "We sell by the" defaults to the metric ton (2,204.62 lb, today's maths). James switches it on Settings → Brand if AragoCor prices in short tons.
 - **WP-11, payment details:** bank, routing, account, cheque payee, remit-to address, default terms, tax note and invoice footer start empty; nothing real is in code or tests. The server refuses to issue an invoice document until the bank name, routing number and account number are in (the same three the template's `paymentGaps()` names). Cheque payee and remit-to fall back to the legal name and company address on the PDF.
 - **WP-11, "Prepared by" on data sheets:** always "AragoCor Technical"; the person who typed it stays on the record only.
+- **WP-6, password hashing:** 100,000 PBKDF2 iterations, the most Workers allows (`PBKDF2_ITERATIONS` in `worker/wrangler.toml`). Each existing hash is upgraded at its owner's next sign-in.
 - **WP-3, the quote link on an invoice:** `invoices.quote_document_id` is a plain `INTEGER`, not the `REFERENCES documents(id)` the brief writes. A foreign key from invoices to documents would need documents restored before invoices, the reverse of the order the JSON backup exports and restores them in (the smoke test's restore-order rule fails on it). Documents are never deleted, and WP-4b's one-invoice-per-quote index goes on the same column, so the link loses nothing.
 - **WP-7, the new "Something failed" alert:** on by default, as the brief asks, which on this system means ticked for new people *and*, through migration 0006, for everyone already on Settings → Notifications who hears about anything (an entry switched off, or with nothing ticked, is left alone), so somebody hears the first time something breaks. The email is technical; untick it there for anyone who does not look after the system. It comes at most once an hour, and only once mail is connected.
+- **WP-9, the conversion status rename (L3):** skipped until after the launch, as the brief says: `ads_conversions.status` has a CHECK constraint, and changing it needs a table rebuild, which Rule 2 does not allow.
+- **WP-9, what counts as the first sync:** no day synced yet by a script that says which days it asked for (the brief says "no synced days yet"). The live system already has days from the old script; this way the script pasted over it starts with a 90-day backfill, and a first run whose report fails is tried again. A month typed in by hand within those 90 days is replaced only where the sync has every day of it.
+- **WP-9, alerts after a sync:** for this month and last only (a first sync brings 90 days, and older months are history), at most five new ones per sync, the rest with the next. Results typed in by hand are checked for their own month, whatever it is, as before.
 - **WP-12, input and button outlines:** `--border-strong` stays at the SPEC's #8A948F. It is 3.13:1 on white but about 2.85:1 where a control stands on the bone page ground (search boxes and filter selects in page headers), under the 3:1 that WCAG 1.4.11 asks for control boundaries. Not a regression (the old outline was 2.21:1), so it was left as the design direction decided; a slightly darker token (about #85908B) would clear 3:1 on bone if James wants it.
 
 ## Log
@@ -112,3 +118,4 @@ The autopilot adds each default it applies (see `AUTOPILOT.md`, section 5).
 - 30 Sep 2026: WP-5 merged (#32) and deployed (run #55, verified). The free-mail split query and the `?key=` check are due now. WP-6 started.
 - 30 Sep 2026: WP-6 merged (#33) and deployed (run #56, verified). Cloudflare Access is due now. WP-7 started.
 - 30 Sep 2026: WP-7 merged (#34) and deployed (run #57, verified; migration 0006 applied). The uptime monitor, with the optional heartbeat, can go on now. WP-8 started.
+- 30 Sep 2026: WP-8 merged (#35) and deployed (run #58, verified; migration 0007 applied). The off-site copy is due now. WP-9 started.

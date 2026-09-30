@@ -4,7 +4,8 @@
 import { Hono } from 'hono';
 import { get } from '../db.js';
 import { requireRole } from '../auth.js';
-import { badReq, readBody } from '../validate.js';
+import { badReq, readBody, today, addDays } from '../validate.js';
+import { recordError } from '../problems.js';
 import * as ads from '../ads.js';
 import { readCapped } from '../body-cap.js';
 
@@ -30,7 +31,20 @@ sync.post('/', async (c) => {
   if (text === null) return c.json({ error: 'Too much at once — send the last 30 days, not the whole account' }, 413);
   let body;
   try { body = JSON.parse(text || '{}'); } catch { body = {}; }
-  return c.json(await ads.store(body));
+  const stored = await ads.store(body);
+  // The months it touched, against their budgets (WP-9): this month and last,
+  // since a month before that is history by now (a first sync brings 90
+  // days). The sync is stored already; a failure here does not undo it, and
+  // is written down like any server error (WP-7), so "Something failed" hears.
+  const thisMonth = today().slice(0, 7);
+  const lastMonth = addDays(`${thisMonth}-01`, -1).slice(0, 7);
+  try {
+    await ads.budgetCheck(stored.months.filter((m) => m >= lastMonth));
+  } catch (err) {
+    console.error('Google Ads budget check failed:', err);
+    await recordError({ method: 'POST', path: '/api/ads/sync', message: `The budget check after a sync failed: ${err?.message || err}` });
+  }
+  return c.json({ ok: stored.ok, message: stored.message });
 });
 
 export const router = new Hono();

@@ -5,8 +5,9 @@
 //
 // Once a day it asks the system (GET /api/ads/sync) which won business to
 // report and which ad clicks it needs the campaign of, uploads the
-// conversions, and sends back (POST) each campaign's last 30 days, the search
-// terms and the clicks it found. See server/src/ads.js for the other side.
+// conversions, and sends back (POST) each campaign's last 30 days (90 on the
+// first run, WP-9) with the span it asked for, the search terms and the
+// clicks it found. See worker/src/ads.js for the other side.
 // On its first real run it also sets the account up for the uploads: the
 // conversion actions they go to, and auto-tagging.
 export function adsScript({ url, key }) {
@@ -17,7 +18,8 @@ export function adsScript({ url, key }) {
  *    click it came from: a lead that qualified, a sample shipped, a quote
  *    accepted, a customer who paid. Google then bids for the clicks that
  *    become customers, not just the ones that fill in a form.
- * 2. Sends the AragoCor system each campaign's last 30 days, the search
+ * 2. Sends the AragoCor system each campaign's last 30 days (the last 90 on
+ *    its first run), the search
  *    terms, and the campaign / ad group / keyword behind each lead's click —
  *    and whether auto-tagging is on and the conversion actions exist, which
  *    the system's Setup page checks.
@@ -47,9 +49,14 @@ function main() {
     sent = uploadConversions(todo.conversions || [], errors);
   }
   var terms = searchTerms(errors);
+  var span = syncSpan(todo.first_sync === true);
+  var before = errors.length;
+  var days = campaignDays(span, errors);
   var result = talk('post', {
     account: account(errors),
-    days: campaignDays(errors),
+    days: days,
+    // Which days were asked for, only when all of them arrived.
+    window: errors.length === before ? { from: span.from, to: span.to } : undefined,
     search_terms: terms, // left out if the report failed, so the last ones stay
     clicks: findClicks(todo.clicks || [], errors),
     sent: sent,
@@ -206,12 +213,30 @@ function uploadConversions(list, errors) {
   }
 }
 
-function campaignDays(errors) {
+// The days to send, in the account's time zone: the last 30 (Google's
+// LAST_30_DAYS, which ends yesterday), or on the first run the last 90, so
+// the system starts with three months. The span goes with them: every day in
+// it was asked for, so a day with no rows is a day nothing ran.
+function syncSpan(first) {
+  // Today in the account's zone, then whole calendar days back from it.
+  var today = Utilities.formatDate(new Date(), AdsApp.currentAccount().getTimeZone(), 'yyyy-MM-dd');
+  var daysAgo = function (n) {
+    var d = new Date(today + 'T00:00:00Z');
+    d.setUTCDate(d.getUTCDate() - n);
+    return d.toISOString().slice(0, 10);
+  };
+  if (first) {
+    return { from: daysAgo(90), to: daysAgo(1), where: "segments.date BETWEEN '" + daysAgo(90) + "' AND '" + daysAgo(1) + "'" };
+  }
+  return { from: daysAgo(30), to: daysAgo(1), where: 'segments.date DURING LAST_30_DAYS' };
+}
+
+function campaignDays(span, errors) {
   var out = [];
   try {
     var rows = AdsApp.search(
       'SELECT segments.date, campaign.id, campaign.name, metrics.impressions, metrics.clicks, metrics.cost_micros, ' +
-      'metrics.conversions, metrics.conversions_value FROM campaign WHERE segments.date DURING LAST_30_DAYS');
+      'metrics.conversions, metrics.conversions_value FROM campaign WHERE ' + span.where);
     while (rows.hasNext()) {
       var r = rows.next();
       out.push({

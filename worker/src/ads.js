@@ -3,7 +3,8 @@
 // written in one batch, so a sync lands whole or not at all.
 import { get, all, run, batch } from './db.js';
 import * as keys from './keys.js';
-import { setting, setSetting } from './notify.js';
+import { setting, setSetting, raise, link } from './notify.js';
+import { round2 } from './money.js';
 
 export const MILESTONES = [
   { key: 'qualified', label: 'Qualified lead', hint: 'A sample requested for them, or marked qualified by hand', default: 'AragoCor - Qualified lead', category: 'QUALIFIED_LEAD', valued: false },
@@ -101,12 +102,43 @@ export async function pending() {
   // The script looks each click up on its day in the account's time zone.
   // It makes any of these conversion actions the account does not have yet.
   const actions = MILESTONES.map((m) => ({ name: names[m.key], category: m.category, valued: m.valued }));
-  return { conversions, clicks, actions };
+  // No day synced by a script that says what it asked for (WP-9): its first
+  // run fetches 90 days, not 30, so the Ads page starts with three months. A
+  // first run whose report failed sends no span, so the next run tries the
+  // 90 days again; a script pasted over one from before WP-9 starts with 90.
+  const firstSync = !(await setting('ads_coverage'));
+  return { conversions, clicks, actions, first_sync: firstSync };
 }
 
 const text = (v, n) => (v == null ? null : String(v).slice(0, n));
 const number = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+// Days as whole numbers, for the sync's coverage.
+const dayNumber = (d) => Date.parse(`${d}T00:00:00Z`) / 864e5;
+const dayOf = (n) => new Date(n * 864e5).toISOString().slice(0, 10);
+const nextMonth = (m) => { const [y, mo] = m.split('-').map(Number); return mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, '0')}`; };
+const realDay = (d) => ISO_DAY.test(String(d)) && Number.isFinite(dayNumber(d)) && dayOf(dayNumber(d)) === d;
+
+/**
+ * The days the syncs have reported without a gap (WP-9), grown by one more
+ * push's span: a span that overlaps or touches it extends it; one after a gap
+ * starts it again. Every day in it was asked of Google, so a day with no rows
+ * is a day nothing ran, not a day missing.
+ */
+export function grownCoverage(had, span) {
+  if (!span) return had;
+  if (had && dayNumber(span.from) <= dayNumber(had.to) + 1 && dayNumber(span.to) >= dayNumber(had.from) - 1) {
+    return { from: span.from < had.from ? span.from : had.from, to: span.to > had.to ? span.to : had.to };
+  }
+  return !had || span.to > had.to ? { from: span.from, to: span.to } : had;
+}
+
+/** Of these months, the ones the coverage holds from the first to the last day. */
+export function wholeMonths(coverage, months) {
+  if (!coverage) return [];
+  return months.filter((m) => coverage.from <= `${m}-01` && coverage.to >= dayOf(dayNumber(`${nextMonth(m)}-01`) - 1));
+}
 
 const CAMPAIGNS_SQL = `
   INSERT INTO ad_campaigns (name, status, notes)
@@ -129,7 +161,8 @@ const ROLLUP_SQL = `
    WHERE substr(d.date, 1, 7) IN (SELECT value FROM json_each(?))
    GROUP BY c.id, substr(d.date, 1, 7)
   ON CONFLICT (campaign_id, month) DO UPDATE SET impressions = excluded.impressions, clicks = excluded.clicks,
-    cost = excluded.cost, conversions = excluded.conversions, updated_by = NULL, updated_at = excluded.updated_at`;
+    cost = excluded.cost, conversions = excluded.conversions, updated_by = NULL, updated_at = excluded.updated_at
+  WHERE ad_results.updated_by IS NULL OR excluded.month IN (SELECT value FROM json_each(?))`;
 const TERMS_DELETE_SQL = 'DELETE FROM ads_search_terms';
 const TERMS_SQL = `
   INSERT INTO ads_search_terms (term, campaign_name, impressions, clicks, cost, conversions)
@@ -171,7 +204,7 @@ function merge(rows, keyOf, sums) {
 export function cleanPush(body) {
   const b = body && typeof body === 'object' ? body : {};
   const days = merge((Array.isArray(b.days) ? b.days : []).slice(0, 5000)
-    .filter((d) => d && ISO_DAY.test(d.date) && d.campaign_id != null && d.campaign_name)
+    .filter((d) => d && realDay(d.date) && d.campaign_id != null && d.campaign_name)
     .map((d) => ({
       date: d.date, campaign_id: text(d.campaign_id, 40), campaign_name: text(d.campaign_name, 200),
       impressions: Math.round(number(d.impressions)), clicks: Math.round(number(d.clicks)),
@@ -200,20 +233,44 @@ export function cleanPush(body) {
         .map((c) => ({ name: text(c.name, 200), type: text(c.type, 40), status: text(c.status, 20) }))
       : null,
   } : null;
+  // The days the script asked Google for (WP-9): the last 30, or 90 on the
+  // first run. A script from before WP-9 sends none. It counts only if every
+  // one of those days arrived: not beside a failed campaign-days report, not
+  // when there were more rows than are kept, and never a day still to come.
+  const w = b.window && typeof b.window === 'object' ? b.window : null;
+  const reportFailed = (Array.isArray(b.errors) ? b.errors : []).some((e) => String(e).startsWith('Campaign days:'));
+  const cut = Array.isArray(b.days) && b.days.length > 5000;
+  const tomorrow = Math.floor(Date.now() / 864e5) + 1;
+  const span = !reportFailed && !cut && w && realDay(w.from) && realDay(w.to) && w.from <= w.to
+    && dayNumber(w.to) - dayNumber(w.from) <= 400 && dayNumber(w.to) <= tomorrow
+    ? { from: w.from, to: w.to } : null;
   // What the script set up in the account on this run (conversion actions made, auto-tagging turned on).
   const changes = (Array.isArray(b.changes) ? b.changes : []).filter((c) => typeof c === 'string' && c.trim()).slice(0, 10).map((c) => text(c.trim(), 200));
-  return { days, terms, clicks, sent, account, changes, errors: Array.isArray(b.errors) ? b.errors.slice(0, 20).map((e) => text(e, 300)) : [] };
+  return { days, terms, clicks, sent, account, span, changes, errors: Array.isArray(b.errors) ? b.errors.slice(0, 20).map((e) => text(e, 300)) : [] };
 }
 
-/** POST /api/ads/sync — store what the script found. */
+/**
+ * POST /api/ads/sync — store what the script found. A month typed in by hand
+ * (ad_results.updated_by set) is replaced only once the syncs have covered
+ * every day of it (WP-9): a first sync of the last 20 days of September leaves
+ * the September someone typed in alone. Returns the months it touched.
+ */
 export async function store(body) {
   const p = cleanPush(body);
   const writes = [];
+  const months = [...new Set(p.days.map((d) => d.date.slice(0, 7)))].sort();
+  let coverage = null;
+  if (p.span) {
+    let had = null;
+    try { had = JSON.parse((await setting('ads_coverage')) || 'null'); } catch { had = null; }
+    coverage = grownCoverage(had && realDay(had.from) && realDay(had.to) ? had : null, p.span);
+  }
   if (p.days.length) {
     writes.push({ sql: CAMPAIGNS_SQL, params: [JSON.stringify(p.days)] });
     writes.push({ sql: DAILY_SQL, params: [JSON.stringify(p.days)] });
-    writes.push({ sql: ROLLUP_SQL, params: [JSON.stringify([...new Set(p.days.map((d) => d.date.slice(0, 7)))])] });
+    writes.push({ sql: ROLLUP_SQL, params: [JSON.stringify(months), JSON.stringify(wholeMonths(coverage, months))] });
   }
+  if (coverage) writes.push({ sql: SETTING_SQL, params: ['ads_coverage', JSON.stringify(coverage)] });
   if (Array.isArray(body?.search_terms)) {
     writes.push({ sql: TERMS_DELETE_SQL });
     if (p.terms.length) writes.push({ sql: TERMS_SQL, params: [JSON.stringify(p.terms)] });
@@ -226,7 +283,59 @@ export async function store(body) {
     + (p.errors.length ? ` · ${p.errors.length} problem${p.errors.length === 1 ? '' : 's'}: ${p.errors[0]}` : '');
   writes.push({ sql: `INSERT INTO sync_runs (source, ok, message) VALUES ('google_ads', ?, ?)`, params: [p.errors.length ? 0 : 1, message] });
   await batch(writes);
-  return { ok: true, message };
+  return { ok: true, message, months };
+}
+
+/**
+ * Months of Google Ads spend against the budgets, once their results change:
+ * typed in (`by` names who) or synced (WP-9). The campaigns that have a
+ * budget are set against their budgets, raised once a month. A campaign with
+ * results and no budget raises its own "set a budget", once, instead of
+ * silencing the check for everyone (a campaign the sync adds has none). What
+ * was raised before is left out in the query, and at most MAX_ALERTS new ones
+ * go per call (the rest come with the next), so a request stays small.
+ */
+export const MAX_ALERTS = 5;
+const OVER_BUDGET_SQL = `
+  SELECT r.month, ROUND(SUM(r.cost), 2) AS cost, ROUND(SUM(c.monthly_budget), 2) AS budget
+    FROM ad_results r JOIN ad_campaigns c ON c.id = r.campaign_id
+   WHERE r.month IN (SELECT value FROM json_each(?)) AND c.monthly_budget IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.event = 'ads.over_budget' AND n.ref_type = 'ad_month'
+                      AND n.ref_id = CAST(replace(r.month, '-', '') AS INTEGER))
+   GROUP BY r.month
+  HAVING SUM(r.cost) > SUM(c.monthly_budget) + 0.005
+   ORDER BY r.month`;
+const NO_BUDGET_SQL = `
+  SELECT c.id, c.name, r.month, IFNULL(r.cost, 0) AS cost
+    FROM ad_results r JOIN ad_campaigns c ON c.id = r.campaign_id
+   WHERE r.month IN (SELECT value FROM json_each(?)) AND c.monthly_budget IS NULL AND c.status != 'ended'
+     AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.event = 'ads.over_budget' AND n.ref_type = 'ad_campaign' AND n.ref_id = c.id)
+   ORDER BY c.id, r.month`;
+
+export async function budgetCheck(months, by = null) {
+  if (!months.length) return;
+  const list = JSON.stringify(months);
+  const [over, unbudgeted] = await Promise.all([all(OVER_BUDGET_SQL, list), all(NO_BUDGET_SQL, list)]);
+  let raised = 0;
+  for (const m of over) {
+    if (raised >= MAX_ALERTS) return;
+    if (await raise('ads.over_budget', {
+      once: true, ref: { type: 'ad_month', id: Number(m.month.replace('-', '')) },
+      subject: `Google Ads campaigns with a budget spent $${m.cost.toFixed(2)} in ${m.month}, over the $${m.budget.toFixed(2)} budgeted`,
+      body: `As the figures stand after ${by ? `the results ${by} entered` : 'the Google Ads sync'}, the campaigns with a monthly budget spent $${m.cost.toFixed(2)} in ${m.month}, against $${m.budget.toFixed(2)} budgeted for them.\n\nOpen it: ${link('/marketing/ads')}`,
+    })) raised += 1;
+  }
+  // The latest month each campaign with no budget has results in.
+  const latest = new Map();
+  for (const r of unbudgeted) latest.set(r.id, r);
+  for (const r of latest.values()) {
+    if (raised >= MAX_ALERTS) return;
+    if (await raise('ads.over_budget', {
+      once: true, ref: { type: 'ad_campaign', id: r.id },
+      subject: `Set a monthly budget for the Google Ads campaign “${r.name}”`,
+      body: `“${r.name}” spent $${round2(r.cost).toFixed(2)} in ${r.month} and has no monthly budget, so no over-budget warning can cover it. Set one on Marketing → Google Ads (Edit on the campaign).\n\nOpen it: ${link('/marketing/ads')}`,
+    })) raised += 1;
+  }
 }
 
 /* ------------------------------------------------------------ what it shows */
