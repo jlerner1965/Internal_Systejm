@@ -1,12 +1,10 @@
 // Keys for the outside services — the Worker port of server/src/keys.js. A
-// manager sets them in the app (Settings → Notify, Marketing → Website and
-// Website history); a wrangler secret of the same name still wins. Never sent
-// back to a browser, never in a backup.
+// manager sets them in the app (Settings → Notify, Marketing → Website); a
+// wrangler secret of the same name still wins. Never sent back to a browser,
+// never in a backup.
 import { get, run, currentEnv, memo, forget } from './db.js';
 
-export const ENV_NAME = {
-  resend_api_key: 'RESEND_API_KEY', ga_service_account: 'GA_SERVICE_ACCOUNT_JSON', website_repo_token: 'WEBSITE_REPO_TOKEN',
-};
+export const ENV_NAME = { resend_api_key: 'RESEND_API_KEY', ga_service_account: 'GA_SERVICE_ACCOUNT_JSON' };
 
 const env = () => { try { return currentEnv(); } catch { return {}; } };
 

@@ -50,7 +50,8 @@ On 30 Sep James asked for the website's files in the system and a history of the
 | # | Change | State | Pull request | Deploy run | Notes |
 |---|---|---|---|---|---|
 | 15 | Website files on Assets: a nightly check copies every data sheet, brochure, white paper, photo, logo and video the website uses into R2; a new **Assets → From the website** tab shows them | Done | [#40](https://github.com/jlerner1965/Internal_Systejm/pull/40) | [#62](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36673022272) | 30 Sep 2026. Merge `e00ec91` deployed itself and verified (restore points: Worker version `4cf195a4…`, D1 bookmark `00000099-…`). New tables `site_files`, `site_file_versions` (in the schema; no migration). The first check runs at 12:00 UTC (5 am in California) on 30 Sep and copies 12 files; the rest (65 today, about 40 MB) follow over the next five hours. |
-| 16 | Website history on Marketing: page checks with a score, changes found each night, the site's past from its repository, notes of what James changed, and enquiries and visitors beside them | Done | [#41](https://github.com/jlerner1965/Internal_Systejm/pull/41) | [#63](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36675011774) | 30 Sep 2026. Merge `95dfebe` deployed itself and verified (restore points: Worker version `66b8232b…`, D1 bookmark `0000009b-…`). New tables `site_pages`, `site_audits`, `site_changes` (in the schema; no migration). The website's past (100 pull requests, 13 audits) is added the first time the tab is opened; the first page check runs with the files check at 12:00 UTC. The live site scored 98 in testing (13 descriptions and 4 titles too long). New pull requests each night need an optional token (Needs James, optional). |
+| 16 | Website history on Marketing: page checks with a score, changes found each night, the site's past from its repository, notes of what James changed, and enquiries and visitors beside them | Done | [#41](https://github.com/jlerner1965/Internal_Systejm/pull/41) | [#63](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36675011774) | 30 Sep 2026. Merge `95dfebe` deployed itself and verified (restore points: Worker version `66b8232b…`, D1 bookmark `0000009b-…`). New tables `site_pages`, `site_audits`, `site_changes` (in the schema; no migration). The website's past (100 pull requests, 13 audits) is added the first time the tab is opened; the first page check runs with the files check at 12:00 UTC. The live site scored 98 in testing (13 descriptions and 4 titles too long). The optional nightly GitHub sync was taken out at James's request (item 17). |
+| 17 | Website history: no GitHub sync (James, 30 Sep: "no need for GitHub pull history") | In progress | | | The nightly pull-request sync and its token setting come out; the website's past up to 29 Sep stays in the history. |
 
 ## Needs James
 
@@ -102,7 +103,7 @@ These need a person: they delete something, involve passwords or accounts, or ha
 ### Optional
 
 - [ ] **GitHub Pro, and a rule protecting `main`.** Require the Test check and block force pushes and deletion. Don't require approvals, or the autopilot can't merge its own pull requests.
-- [ ] **New website pull requests in the history each night** (item 16). On Marketing → Website history → The website's repository, a manager pastes a GitHub fine-grained token that can only read Pull requests on `jlerner1965/aragocor-site`. Without it, the nightly check and notes keep the history going. Never paste a token into a chat.
+- [ ] **Only if a GitHub token was pasted on Website history on 30 Sep** (the hour the sync was live, before item 17): revoke that token on GitHub. The system no longer uses the stored copy, and nothing in the app shows or sends it.
 
 ## Decisions taken by default
 
@@ -141,3 +142,4 @@ The autopilot adds each default it applies (see `AUTOPILOT.md`, section 5).
 - 30 Sep 2026: James asked for the website's files and its history in the system (allowed during the freeze). Item 15, website files on Assets, started.
 - 30 Sep 2026: item 15 merged (#40) and deployed (run #62, verified). Item 16, website history, started.
 - 30 Sep 2026: item 16 merged (#41) and deployed (run #63, verified). Both of James's website requests are live. The launch freeze stays on.
+- 30 Sep 2026: James does not need the GitHub pull-request sync; item 17 takes it out.

@@ -2,11 +2,11 @@
 // scores each night, and what came after — visitors and enquiries.
 //
 // The history has four sources: what the nightly check finds changed on the
-// live site; the site's own repository (its merged pull requests and audit
-// reports); notes people add of what they changed and why; and the check's
-// score of every page. Visitors (Google Analytics) and website enquiries are
-// set beside it week by week, and each day something was changed shows the
-// four weeks before against the weeks after.
+// live site; the site's own repository up to 29 Sep 2026 (its merged pull
+// requests and audit reports); notes people add of what they changed and why;
+// and the check's score of every page. Visitors (Google Analytics) and
+// website enquiries are set beside it week by week, and each day something
+// was changed shows the four weeks before against the weeks after.
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
@@ -145,58 +145,6 @@ function NoteForm({ initial, onClose, onSaved }) {
         </div>
       </form>
     </Modal>
-  );
-}
-
-function RepoCard({ repo, onChange }) {
-  const [token, setToken] = useState('');
-  const [note, setNote] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const save = async (e) => {
-    e.preventDefault();
-    setBusy(true);
-    setNote(null);
-    try {
-      await api('/website/history/repo-token', { method: 'PUT', body: { token } });
-      setToken('');
-      setNote({ ok: true, text: 'Saved. New pull requests are added at each night’s check.' });
-      onChange();
-    } catch (err) {
-      setNote({ ok: false, text: err.message });
-    } finally {
-      setBusy(false);
-    }
-  };
-  const remove = async () => {
-    if (!window.confirm('Remove the repository token? The history already added stays.')) return;
-    try {
-      await api('/website/history/repo-token', { method: 'DELETE' });
-      onChange();
-    } catch (err) {
-      setNote({ ok: false, text: err.message });
-    }
-  };
-  return (
-    <section className="card">
-      <div className="card-title"><span className="card-title-main"><Icon name="key" size={15} />The website’s repository</span><span className="hint">optional</span></div>
-      <div className="card-body">
-        <p className="form-note">
-          The history already holds every pull request merged on <strong>{repo.name}</strong> up to 29 Sep 2026. To add new ones each night,
-          set a GitHub fine-grained token that can only read that one repository (Pull requests: read-only; nothing else).
-          {repo.connected === 'server' && ' A token is set on the server.'}
-          {repo.connected === 'app' && ' A token is set.'}
-        </p>
-        {repo.connected !== 'server' && (
-          <form className="field-row" onSubmit={save}>
-            <input className="input" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)}
-              placeholder={repo.connected ? 'Paste a new token to replace it' : 'github_pat_…'} style={{ flex: '1 1 260px' }} />
-            <button className="btn" type="submit" disabled={busy || !token.trim()}>{busy ? 'Saving…' : 'Save token'}</button>
-            {repo.connected === 'app' && <button className="btn ghost" type="button" onClick={remove}>Remove</button>}
-          </form>
-        )}
-        {note && <div className={note.ok ? 'form-ok' : 'form-error'}>{note.text}</div>}
-      </div>
-    </section>
   );
 }
 
@@ -463,8 +411,6 @@ export default function WebsiteHistory() {
                 )}
             </div>
           </section>
-
-          {isManager && data?.repo && <RepoCard repo={data.repo} onChange={reload} />}
         </div>
       </div>
 

@@ -2,14 +2,11 @@
 // found, the repository's pull requests and audits, people's notes), each
 // night's score, every page as last checked, and the visitors and website
 // enquiries to read them against. Anyone signed in reads it and logs a
-// change; a note is edited by whoever wrote it or a manager; the repository
-// token is a manager's.
+// change; a note is edited by whoever wrote it or a manager.
 import { Hono } from 'hono';
-import { get, all, run, currentEnv } from '../db.js';
-import { requireRole } from '../auth.js';
+import { get, all, run } from '../db.js';
 import { badReq, isStr, isDate, sqlNow, today, addDays, businessDate } from '../validate.js';
 import { ApiError } from '../services.js';
-import * as keys from '../keys.js';
 import * as website from '../website.js';
 import * as audit from '../site-audit.js';
 
@@ -32,7 +29,7 @@ function byDay(rows) {
 router.get('/', async (c) => {
   await audit.seedHistory();
   const since = `-${DAYS_BACK} days`;
-  const [check, audits, pages, changes, visitors, enquiries, repo] = await Promise.all([
+  const [check, audits, pages, changes, visitors, enquiries] = await Promise.all([
     get(`SELECT finished_at, ok, message FROM job_runs WHERE job = 'website' ORDER BY id DESC LIMIT 1`),
     all(`SELECT checked_at, pages, files, score, issues, detail FROM (SELECT * FROM site_audits ORDER BY id DESC LIMIT 120) ORDER BY id`),
     all(`SELECT path, status, title, description, h1, words, score, issues, first_seen, changed_at FROM site_pages WHERE gone_at IS NULL ORDER BY path`),
@@ -41,7 +38,6 @@ router.get('/', async (c) => {
           ORDER BY s.at DESC, s.id DESC LIMIT 1000`),
     all(`SELECT date, users FROM web_daily WHERE date >= date('now', ?) ORDER BY date`, since),
     all(`SELECT created_at FROM customer_activities WHERE kind = 'form' AND created_at >= datetime('now', ?) ORDER BY created_at`, since),
-    keys.keySource(audit.REPO_KEY),
   ]);
   return c.json({
     site: website.siteOrigin(),
@@ -52,7 +48,6 @@ router.get('/', async (c) => {
     changes,
     visitors,
     enquiries: byDay(enquiries),
-    repo: { name: audit.REPO, connected: repo },
   });
 });
 
@@ -94,21 +89,5 @@ router.put('/notes/:id{[0-9]+}', async (c) => {
   const n = noteOf(await c.req.json().catch(() => ({})), had);
   await run(`UPDATE site_changes SET at = ?, path = ?, title = ?, detail = ?, updated_by = ?, updated_at = ? WHERE id = ?`,
     n.at, n.path, n.title, n.detail, user.id, sqlNow(), id);
-  return c.json({ ok: true });
-});
-
-// The read-only token for the website's repository: set, replaced or removed
-// here; never sent back.
-router.put('/repo-token', requireRole('manager'), async (c) => {
-  const b = await c.req.json().catch(() => ({}));
-  const token = typeof b.token === 'string' ? b.token.trim() : '';
-  if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(token)) throw badReq('Paste a GitHub token (it starts github_pat_)');
-  await keys.setKey(audit.REPO_KEY, token, c.get('user').id);
-  return c.json({ ok: true });
-});
-
-router.delete('/repo-token', requireRole('manager'), async (c) => {
-  if (currentEnv()[keys.ENV_NAME[audit.REPO_KEY]]) throw badReq('This token is set on the server, not in the app');
-  await keys.clearKey(audit.REPO_KEY);
   return c.json({ ok: true });
 });
