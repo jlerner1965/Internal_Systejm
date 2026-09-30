@@ -14,6 +14,7 @@ import {
   useLoad, PageHeader, PageTabs, ASSETS_TABS, SearchBox, EmptyState, Icon, Badge, Modal, useUrlSearch,
 } from '../components/ui.jsx';
 import { timeAgo } from '../components/hub.jsx';
+import { PdfThumb } from '../components/PdfThumb.jsx';
 import { fmtDate } from '../format.js';
 
 const GROUPS = [
@@ -79,7 +80,10 @@ function cardsOf(files) {
 const matches = (needle, c) => !needle || [c.title, c.main.path, c.main.alt, ...c.pages]
   .some((v) => v && String(v).toLowerCase().includes(needle));
 
-function Preview({ card, site }) {
+// A picture, the brochure's cover, or a PDF's first page drawn like Google
+// Drive shows a document. A PDF that cannot be drawn (not copied yet, so on
+// another site) gets no preview box at all, rather than a box saying PDF.
+function Preview({ card, site, onFail }) {
   const { main } = card;
   if (main.kind === 'video') {
     return (
@@ -93,10 +97,10 @@ function Preview({ card, site }) {
   }
   const image = main.kind === 'image' ? main : card.cover?.main;
   return (
-    <a className="asset-preview" href={srcOf(main, site)} target="_blank" rel="noopener noreferrer" tabIndex={-1} aria-hidden="true">
+    <a className={`asset-preview${image ? '' : ' doc'}`} href={srcOf(main, site)} target="_blank" rel="noopener noreferrer" tabIndex={-1} aria-hidden="true">
       {image
         ? <img src={srcOf(image, site)} alt="" loading="lazy" />
-        : <span className="asset-ext">{main.group === 'tds' ? 'TDS · PDF' : 'PDF'}</span>}
+        : <PdfThumb url={srcOf(main, site)} onFail={onFail} />}
     </a>
   );
 }
@@ -141,9 +145,10 @@ function Card({ card, site, onVersions }) {
   const { main } = card;
   const size = card.formats.map((f) => f.bytes).filter((b) => b != null);
   const copied = card.formats.filter((f) => f.v);
+  const [noPreview, setNoPreview] = useState(false);
   return (
     <div className={`asset${card.gone ? ' gone' : ''}`}>
-      <Preview card={card} site={site} />
+      {!noPreview && <Preview card={card} site={site} onFail={() => setNoPreview(true)} />}
       <div className="asset-body">
         <a className="asset-title" href={srcOf(main, site)} target="_blank" rel="noopener noreferrer" title={card.title}>{card.title}</a>
         <div className="meta">

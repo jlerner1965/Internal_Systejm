@@ -145,7 +145,7 @@ export const GUIDES = [
     summary: 'Everything AragoCor reaches for, on one page: the files (logos, product photos, website images, brochures, certificates), links to where things live (the RFP tracker, the audit history, shared folders), and every domain the company owns.',
     steps: [
       '**Add file** puts a file on a shelf — Brand, Website, Product photos, Sales material, Certifications, or a shelf you name. Give it the name people will look for, and tags search will find.',
-      'Click a file to open it; **Download** saves it; **Copy link** copies an address any signed-in colleague can open — paste it in a message instead of attaching the file.',
+      'Click a file to open it; **Download** saves it; **Copy link** copies an address any signed-in colleague can open — paste it in a message instead of attaching the file. A picture shows itself and a PDF its first page; other files show their name only.',
       '**Edit** a file to rename or reshelve it, or to replace it with a newer version — the old one stays as a version in Documents.',
       '**Add link** — a title, the web address and a category. Choose a category that already exists to keep related links together. Click a link to open it; the grey line under it shows which website it goes to.',
       'Managers: **Add domain** — the expiry date matters most: it is what puts a domain in managers’ **Needs you** before it lapses.',
@@ -165,7 +165,7 @@ export const GUIDES = [
     summary: 'Every file the company website uses — technical data sheets, brochures, white papers, photos, logos and videos — found and copied here each night, so they are at hand without going to the website, and an earlier version is kept when the website replaces one.',
     steps: [
       'Files are on shelves: **Technical data sheets**, **Brochures** (with their covers), **White papers & briefs**, **Photos & images**, **Videos** and **Logos & icons**. **All**, **Documents**, **Images** and **Videos** narrow the page; search finds a file by its name, its description on the website, or a page it is on.',
-      'Click a file to open it; **Download** saves the copy held here. A picture the website has in two formats shows both (**JPG** and **WEBP**); a brochure also offers its **Cover** image. Videos play on the page.',
+      'Click a file to open it; **Download** saves the copy held here. A data sheet or paper shows its first page; a brochure its cover. A picture the website has in two formats shows both (**JPG** and **WEBP**); a brochure also offers its **Cover** image. Videos play on the page.',
       '**Website** opens the file on the live website; **On …** under a file lists the website pages that use it.',
       '**Versions** appears once the website has changed a file: every copy is kept, with the date it was copied.',
       'Managers: **Check the website now** runs the nightly check straight away — after the website changes, for example. **Copy the next files now** copies the next files still waiting.',

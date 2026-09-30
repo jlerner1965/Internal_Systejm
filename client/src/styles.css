@@ -708,15 +708,22 @@ textarea.input { resize: vertical; min-height: 60px; }
 .asset-shelf { margin-bottom: 20px; }
 .asset-shelf h3 { font-family: var(--font-sans); font-size: var(--text-title); line-height: var(--lh-title); font-weight: 600; margin: 0 0 8px; display: flex; align-items: baseline; gap: 8px; }
 .asset-shelf h3 .count { font-family: var(--font-sans); font-size: var(--text-sm); font-weight: 400; color: var(--ink-3); }
-.asset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.asset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
 .asset { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow); display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
-.asset-preview { display: flex; align-items: center; justify-content: center; height: 120px; background: repeating-conic-gradient(var(--bg) 0% 25%, var(--surface) 0% 50%) 0 0 / 16px 16px; border-bottom: 1px solid var(--border); }
+.asset-preview { display: flex; align-items: center; justify-content: center; height: 150px; background: repeating-conic-gradient(var(--bg) 0% 25%, var(--surface) 0% 50%) 0 0 / 16px 16px; border-bottom: 1px solid var(--border); }
 .asset-preview img { max-width: 100%; max-height: 100%; object-fit: contain; }
-.asset-ext { font-family: var(--font-sans); font-size: var(--text-sm); font-weight: 600; color: var(--ink-2); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 6px 12px; }
-.asset-body { padding: 12px 12px 8px; min-width: 0; }
-.asset-title { font-weight: 600; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A document's first page, as Google Drive shows one: a sheet of paper rising
+   from the foot of the preview, its top half showing. */
+.asset-preview.doc { background: var(--surface-2); align-items: flex-start; padding: 16px 20px 0; overflow: hidden; }
+.pdf-page { display: block; width: 100%; max-width: 190px; min-height: 100%; background: #fff; border-radius: 3px 3px 0 0; box-shadow: 0 0 0 1px rgba(14, 53, 64, 0.08), 0 2px 6px rgba(14, 53, 64, 0.12); overflow: hidden; }
+.pdf-page img { display: block; width: 100%; height: auto; max-height: none; opacity: 0; transition: opacity 0.2s; }
+.pdf-page.ready img { opacity: 1; }
+.asset-preview.doc:hover .pdf-page { box-shadow: 0 0 0 1px rgba(14, 53, 64, 0.14), 0 4px 10px rgba(14, 53, 64, 0.16); }
+.asset-body { padding: 12px 14px 8px; min-width: 0; }
+/* Names read in full: two lines at the size of a card title, in the body ink. */
+.asset-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: var(--text-title); line-height: var(--lh-title); font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
 .asset-title:hover { text-decoration: underline; }
-.asset-body .meta { font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--ink-3); margin-top: 2px; }
+.asset-body .meta { font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ink-2); margin-top: 4px; }
 .asset-body .notes { font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ink-2); margin-top: 4px; overflow-wrap: anywhere; }
 .asset-body .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 .asset-body .tags span { font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--ink-2); background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; }
@@ -727,9 +734,7 @@ textarea.input { resize: vertical; min-height: 60px; }
 .site-summary .dim { display: inline-flex; align-items: center; gap: 8px; }
 .site-status:empty { display: none; }
 .site-status { margin-top: 6px; }
-.site-pages { font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--ink-3); margin-top: 6px; overflow-wrap: anywhere; }
-/* The website's names are long ("TDS-WT-001 · WT-CAL water treatment…"): two lines, not one. */
-.site-grid .asset-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.site-pages { font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--ink-2); margin-top: 6px; overflow-wrap: anywhere; }
 .site-videos { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
 .asset-preview.site-video { height: auto; aspect-ratio: 16 / 9; background: #000; }
 .asset-preview.site-video video { width: 100%; height: 100%; object-fit: contain; display: block; }
