@@ -169,14 +169,18 @@ export function composeSetup(f) {
     state: actionsState, detail: actionsDetail,
   });
 
-  // Nightly backups.
+  // Nightly backups, judged by the newest night saved whole (WP-8): a night
+  // missing a part could not be restored. The newest night, still missing a
+  // part after every part was due, is said as well (backups.js).
   const age = f.latestBackup ? daysBetween(f.latestBackup, f.today) : null;
+  const brokenNight = f.partialBackup || null;
   add({
     key: 'backups', group: 'essentials', title: 'A backup is made every night', link: '/users', link_label: 'Settings → Users & Access',
-    state: !f.latestBackup ? 'todo' : age > 2 ? 'warn' : 'done',
-    detail: !f.latestBackup ? 'The first is made tonight, by itself'
-      : age > 2 ? `The latest is ${age} days old — the nightly job may have stopped; download one by hand`
-        : 'Kept 30 days, and the first of each month for a year',
+    state: !f.latestBackup ? (brokenNight ? 'warn' : 'todo') : age > 2 || brokenNight ? 'warn' : 'done',
+    detail: !f.latestBackup ? (brokenNight ? `No night has been saved whole yet — the night of ${brokenNight} is missing a part; download one by hand` : 'The first is made tonight, by itself')
+      : age > 2 ? `The latest whole one is ${age} days old — the nightly job may have stopped; download one by hand`
+        : brokenNight ? `The night of ${brokenNight} is missing a part — the latest whole one is ${f.latestBackup}`
+          : 'Kept 30 days, and the first whole night of each month for a year',
     at: f.latestBackup, at_label: 'latest',
   });
 
@@ -253,7 +257,7 @@ const envSender = () => { try { return currentEnv().NOTIFY_FROM || null; } catch
 // only the website's signed check is noted, while a lead may be another form
 // tool's, with the key. One query.
 const INBOUND_SQL = `SELECT key, value FROM settings WHERE key IN ('inbound_last_at', 'inbound_last_via', 'inbound_checked_at', 'inbound_checked_via', 'inbound_signed_since')
-  UNION ALL SELECT 'inbound_key_at', updated_at FROM settings WHERE key = 'inbound_key'`;
+  UNION ALL SELECT 'inbound_key_at', updated_at FROM connection_keys WHERE name = 'inbound_key'`;
 export function inboundFacts(rows) {
   const s = Object.fromEntries(rows.map((r) => [r.key, r.value]));
   const last = s.inbound_last_at || null;
@@ -301,6 +305,7 @@ export async function setupStatus(user) {
     all(JOBS_SQL),
     get(JOBS_SPAN_SQL),
   ]);
+  const wholeNight = stored.find((b) => b.complete)?.day || null;
   return composeSetup({
     mailKey: !!mailKey,
     sender: envSender() || sender,
@@ -310,7 +315,11 @@ export async function setupStatus(user) {
     ...inboundFacts(inbound),
     ga,
     ads: adsStatus,
-    latestBackup: stored[0]?.day || null,
+    // Judged by the newest night saved whole (WP-8); a newer one still missing
+    // a part after every part was due is said as well (tonight's, while its
+    // parts are being made, is neither).
+    latestBackup: wholeNight,
+    partialBackup: stored.find((b) => b.overdue && (!wholeNight || b.day > wholeNight))?.day || null,
     team,
     marks,
     chat,

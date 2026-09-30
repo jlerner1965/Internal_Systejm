@@ -168,8 +168,13 @@ function NightlyBackups() {
   const [problem, setProblem] = useState(null);
   if (error) return <div className="banner error">{error}</div>;
   if (!data) return null;
-  const latest = data.backups[0];
+  // Judged by the newest night saved whole: a night missing a part could not be
+  // restored (the parts are made an hour apart).
+  const latest = data.backups.find((b) => b.complete) || null;
   const daysOld = latest ? Math.round((Date.parse(`${todayISO()}T00:00:00Z`) - Date.parse(`${latest.day}T00:00:00Z`)) / 864e5) : null;
+  // Still missing a part after every part was due, and newer than the latest
+  // whole night (tonight's, while its parts are being made, is neither).
+  const broken = data.backups.find((b) => b.overdue && (!latest || b.day > latest.day)) || null;
   const download = async (b) => {
     setProblem(null);
     setBusy(b.day);
@@ -180,19 +185,22 @@ function NightlyBackups() {
     <section className="card nightly-backups">
       <div className="card-title">
         <span className="card-title-main"><Icon name="lock" size={15} />Nightly backups</span>
-        <span className="hint">kept {data.keep.days} days, and the first of each month for {data.keep.months} months</span>
+        <span className="hint">kept {data.keep.days} days, and the first whole night of each month for {data.keep.months} months</span>
       </div>
       <div className="card-body">
         <p className="guide-summary">
           A copy of everything is made every night by itself{data.kind === 'json-parts' ? ', into the Cloudflare storage beside the documents' : ', next to the database'} —
-          the same as <strong>Download backup</strong> above. Keep one somewhere else too: once a month, download the latest and put it in the company’s Google Drive.
+          the same as <strong>Download backup</strong> above. Keep one somewhere else too: the off-site copy does this every day once it is set up; until then, once a month, download the latest and put it in the company’s Google Drive.
         </p>
         {daysOld != null && daysOld > 2 && (
-          <div className="banner warn">The latest nightly backup is from {fmtDate(latest.day)} — {daysOld} days ago. The nightly job may have stopped; download one now with <strong>Download backup</strong>.</div>
+          <div className="banner warn">The latest whole nightly backup is from {fmtDate(latest.day)} — {daysOld} days ago. The nightly job may have stopped; download one now with <strong>Download backup</strong>.</div>
+        )}
+        {broken && (daysOld == null || daysOld <= 2) && (
+          <div className="banner warn">The night of {fmtDate(broken.day)} is missing a part, so it could not be restored{latest ? `; the latest whole one is ${fmtDate(latest.day)}` : ''}. Download one now with <strong>Download backup</strong> if in doubt.</div>
         )}
         {problem && <div className="banner error">{problem}</div>}
-        {!latest && <p className="dim">None yet — the first is made tonight.</p>}
-        {latest && (
+        {!data.backups.length && <p className="dim">None yet — the first is made tonight.</p>}
+        {data.backups.length > 0 && (
           <table className="table">
             <thead><tr><th>Night of</th><th className="num">Size</th><th /><th /></tr></thead>
             <tbody>
@@ -200,7 +208,11 @@ function NightlyBackups() {
                 <tr key={b.day}>
                   <td className="strong nowrap">{fmtDate(b.day)}</td>
                   <td className="num">{size(b.size)}</td>
-                  <td>{b.complete ? <Badge kind="ok">complete</Badge> : <Badge kind="warn" title="Not every part was written that night">partial</Badge>}</td>
+                  <td>
+                    {b.complete ? <Badge kind="ok">complete</Badge>
+                      : b.overdue ? <Badge kind="warn" title="A part is missing: this night could not be restored">partial</Badge>
+                        : <Badge kind="muted" title="Its parts are made an hour apart; the last is due by 12:15 UTC">in progress</Badge>}
+                  </td>
                   <td className="row-actions">
                     <button className="btn small ghost" disabled={busy === b.day} onClick={() => download(b)}>{busy === b.day ? 'Preparing…' : 'Download'}</button>
                   </td>

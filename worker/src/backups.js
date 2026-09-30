@@ -53,11 +53,22 @@ export const NOT_IN_BACKUP = ['attachments', 'sample_documents', 'login_attempts
 export const PART_SIZE = 30;
 export const PARTS = Math.ceil(BACKUP_TABLES.length / PART_SIZE);
 
+// Never in a backup (WP-8): a real password hash, and the website's inbound
+// key. Every account's hash goes out as this placeholder, which no password
+// matches (auth.js accepts only pbkdf2:… hashes), so a restored system has
+// everyone set a new one; docs/OPERATIONS.md has the way back in for the first
+// admin. The inbound key now lives with the other keys (connection_keys, never
+// exported); the copy migration 0007 left in settings stays out too.
+export const RESTORED_PASSWORD = 'restored-from-backup:set-a-new-password';
+const EXPORT_SQL = { settings: `SELECT * FROM settings WHERE key != 'inbound_key'` };
+const scrub = { users: (row) => ({ ...row, password_hash: RESTORED_PASSWORD }) };
+
 /** One part of the export: up to PART_SIZE tables, whole. */
 export async function dumpPart(part) {
   const dump = { format: 'aragocor-backup', version: 1, exported_at: new Date().toISOString(), part, parts: PARTS, tables: {} };
   for (const table of BACKUP_TABLES.slice(part * PART_SIZE, (part + 1) * PART_SIZE)) {
-    dump.tables[table] = await all(`SELECT * FROM ${table}`);
+    const rows = await all(EXPORT_SQL[table] || `SELECT * FROM ${table}`);
+    dump.tables[table] = scrub[table] ? rows.map(scrub[table]) : rows;
   }
   return dump;
 }
@@ -66,7 +77,7 @@ export async function dumpPart(part) {
 
 // The same export, made every night into the R2 bucket under backups/DAY/,
 // one part per cron hour from 10:00 UTC (3am in California) — morning.js.
-// Kept for KEEP_DAYS, and the first of each month for KEEP_MONTHS. Users &
+// Kept for KEEP_DAYS, and each month's first whole night for KEEP_MONTHS. Users &
 // Access lists them and puts a day's parts together into one file.
 export const PREFIX = 'backups/';
 export const FIRST_HOUR = 10;
@@ -102,11 +113,33 @@ async function listAll(store) {
   return objects;
 }
 
-/** Which days to keep: the last KEEP_DAYS, and each month's first for KEEP_MONTHS. */
-export function keepDays(days, day) {
+/**
+ * A night is complete when every one of its parts is there: part-1-of-N to
+ * part-N-of-N, whatever N was that night. The parts are made an hour apart, so
+ * a night can be missing one (WP-8).
+ */
+export function isComplete(fileNames) {
+  const byTotal = new Map();
+  for (const name of fileNames) {
+    const m = /^part-(\d+)-of-(\d+)\.json$/.exec(name);
+    if (!m) continue;
+    const total = Number(m[2]);
+    if (!byTotal.has(total)) byTotal.set(total, new Set());
+    byTotal.get(total).add(Number(m[1]));
+  }
+  return [...byTotal].some(([total, parts]) => total > 0 && Array.from({ length: total }, (_, i) => i + 1).every((n) => parts.has(n)));
+}
+
+/**
+ * Which days to keep: the last KEEP_DAYS, and each month's first complete
+ * night for KEEP_MONTHS. A night missing a part is never kept as a month's
+ * copy (WP-8): it could not be restored.
+ */
+export function keepDays(days, day, complete = days) {
+  const whole = new Set(complete);
   const recent = new Set(days.filter((d) => d > addDays(day, -KEEP_DAYS)));
   const firstOfMonth = new Map();
-  for (const d of [...days].sort()) if (!firstOfMonth.has(d.slice(0, 7))) firstOfMonth.set(d.slice(0, 7), d);
+  for (const d of [...days].sort()) if (whole.has(d) && !firstOfMonth.has(d.slice(0, 7))) firstOfMonth.set(d.slice(0, 7), d);
   const yearAgo = addDays(day, -365 * KEEP_MONTHS / 12);
   for (const d of firstOfMonth.values()) if (d > yearAgo) recent.add(d);
   return recent;
@@ -116,8 +149,15 @@ export async function prune(day = today()) {
   const store = bucket();
   if (!store) return [];
   const objects = await listAll(store);
-  const days = [...new Set(objects.map((o) => o.key.slice(PREFIX.length, PREFIX.length + 10)).filter((d) => DAY_RE.test(d)))];
-  const keep = keepDays(days, day);
+  const filesOf = new Map();
+  for (const o of objects) {
+    const [d, file] = o.key.slice(PREFIX.length).split('/');
+    if (!DAY_RE.test(d)) continue;
+    if (!filesOf.has(d)) filesOf.set(d, []);
+    if (file) filesOf.get(d).push(file);
+  }
+  const days = [...filesOf.keys()];
+  const keep = keepDays(days, day, days.filter((d) => isComplete(filesOf.get(d))));
   const doomed = objects.filter((o) => !keep.has(o.key.slice(PREFIX.length, PREFIX.length + 10))).map((o) => o.key);
   for (let i = 0; i < doomed.length; i += 1000) await store.delete(doomed.slice(i, i + 1000));
   return doomed;
@@ -137,9 +177,18 @@ export async function listStored() {
     byDay.set(day, entry);
   }
   return [...byDay.values()]
-    .map((d) => ({ ...d, files: d.files.sort((a, b) => a.name.localeCompare(b.name)), complete: d.files.length >= PARTS }))
+    .map((d) => {
+      const complete = isComplete(d.files.map((f) => f.name));
+      // Missing a part after every part was due (the last one's hour, and a
+      // quarter of an hour's grace): that night is broken, not on its way.
+      const overdue = !complete && Date.now() > allPartsDueAt(d.day);
+      return { ...d, files: d.files.sort((a, b) => a.name.localeCompare(b.name)), complete, overdue };
+    })
     .sort((a, b) => b.day.localeCompare(a.day));
 }
+
+/** When a night's last part is due: its day (a California date) at the last part's UTC hour. */
+export const allPartsDueAt = (day) => Date.parse(`${day}T${String(FIRST_HOUR + PARTS).padStart(2, '0')}:15:00Z`);
 
 /** One stored part, for download — or null. */
 export async function readStored(day, name) {

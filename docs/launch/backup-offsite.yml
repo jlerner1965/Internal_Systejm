@@ -1,0 +1,171 @@
+# Off-site copy of the AragoCor internal system (WP-8).
+#
+# This file does NOT run in this repository (it is not under .github/workflows).
+# Put it in a separate, private repository that only the owners can reach, as
+# .github/workflows/backup-offsite.yml, and add the secrets below there: the
+# backup credentials then never sit where AI coding sessions can read them.
+# docs/OPERATIONS.md has the steps ("Setting up the off-site copy") and how to
+# restore from it ("Getting everything back").
+#
+# Every day at 11:30 UTC (after the Worker's own nightly copy, 10:00 and 11:00)
+# and whenever it is run by hand, it copies to the company storage James picks:
+#   1. the whole D1 database as SQL: one consistent snapshot, with the receipt
+#      photos and sample COAs that live in D1 and are left out of the JSON
+#      backup (the export holds the database for its few seconds, so it runs
+#      at night; worker/scripts/offsite-to-d1.mjs turns it back into SQL that
+#      D1 takes, docs/OPERATIONS.md says how);
+#   2. every document file in R2 (the documents/ prefix), copied across. The
+#      copy only ever adds: a file removed from R2 stays in the off-site copy.
+# Never as workflow artifacts. Kept: 30 daily database copies, and the first of
+# each month for a year.
+#
+# Secrets (the private repository's Settings → Secrets and variables → Actions):
+#   BACKUP_CF_API_TOKEN     a Cloudflare API token for this account only,
+#                           with Account → D1 → Read and nothing else. D1
+#                           permissions cover every D1 database in the
+#                           account. Cloudflare does not say whether the
+#                           export needs more; only if the first run is
+#                           refused for permission, raise it to D1 → Edit,
+#                           knowing that Edit would also let whoever holds
+#                           the token change or delete the live database.
+#   CF_ACCOUNT_ID           the Cloudflare account id.
+#   R2_ACCESS_KEY_ID        an R2 API token with Object Read only, on the
+#   R2_SECRET_ACCESS_KEY    aragocor-documents bucket only.
+# And the destination's, for one of:
+#   gdrive  GDRIVE_SERVICE_ACCOUNT_JSON (a Google service account's key file)
+#           and GDRIVE_SHARED_DRIVE_ID (the id of a shared drive, the last part
+#           of its address, with that service account added to it as a
+#           Content manager; a service account has no storage of its own, so
+#           a shared drive, not a folder in someone's My Drive);
+#   s3      DEST_S3_ENDPOINT, DEST_S3_BUCKET, DEST_S3_ACCESS_KEY_ID and
+#           DEST_S3_SECRET_ACCESS_KEY, and the repository variable
+#           DEST_S3_REGION (the bucket's region, e.g. us-west-004 for
+#           Backblaze B2 or eu-west-1 for AWS): a private bucket with
+#           versioning on and a lifecycle rule that removes old versions
+#           after 30 days, so a copy deleted or overwritten by mistake can be
+#           got back for a month.
+# And the repository variable (not a secret) DEST_KIND: gdrive or s3.
+#
+# The credentials reach only the step that copies; the tools are pinned
+# (wrangler to one version, rclone from Ubuntu's signed packages).
+# GitHub emails a failed scheduled run to whoever last changed the schedule
+# (the cron line) in this file.
+
+name: Off-site backup
+
+on:
+  schedule:
+    - cron: '30 11 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: offsite-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DEST_KIND: ${{ vars.DEST_KIND }}
+    steps:
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Where the copy goes
+        env:
+          DEST_S3_BUCKET: ${{ secrets.DEST_S3_BUCKET }}
+        run: |
+          set -euo pipefail
+          case "$DEST_KIND" in
+            gdrive) DEST='gdrive:aragocor-backups' ;;
+            s3)     DEST="s3dest:${DEST_S3_BUCKET}/aragocor-backups" ;;
+            *) echo "::error title=Off-site backup::Set the repository variable DEST_KIND to gdrive or s3"; exit 1 ;;
+          esac
+          echo "DEST=$DEST" >> "$GITHUB_ENV"
+          echo "DAY=$(date -u +%F)" >> "$GITHUB_ENV"
+
+      - name: Export the database
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BACKUP_CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          # Its output (which includes a signed download address) stays out of the log.
+          npx --yes wrangler@4.125.0 d1 export aragocor --remote --output="out/aragocor-$DAY.sql" > /dev/null
+          # An export that came back empty is a failure, not a backup.
+          test -s "out/aragocor-$DAY.sql"
+          grep -q 'CREATE TABLE' "out/aragocor-$DAY.sql"
+          gzip -9 "out/aragocor-$DAY.sql"
+          (cd out && sha256sum "aragocor-$DAY.sql.gz" > "aragocor-$DAY.sql.gz.sha256")
+
+      - name: Install rclone
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q rclone
+          rclone version | head -n 1
+
+      - name: Copy the database and the documents; keep 30 days, and each month's first for a year
+        env:
+          # rclone reads its remotes from these; nothing is written to disk,
+          # and Actions masks every secret in the log.
+          RCLONE_CONFIG_R2_TYPE: s3
+          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          RCLONE_CONFIG_R2_ENDPOINT: https://${{ secrets.CF_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          RCLONE_CONFIG_R2_NO_CHECK_BUCKET: 'true'
+          RCLONE_CONFIG_GDRIVE_TYPE: drive
+          RCLONE_CONFIG_GDRIVE_SCOPE: drive
+          RCLONE_CONFIG_GDRIVE_SERVICE_ACCOUNT_CREDENTIALS: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+          RCLONE_CONFIG_GDRIVE_TEAM_DRIVE: ${{ secrets.GDRIVE_SHARED_DRIVE_ID }}
+          RCLONE_CONFIG_S3DEST_TYPE: s3
+          RCLONE_CONFIG_S3DEST_PROVIDER: Other
+          RCLONE_CONFIG_S3DEST_ENDPOINT: ${{ secrets.DEST_S3_ENDPOINT }}
+          RCLONE_CONFIG_S3DEST_REGION: ${{ vars.DEST_S3_REGION }}
+          RCLONE_CONFIG_S3DEST_ACCESS_KEY_ID: ${{ secrets.DEST_S3_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_S3DEST_SECRET_ACCESS_KEY: ${{ secrets.DEST_S3_SECRET_ACCESS_KEY }}
+          RCLONE_CONFIG_S3DEST_NO_CHECK_BUCKET: 'true'
+        run: |
+          set -euo pipefail
+          rclone copy out "$DEST/d1" --stats-one-line
+          rclone check out "$DEST/d1" --one-way
+          # The document files: only ever added to, never removed at the far end.
+          rclone copy r2:aragocor-documents/documents "$DEST/documents" --transfers 8 --stats-one-line
+          rclone check r2:aragocor-documents/documents "$DEST/documents" --one-way --size-only
+          # Keep 30 days of database copies, and each month's first for a year.
+          rclone lsf "$DEST/d1" --files-only > listing.txt
+          node -e '
+            const fs = require("fs");
+            const files = fs.readFileSync("listing.txt", "utf8").split("\n").filter(Boolean);
+            const dayOf = (f) => (f.match(/^aragocor-(\d{4}-\d{2}-\d{2})\.sql\.gz(\.sha256)?$/) || [])[1];
+            const days = [...new Set(files.map(dayOf).filter(Boolean))].sort();
+            const today = new Date(`${process.env.DAY}T00:00:00Z`);
+            const ago = (d) => (today - new Date(`${d}T00:00:00Z`)) / 864e5;
+            const keep = new Set(days.filter((d) => ago(d) < 30));
+            const firsts = new Map();
+            for (const d of days) if (!firsts.has(d.slice(0, 7))) firsts.set(d.slice(0, 7), d);
+            for (const d of firsts.values()) if (ago(d) <= 366) keep.add(d);
+            const doomed = files.filter((f) => dayOf(f) && !keep.has(dayOf(f)));
+            fs.writeFileSync("doomed.txt", doomed.map((f) => `${f}\n`).join(""));
+            console.log(`${days.length} days held; ${keep.size} kept; ${doomed.length} files to remove`);
+          '
+          while read -r f || [ -n "$f" ]; do
+            [ -n "$f" ] || continue
+            rclone deletefile "$DEST/d1/$f" || echo "::warning title=Off-site backup::Could not remove $f"
+          done < doomed.txt
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Off-site backup, ${DAY:-(not started)}"
+            ls -l out 2>/dev/null | awk 'NR > 1 { printf "- %s: %s bytes\n", $9, $5 }'
+            echo "- destination: $DEST_KIND"
+          } >> "$GITHUB_STEP_SUMMARY"

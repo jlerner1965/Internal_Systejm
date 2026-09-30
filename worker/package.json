@@ -13,7 +13,9 @@
     "seed:sql": "node scripts/make-seed-sql.js",
     "test": "node --disable-warning=ExperimentalWarning test/smoke.mjs",
     "check:migrations": "node --disable-warning=ExperimentalWarning scripts/check-migrations.mjs",
-    "migrations:mark-applied": "node scripts/mark-migrations-applied.mjs"
+    "migrations:mark-applied": "node scripts/mark-migrations-applied.mjs",
+    "admin-password": "node --disable-warning=ExperimentalWarning scripts/admin-password-sql.mjs",
+    "offsite-to-d1": "node --disable-warning=ExperimentalWarning scripts/offsite-to-d1.mjs"
   },
   "dependencies": {
     "hono": "^4.6.14"

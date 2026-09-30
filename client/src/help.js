@@ -370,12 +370,12 @@ export const GUIDES = [
     steps: [
       '**New user** — choose the role. Staff log and record; managers also edit anyone’s entries, sign off documents and set budgets; admins add users and edit the brand.',
       '**Reset password** when someone is locked out (a new password is 12 characters or more, not a common one, not their username). Everyone changes their own with the key icon at the bottom of the sidebar. Eight wrong tries in a quarter of an hour, or twenty on one account in an hour, lock sign-in for a while.',
-      '**Nightly backups**: a copy of everything is made every night by itself, kept 30 days and the first of each month for a year. Once a month, **Download** the latest and put it in the company Google Drive — then even losing the hosting account would not lose the business.',
+      '**Nightly backups**: a copy of everything is made every night by itself, in two parts an hour apart, kept 30 days and the first whole night of each month for a year. A night still missing a part once all were due (12:15 UTC) is marked **partial**: it could not be restored, so the page judges by the latest whole one. Tonight’s shows **in progress** while its parts are being made. The off-site copy (set up once by James, outside Cloudflare) takes the database, receipts and COAs included, and every document file every day; until it runs, once a month **Download** the latest and put it in the company Google Drive.',
       '**Download backup** makes a copy right now — before a big change, say.',
     ],
     rules: [
-      'A backup never holds the keys for outside services (mail, Google, the website); after a restore they are set again on their pages.',
-      'If the latest nightly backup is more than two days old, the page says so. Download one by hand and tell whoever looks after the system.',
+      'Since 30 Sep 2026 a backup never holds the keys for outside services (mail, Google, the website form) or anyone’s real password (the nightly copies from before then still do, until they age out): after a restore the keys are set again on their pages, one admin is let back in by hand (the restore guide says how), and that admin resets everyone else’s password here.',
+      'If the latest whole nightly backup is more than two days old, or a night is missing a part, the page says so. Download one by hand and tell whoever looks after the system.',
     ],
   },
 ];

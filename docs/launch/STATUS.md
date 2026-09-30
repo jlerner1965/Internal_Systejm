@@ -2,7 +2,7 @@
 
 The autopilot (`AUTOPILOT.md`) keeps this file up to date in each pull request, and James reads it. To tick something off, edit this file on GitHub or tell the autopilot.
 
-Last updated: 30 Sep 2026, first autopilot session: WP-1, WP-12, WP-11, WP-2, WP-3, WP-4a, WP-4b, WP-5 and WP-6 done and live; WP-7 in progress.
+Last updated: 30 Sep 2026, first autopilot session: WP-1, WP-12, WP-11, WP-2, WP-3, WP-4a, WP-4b, WP-5, WP-6 and WP-7 done and live; WP-8 in progress.
 
 ## Session capabilities
 
@@ -35,8 +35,8 @@ States: Not started · In progress · Done · Done, with notes · Blocked · Ski
 | 7 | WP-4b Invoice integrity, part 2 | Done | [#31](https://github.com/jlerner1965/Internal_Systejm/pull/31) | [#54](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36649323351) | 30 Sep 2026. Merge `d59263c` deployed itself: the one-invoice-per-quote index was created (no duplicate in the live data), migration 0005 applied, verified. One quote one invoice, void together, no hard delete, numbers never reused. |
 | 8 | WP-5 Website lead intake | Done | [#32](https://github.com/jlerner1965/Internal_Systejm/pull/32) | [#55](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36651211465) | 30 Sep 2026. Merge `22e1dc9` deployed itself and verified. Enquiries named and matched properly, existing records never changed by the form, first-touch attribution, throttled notifications; keys on headers only, bodies capped. **Two things for James now:** the free-mail companies to split, and any other form tool sending `?key=` (Needs James). |
 | 9 | WP-6 Sign-in hardening | Done | [#33](https://github.com/jlerner1965/Internal_Systejm/pull/33) | [#56](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36652932430) | 30 Sep 2026. Merge `3de7b0f` deployed itself and verified. Per-account and per-/64 sign-in limits, 12-character passwords not on the common list, 100,000 PBKDF2 rounds (each hash upgraded at its owner's next sign-in), deploy verification ready for Access. **Cloudflare Access is due now** (Needs James). |
-| 10 | WP-7 Know when something breaks | In progress | (opening) | | Branch `claude/confident-curie-8h25z7` |
-| 11 | WP-8 A copy outside Cloudflare | Not started | | | |
+| 10 | WP-7 Know when something breaks | Done | [#34](https://github.com/jlerner1965/Internal_Systejm/pull/34) | [#57](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36656162170) | 30 Sep 2026. Merge `7a50a7b` deployed itself: migration 0006 applied, the new tables and indexes created, verified. Server errors and every hourly job recorded, a "Something failed" alert at most once an hour, two new Setup checks, the website's silence said after 26 hours. The uptime monitor (with the optional heartbeat) can go on now (Needs James). |
+| 11 | WP-8 A copy outside Cloudflare | In progress | (opening) | | Branch `claude/confident-curie-8h25z7` |
 | 12 | WP-9 Google Ads page and sync | Not started | | | |
 | 13 | WP-10 Billing address | Not started | | | |
 | 14 | Wrap-up: rotate the session secret (overnight; everyone signs in again), final report | Not started | | | |
@@ -69,7 +69,7 @@ These need a person: they delete something, involve passwords or accounts, or ha
   2. Create an Access application for `aragocor.jameslerner7.workers.dev` with two policies: Allow for the team's email addresses, and Service Auth for that token.
   3. Add Bypass for the paths that authenticate themselves: `/api/inbound/*`, `/api/ads/sync`, `/api/ga4/push` and `/api/health`.
   4. Test a real website lead, a Google Ads script Preview and the Google Analytics script.
-- [ ] **An uptime monitor.** Use any free service, on `https://aragocor.jameslerner7.workers.dev/api/health` and `https://www.aragocorminerals.com/api/health`, alerting James and one company admin. The system's health check tests the database (503 when it is down). After WP-7, optionally a heartbeat check too (period 1 day, grace 2 hours), its address set as the Worker secret `HEARTBEAT_URL`: it hears from the system once a day only when every nightly job ran (docs/OPERATIONS.md).
+- [ ] **An uptime monitor — can go on now (WP-7 deployed 30 Sep 2026, run #57).** Use any free service, on `https://aragocor.jameslerner7.workers.dev/api/health` and `https://www.aragocorminerals.com/api/health`, alerting James and one company admin. The system's health check tests the database (503 when it is down). After WP-7, optionally a heartbeat check too (period 1 day, grace 2 hours), its address set as the Worker secret `HEARTBEAT_URL`: it hears from the system once a day only when every nightly job ran (docs/OPERATIONS.md).
 - [ ] **The off-site copy, after WP-8.**
   1. Pick the destination: company Google Drive, or a Backblaze B2 or S3 bucket with object lock.
   2. Make a separate private repository that only the owners can reach.
@@ -111,3 +111,4 @@ The autopilot adds each default it applies (see `AUTOPILOT.md`, section 5).
 - 30 Sep 2026: WP-4b merged (#31) and deployed (run #54, verified; the unique index created cleanly, migration 0005 applied). Nothing new for James. WP-5 started.
 - 30 Sep 2026: WP-5 merged (#32) and deployed (run #55, verified). The free-mail split query and the `?key=` check are due now. WP-6 started.
 - 30 Sep 2026: WP-6 merged (#33) and deployed (run #56, verified). Cloudflare Access is due now. WP-7 started.
+- 30 Sep 2026: WP-7 merged (#34) and deployed (run #57, verified; migration 0006 applied). The uptime monitor, with the optional heartbeat, can go on now. WP-8 started.
