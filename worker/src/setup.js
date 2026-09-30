@@ -180,7 +180,7 @@ export function composeSetup(f) {
     detail: !f.latestBackup ? (brokenNight ? `No night has been saved whole yet — the night of ${brokenNight} is missing a part; download one by hand` : 'The first is made tonight, by itself')
       : age > 2 ? `The latest whole one is ${age} days old — the nightly job may have stopped; download one by hand`
         : brokenNight ? `The night of ${brokenNight} is missing a part — the latest whole one is ${f.latestBackup}`
-          : 'Kept 30 days, and the first of each month for a year',
+          : 'Kept 30 days, and the first whole night of each month for a year',
     at: f.latestBackup, at_label: 'latest',
   });
 
@@ -305,6 +305,7 @@ export async function setupStatus(user) {
     all(JOBS_SQL),
     get(JOBS_SPAN_SQL),
   ]);
+  const wholeNight = stored.find((b) => b.complete)?.day || null;
   return composeSetup({
     mailKey: !!mailKey,
     sender: envSender() || sender,
@@ -314,10 +315,11 @@ export async function setupStatus(user) {
     ...inboundFacts(inbound),
     ga,
     ads: adsStatus,
-    // Judged by the newest night saved whole (WP-8); a newer one missing a
-    // part is said as well.
-    latestBackup: stored.find((b) => b.complete)?.day || null,
-    partialBackup: stored[0]?.overdue ? stored[0].day : null,
+    // Judged by the newest night saved whole (WP-8); a newer one still missing
+    // a part after every part was due is said as well (tonight's, while its
+    // parts are being made, is neither).
+    latestBackup: wholeNight,
+    partialBackup: stored.find((b) => b.overdue && (!wholeNight || b.day > wholeNight))?.day || null,
     team,
     marks,
     chat,

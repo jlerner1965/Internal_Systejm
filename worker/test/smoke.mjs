@@ -2670,6 +2670,24 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   const pastPartial = (await call('GET', '/api/backup/stored', { cookie: adminC })).data.backups.find((b) => b.day === recentBroken);
   assert.deepEqual([pastPartial.complete, pastPartial.overdue], [false, true], 'a past night missing a part is overdue');
   objects.delete(`backups/${recentBroken}/part-1-of-${backupsMod.PARTS}.json`);
+  // Setup, end to end: the latest whole night two days old, yesterday's
+  // missing a part, and tonight's still being made. Yesterday's is named;
+  // tonight's (not yet due) neither hides it nor is called broken.
+  {
+    const tonightKeys = [...objects.keys()].filter((k) => k.startsWith(`backups/${day}/`));
+    const saved = tonightKeys.map((k) => [k, objects.get(k)]);
+    for (const k of tonightKeys) objects.delete(k);
+    const twoAgo = addDays(day, -2);
+    const yesterday = addDays(day, -1);
+    const coming = addDays(day, 1);
+    await wholeNight(twoAgo);
+    await VAULT.put(`backups/${yesterday}/part-1-of-${backupsMod.PARTS}.json`, Buffer.from('{}'), {});
+    await VAULT.put(`backups/${coming}/part-1-of-${backupsMod.PARTS}.json`, Buffer.from('{}'), {});
+    const said = (await call('GET', '/api/setup', { cookie: andrew })).data.items.find((i) => i.key === 'backups');
+    assert.deepEqual([said.state, said.detail, said.at], ['warn', `The night of ${yesterday} is missing a part — the latest whole one is ${twoAgo}`, twoAgo]);
+    for (const k of [...objects.keys()].filter((k) => [twoAgo, yesterday, coming].some((d) => k.startsWith(`backups/${d}/`)))) objects.delete(k);
+    for (const [k, v] of saved) objects.set(k, v);
+  }
   // The newest night still missing a part after every part was due is said.
   {
     const { composeSetup } = await import(path.join(workerDir, 'src/setup.js'));
@@ -3032,49 +3050,95 @@ assert.equal((await call('GET', '/api/backup?part=0', { cookie: nick })).status,
 // The off-site copy (WP-8) is `wrangler d1 export`: the whole database as SQL,
 // one INSERT per row, receipts and COAs included. D1 refuses a statement over
 // 100 KB, so scripts/offsite-to-d1.mjs rewrites it into statements that fit.
-// Here: a dump of this whole database in that shape, with a receipt photo, a
-// COA and a long text too big for one statement, back into an empty database
-// with foreign keys on: every row, byte for byte, and the id counters.
+// Here: this whole database dumped exactly as D1's export writes it (its
+// dumpSql, as miniflare carries it: newlines as replace(…, char(10)), a
+// column list on every INSERT, the id counters, planner statistics), with a
+// receipt photo, a COA and a long text too big for one statement; gzipped,
+// converted by the command's own path, and loaded into an empty database with
+// foreign keys on: every row, byte for byte, and the id counters.
 {
-  const { toD1Statements, D1_MAX_STATEMENT } = await import(path.join(workerDir, 'scripts/offsite-to-d1.mjs'));
+  const { convert, StatementSplitter, D1_MAX_STATEMENT } = await import(path.join(workerDir, 'scripts/offsite-to-d1.mjs'));
+  const zlib = await import('node:zlib');
   const { randomBytes } = await import('node:crypto');
   const photo = randomBytes(700 * 1024);
   photo[0] = 0; photo[1] = 0xff;
   const adminId = raw.prepare(`SELECT id FROM users WHERE username = 'admin'`).get().id;
   raw.prepare(`INSERT INTO attachments (parent_type, parent_id, filename, mime, size, data, uploaded_by) VALUES ('expense', (SELECT MIN(id) FROM expenses), 'r.jpg', 'image/jpeg', ?, ?, ?)`).run(photo.length, photo, adminId);
   raw.prepare(`INSERT INTO sample_documents (sample_id, doc_type, filename, mime, size, data, uploaded_by) VALUES ((SELECT MIN(id) FROM samples), 'coa', 'c.pdf', 'application/pdf', 800 * 1024, randomblob(800 * 1024), ?)`).run(adminId);
-  raw.prepare(`INSERT INTO settings (key, value) VALUES ('wp8_long_text', ?)`).run(`it's ✓\n${"é'".repeat(60000)}`);
-  // The dump, as sqlite3's .dump (and so wrangler d1 export) writes it.
-  const tablesOf = (db) => db.prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid`).all();
+  raw.prepare(`INSERT INTO settings (key, value) VALUES ('wp8_long_text', ?)`).run(`it's ✓\r\n${"é'; -- /* ".repeat(20000)}`);
+  raw.exec('ANALYZE');
+  // D1's dumpSql, line for line.
+  const quoted = (cell) => {
+    let lf = false; let cr = false;
+    let out = `'${cell.replace(/'|(\n)|(\r)/g, (_, n, r) => (n ? ((lf = true), '\\n') : r ? ((cr = true), '\\r') : "''"))}'`;
+    if (cr) out = `replace(${out},'\\r',char(13))`;
+    if (lf) out = `replace(${out},'\\n',char(10))`;
+    return out;
+  };
+  const cellOf = (c) => (c === null ? 'NULL' : typeof c === 'number' || typeof c === 'bigint' ? String(c) : typeof c === 'string' ? quoted(c) : `X'${Buffer.from(c).toString('hex')}'`);
+  const escapeId = (id) => `"${id.replace(/"/g, '""')}"`;
   const dump = ['PRAGMA defer_foreign_keys=TRUE;'];
-  for (const t of tablesOf(raw)) {
-    dump.push(`${t.sql};`);
-    const cols = raw.prepare('SELECT name FROM pragma_table_info(?)').all(t.name).map((c) => `quote("${c.name}")`);
-    for (const r of raw.prepare(`SELECT ${cols.join(` || ',' || `)} AS v FROM "${t.name}"`).all()) dump.push(`INSERT INTO "${t.name}" VALUES(${r.v});`);
+  for (const { name, sql } of raw.prepare(`SELECT name, type, sql FROM sqlite_schema WHERE type = 'table' AND sql NOT NULL ORDER BY tbl_name = 'sqlite_sequence', rowid`).all()) {
+    if (name === 'sqlite_sequence') dump.push('DELETE FROM sqlite_sequence;');
+    else if (/^sqlite_stat./.test(name)) dump.push('ANALYZE sqlite_schema;');
+    else if (name.startsWith('_cf_') || name.startsWith('sqlite_')) continue;
+    else dump.push(/CREATE TABLE ['"].*/.test(sql) ? `CREATE TABLE IF NOT EXISTS ${sql.substring(13)};` : `${sql};`);
+    const cols = raw.prepare(`PRAGMA table_info=${escapeId(name)}`).all();
+    const names = cols.map((c) => escapeId(c.name)).join(',');
+    const rows = raw.prepare(`SELECT ${cols.map((c) => escapeId(c.name)).join(', ')} FROM ${escapeId(name)}`);
+    rows.setReadBigInts(true);
+    for (const row of rows.all()) dump.push(`INSERT INTO ${escapeId(name)} (${names}) VALUES(${cols.map((c) => cellOf(row[c.name])).join(',')});`);
   }
-  dump.push('DELETE FROM sqlite_sequence;');
-  for (const q of raw.prepare('SELECT name, seq FROM sqlite_sequence').all()) dump.push(`INSERT INTO sqlite_sequence VALUES('${q.name}',${q.seq});`);
-  for (const i of raw.prepare(`SELECT sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL`).all()) dump.push(`${i.sql};`);
+  for (const { sql } of raw.prepare(`SELECT name, sql FROM sqlite_schema WHERE sql NOT NULL AND type IN ('index', 'trigger', 'view') ORDER BY type COLLATE NOCASE`).all()) dump.push(`${sql};`);
+  const dumpText = dump.join('\n');
   assert.ok(dump.some((line) => Buffer.byteLength(line) > D1_MAX_STATEMENT), 'as exported, the file rows are too long for D1');
-  const statements = [...toD1Statements(dump.join('\n'))];
-  const longest = Math.max(...statements.map((st) => Buffer.byteLength(st)));
-  assert.ok(longest < D1_MAX_STATEMENT, `every statement fits D1 (the longest is ${longest} bytes)`);
-  const back = new DatabaseSync(':memory:');
-  back.exec('PRAGMA foreign_keys = ON');
-  back.exec('BEGIN');
-  for (const st of statements) back.exec(st);
-  back.exec('COMMIT');
-  assert.deepEqual(back.prepare('PRAGMA foreign_key_check').all(), [], 'every reference holds');
-  const rowsOf = (db, table) => db.prepare(`SELECT * FROM "${table}" ORDER BY rowid`).all()
-    .map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v instanceof Uint8Array ? `x${Buffer.from(v).toString('hex')}` : v])));
-  assert.deepEqual(tablesOf(back).map((t) => t.name), tablesOf(raw).map((t) => t.name), 'every table');
-  for (const { name } of tablesOf(raw)) assert.deepEqual(rowsOf(back, name), rowsOf(raw, name), `${name} comes back exactly`);
-  assert.equal(back.prepare('SELECT typeof(data) AS t FROM attachments ORDER BY id DESC LIMIT 1').get().t, 'blob', 'a file is still a file');
-  const seqs = (db) => db.prepare('SELECT name, seq FROM sqlite_sequence ORDER BY name').all().map((q) => ({ ...q }));
-  assert.deepEqual(seqs(back), seqs(raw), 'no id is handed out twice');
-  const indexes = (db) => db.prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name`).all().map((q) => ({ ...q }));
-  assert.deepEqual(indexes(back), indexes(raw), 'and the indexes');
-  back.close();
+  // The splitter gives the same statements whatever size the pieces arrive in.
+  const splitAll = (text, step) => {
+    const sp = new StatementSplitter();
+    const out = [];
+    for (let i = 0; i < text.length; i += step) out.push(...sp.push(text.slice(i, i + step)));
+    return [...out, ...sp.end()];
+  };
+  const reference = splitAll(dumpText, dumpText.length);
+  assert.equal(reference.length, dump.length, 'one statement per line of the export');
+  const sample = dumpText.slice(0, 300000);
+  for (const step of [1, 3, 7, 4096]) assert.deepEqual(splitAll(sample, step), splitAll(sample, sample.length), `pieces of ${step}`);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'smoke-offsite-'));
+  try {
+    const gz = path.join(dir, 'aragocor-2031-01-01.sql.gz');
+    fs.writeFileSync(gz, zlib.gzipSync(dumpText));
+    const out = path.join(dir, 'restore.sql');
+    const made = await convert(gz, out);
+    assert.ok(made.longest < D1_MAX_STATEMENT, `every statement fits D1 (the longest is ${made.longest} bytes)`);
+    assert.ok(!fs.existsSync(`${out}.part`), 'no half-written file left');
+    const statements = splitAll(fs.readFileSync(out, 'utf8'), 1 << 20);
+    assert.equal(statements.length, made.count);
+    assert.ok(statements.every((st) => Buffer.byteLength(st) < D1_MAX_STATEMENT));
+    const back = new DatabaseSync(':memory:');
+    back.exec('PRAGMA foreign_keys = ON');
+    back.exec('BEGIN');
+    for (const st of statements) back.exec(st);
+    back.exec('COMMIT');
+    assert.deepEqual(back.prepare('PRAGMA foreign_key_check').all(), [], 'every reference holds');
+    const tablesOf = (db) => db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid`).all().map((t) => t.name);
+    const rowsOf = (db, table) => db.prepare(`SELECT * FROM "${table}" ORDER BY rowid`).all()
+      .map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v instanceof Uint8Array ? `x${Buffer.from(v).toString('hex')}` : v])));
+    assert.deepEqual(tablesOf(back), tablesOf(raw), 'every table');
+    for (const name of tablesOf(raw)) assert.deepEqual(rowsOf(back, name), rowsOf(raw, name), `${name} comes back exactly`);
+    assert.equal(back.prepare('SELECT typeof(data) AS t FROM attachments ORDER BY id DESC LIMIT 1').get().t, 'blob', 'a file is still a file');
+    const seqs = (db) => db.prepare('SELECT name, seq FROM sqlite_sequence ORDER BY name').all().map((q) => ({ ...q }));
+    assert.deepEqual(seqs(back), seqs(raw), 'no id is handed out twice');
+    const indexes = (db) => db.prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name`).all().map((q) => ({ ...q }));
+    assert.deepEqual(indexes(back), indexes(raw), 'and the indexes');
+    back.close();
+    // A dump that does not load leaves no output behind.
+    const bad = path.join(dir, 'bad.sql');
+    fs.writeFileSync(bad, 'CREATE TABLE t (a);\nINSERT INTO nowhere VALUES (1);\n');
+    await assert.rejects(convert(bad, path.join(dir, 'bad-out.sql')), /did not load at: INSERT INTO nowhere/);
+    assert.ok(!fs.existsSync(path.join(dir, 'bad-out.sql')) && !fs.existsSync(path.join(dir, 'bad-out.sql.part')));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 console.log('WORKER SMOKE TEST PASSED');

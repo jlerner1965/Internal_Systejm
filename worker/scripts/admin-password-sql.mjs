@@ -10,7 +10,11 @@
 // the command line (which the shell's history keeps), and never printed: only
 // its hash is, in the UPDATE. The rules are the app's own (12 characters or
 // more, not a common password, not the username). The UPDATE touches only an
-// admin account of that name.
+// active admin account of that name. Send it to a file and run that, so the
+// hash stays out of the shell's history too:
+//
+//   npm run --silent admin-password -- <admin> > admin.sql
+import fs from 'node:fs';
 import { pbkdf2Sync, randomBytes } from 'node:crypto';
 import readline from 'node:readline';
 import { pathToFileURL } from 'node:url';
@@ -26,16 +30,19 @@ export function adminPasswordSql(username, password) {
   if (problem) throw new Error(problem);
   const salt = randomBytes(16);
   const hash = pbkdf2Sync(password, salt, ITERATIONS, 32, 'sha256');
-  return `UPDATE users SET password_hash = 'pbkdf2:${ITERATIONS}:${salt.toString('hex')}:${hash.toString('hex')}' WHERE username = '${username}' AND role = 'admin';`;
+  return `UPDATE users SET password_hash = 'pbkdf2:${ITERATIONS}:${salt.toString('hex')}:${hash.toString('hex')}' WHERE username = '${username}' AND role = 'admin' AND active = 1;`;
 }
 
-// Asked on the terminal without echo; piped in, the first line is read.
+// Asked on the terminal without echo; piped in, the first line is read. No
+// line at all (the input ended) is null.
 function ask(question) {
   return new Promise((resolve) => {
     const rl = readline.createInterface({ input: process.stdin, output: process.stderr, terminal: process.stdin.isTTY });
     let muted = false;
+    let answered = false;
     rl._writeToOutput = (text) => { if (!muted) rl.output.write(text); };
-    rl.question(question, (answer) => { rl.close(); process.stderr.write('\n'); resolve(answer); });
+    rl.on('close', () => { if (!answered) { process.stderr.write('\n'); resolve(null); } });
+    rl.question(question, (answer) => { answered = true; rl.close(); process.stderr.write('\n'); resolve(answer); });
     muted = true;
   });
 }
@@ -47,6 +54,10 @@ async function main() {
     process.exit(2);
   }
   const password = await ask(`New password for ${username} (not shown): `);
+  if (password === null) {
+    process.stderr.write('No password was given. Nothing printed.\n');
+    process.exit(1);
+  }
   if (process.stdin.isTTY) {
     const again = await ask('Again: ');
     if (again !== password) {
@@ -61,8 +72,10 @@ async function main() {
     process.stderr.write(`${err.message}. Nothing printed.\n`);
     process.exit(1);
   }
-  process.stderr.write('Run this against the restored database (docs/OPERATIONS.md, "Getting everything back"):\n');
+  process.stderr.write('Run this against the restored database (docs/OPERATIONS.md, "Getting everything back"); it should change one row:\n');
   process.stdout.write(`${sql}\n`);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || '').href) main();
+// Run as a command (also through a symlinked path), not when imported.
+const isMain = () => { try { return import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1] || '')).href; } catch { return false; } };
+if (isMain()) main();

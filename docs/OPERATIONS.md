@@ -126,10 +126,12 @@ there. Managers see the steps left in **Needs you** on the dashboard.
   file, **stop using the script** on the card first. With a key file: the
   service account's email (shown on the card) must be a Viewer on the GA4
   property.
-- **The latest nightly backup is more than two days old** (Users & Access warns).
-  Take one by hand with **Download backup** right away. Then look at the Worker
-  in the Cloudflare dashboard: Workers & Pages → aragocor → Logs, and its
-  triggers.
+- **The latest whole nightly backup is more than two days old, or a night is
+  missing a part** (Setup and Users & Access warn; tonight's night shows **in
+  progress** until 12:15 UTC). Take one by hand with **Download backup** right
+  away. Then look at Setup's **Every nightly job ran** (it names the part that
+  failed and why), and at the Worker in the Cloudflare dashboard: Workers &
+  Pages → aragocor → Logs, and its triggers.
 - **A deploy went wrong.** A failed or cancelled deploy rolls the Worker back
   by itself: the run's Rollback step returns to the version its Restore points
   step recorded before anything changed. If that step didn't succeed, roll
@@ -167,7 +169,8 @@ Four layers, from quickest to most complete:
    document file. This is the copy for losing the Cloudflare account, or R2.
    D1 refuses any one statement over 100 KB, and a row holding a receipt or a
    COA is longer than that as exported, so the file is first rewritten into
-   statements that fit, on your own computer. To restore it into a new
+   statements that fit, on your own computer (Node 22.13 or later; it needs
+   free disk about twice the database's size). To restore it into a new
    database (James; the wrangler commands act on the live Cloudflare account):
 
    ```bash
@@ -191,15 +194,20 @@ Four layers, from quickest to most complete:
    request) and deploy. Everyone's password works as before: this copy holds
    the real hashes.
 
-   To look something up without restoring anything (one receipt, say): unzip
-   the day's file and open it as an ordinary SQLite database,
+   To look something up without restoring anything (one receipt, say):
+   `gunzip` the day's file and open it as an ordinary SQLite database,
    `sqlite3 lookup.db < aragocor-2026-09-28.sql`.
+
+   One thing D1's export itself loses: in a text that holds both a line break
+   and the two characters `\n`, the `\n` comes back as a line break. The
+   system's own fields do not mix the two.
 
 3. **A nightly copy, or a downloaded backup.** The JSON export of every table
    but the ones listed below, made every night into R2 in two parts an hour
    apart and kept 30 days, plus the first whole night of each month for a
-   year. Users & Access marks a night missing a part **partial**: it could not
-   be restored, so use the latest whole one. Download it there, then:
+   year. Users & Access marks a night still missing a part once all were due
+   **partial**: it could not be restored, so use the latest whole one.
+   Download it there, then:
 
    ```bash
    cd worker
@@ -215,22 +223,30 @@ Four layers, from quickest to most complete:
    The last step matters: `schema.sql` already has every migration's changes,
    so the restored database must record them as applied, or its first deploy
    replays them and fails on "duplicate column" (Rule 2 in the launch brief).
+   A migration that fixes data rather than adding a column (0004 to 0007
+   today) then never runs on the restored rows: if the backup is older than
+   one of them, run that file against the restored database before marking,
+   the same way (each is safe to run twice).
    Then point `database_id` in `worker/wrangler.toml` at the new database and
    deploy. The smoke test proves this round trip on every run: every table
    comes back whole and every reference holds.
 
-   **Nobody can sign in at first.** A backup never carries a real password hash:
-   every account comes back with a placeholder no password matches. Let one
-   admin back in:
+   **Nobody can sign in at first.** Since 30 Sep 2026 a backup never carries a
+   real password hash: every account comes back with a placeholder no password
+   matches. Let one admin back in:
 
    ```bash
    cd worker
-   npm run admin-password -- <admin username>   # asks for the new password, not shown
-   npx wrangler d1 execute aragocor-restored --remote --command "<the UPDATE it printed>"
+   npm run --silent admin-password -- <admin username> > admin.sql   # asks for the new password, not shown
+   npx wrangler d1 execute aragocor-restored --remote -y --file admin.sql
+   rm admin.sql
    ```
 
-   That admin signs in and, on Users & Access, uses **Reset password** for
-   everyone else.
+   It should report one row changed; none means no active admin has that
+   username. That admin signs in and, on Users & Access, uses **Reset
+   password** for everyone else. (A nightly copy from before 30 Sep 2026
+   still holds the old hashes and the old inbound key; those copies age out
+   within 30 days, except September's first whole night, kept a year.)
 
    A backup leaves out, on purpose:
    - every password hash (above);
@@ -267,24 +283,32 @@ backup's credentials must not be.
 2. Pick the destination: the company Google Drive (a shared drive, with a
    Google service account added to it as a Content manager; a service account
    has no storage of its own, so not a folder in someone's My Drive), or a
-   Backblaze B2 or S3 bucket, ideally with object lock. Set the repository
-   variable `DEST_KIND` to `gdrive` or `s3`.
+   private Backblaze B2 or S3 bucket with versioning on and a lifecycle rule
+   that removes old versions after 30 days (so a copy deleted or overwritten
+   by mistake can be got back for a month). Set the repository variable
+   `DEST_KIND` to `gdrive` or `s3`, and for a bucket also the variable
+   `DEST_S3_REGION` (e.g. `us-west-004` for B2).
 3. Create the credentials, each as narrow as it can be, and add them as that
    repository's secrets (the file's header lists them):
    - a Cloudflare API token for this account only, with D1 Read and nothing
-     else: `BACKUP_CF_API_TOKEN`, with `CF_ACCOUNT_ID`. Cloudflare does not say
-     whether the export needs more; if the first run is refused for
-     permission, raise the token to D1 Edit;
+     else: `BACKUP_CF_API_TOKEN`, with `CF_ACCOUNT_ID`. D1 permissions cover
+     every D1 database in the account. Cloudflare does not say whether the
+     export needs more; only if the first run is refused for permission,
+     raise the token to D1 Edit, which would also let whoever holds it change
+     or delete the live database;
    - an R2 API token with Object Read only, on `aragocor-documents` only:
      `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`;
    - the destination's: for Google Drive, the service account's key file as
      `GDRIVE_SERVICE_ACCOUNT_JSON` and the shared drive's id (the last part of
-     its address) as `GDRIVE_SHARED_DRIVE_ID`.
+     its address) as `GDRIVE_SHARED_DRIVE_ID`; for a bucket,
+     `DEST_S3_ENDPOINT`, `DEST_S3_BUCKET`, `DEST_S3_ACCESS_KEY_ID` and
+     `DEST_S3_SECRET_ACCESS_KEY`, a key for that bucket only.
 4. Run it once by hand (Actions → Off-site backup → Run workflow), and check
    that `aragocor-backups/d1/` holds today's `.sql.gz` and that
    `aragocor-backups/documents/` has the files.
-5. From then on it runs every day at 11:30 UTC. GitHub emails a failed run to
-   whoever last changed the workflow file.
+5. From then on it runs every day at 11:30 UTC. GitHub emails a failed
+   scheduled run to whoever last changed the schedule (the cron line) in the
+   workflow file.
 
 ## Where things are
 

@@ -172,7 +172,9 @@ function NightlyBackups() {
   // restored (the parts are made an hour apart).
   const latest = data.backups.find((b) => b.complete) || null;
   const daysOld = latest ? Math.round((Date.parse(`${todayISO()}T00:00:00Z`) - Date.parse(`${latest.day}T00:00:00Z`)) / 864e5) : null;
-  const broken = data.backups[0]?.overdue ? data.backups[0] : null; // still missing a part after every part was due
+  // Still missing a part after every part was due, and newer than the latest
+  // whole night (tonight's, while its parts are being made, is neither).
+  const broken = data.backups.find((b) => b.overdue && (!latest || b.day > latest.day)) || null;
   const download = async (b) => {
     setProblem(null);
     setBusy(b.day);
@@ -206,7 +208,11 @@ function NightlyBackups() {
                 <tr key={b.day}>
                   <td className="strong nowrap">{fmtDate(b.day)}</td>
                   <td className="num">{size(b.size)}</td>
-                  <td>{b.complete ? <Badge kind="ok">complete</Badge> : <Badge kind="warn" title="Not every part was written that night">partial</Badge>}</td>
+                  <td>
+                    {b.complete ? <Badge kind="ok">complete</Badge>
+                      : b.overdue ? <Badge kind="warn" title="A part is missing: this night could not be restored">partial</Badge>
+                        : <Badge kind="muted" title="Its parts are made an hour apart; the last is due by 12:15 UTC">in progress</Badge>}
+                  </td>
                   <td className="row-actions">
                     <button className="btn small ghost" disabled={busy === b.day} onClick={() => download(b)}>{busy === b.day ? 'Preparing…' : 'Download'}</button>
                   </td>

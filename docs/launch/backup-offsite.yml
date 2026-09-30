@@ -20,11 +20,14 @@
 # each month for a year.
 #
 # Secrets (the private repository's Settings → Secrets and variables → Actions):
-#   BACKUP_CF_API_TOKEN     a Cloudflare API token that can export this D1
-#                           database and nothing else, on this account only:
-#                           Account → D1 → Read. Cloudflare does not say
-#                           whether the export needs more; if the first run
-#                           is refused for permission, raise it to D1 → Edit.
+#   BACKUP_CF_API_TOKEN     a Cloudflare API token for this account only,
+#                           with Account → D1 → Read and nothing else. D1
+#                           permissions cover every D1 database in the
+#                           account. Cloudflare does not say whether the
+#                           export needs more; only if the first run is
+#                           refused for permission, raise it to D1 → Edit,
+#                           knowing that Edit would also let whoever holds
+#                           the token change or delete the live database.
 #   CF_ACCOUNT_ID           the Cloudflare account id.
 #   R2_ACCESS_KEY_ID        an R2 API token with Object Read only, on the
 #   R2_SECRET_ACCESS_KEY    aragocor-documents bucket only.
@@ -35,11 +38,18 @@
 #           Content manager; a service account has no storage of its own, so
 #           a shared drive, not a folder in someone's My Drive);
 #   s3      DEST_S3_ENDPOINT, DEST_S3_BUCKET, DEST_S3_ACCESS_KEY_ID and
-#           DEST_S3_SECRET_ACCESS_KEY: Backblaze B2 or any S3 storage, ideally
-#           with object lock on the bucket.
+#           DEST_S3_SECRET_ACCESS_KEY, and the repository variable
+#           DEST_S3_REGION (the bucket's region, e.g. us-west-004 for
+#           Backblaze B2 or eu-west-1 for AWS): a private bucket with
+#           versioning on and a lifecycle rule that removes old versions
+#           after 30 days, so a copy deleted or overwritten by mistake can be
+#           got back for a month.
 # And the repository variable (not a secret) DEST_KIND: gdrive or s3.
 #
-# A failed run is emailed by GitHub to whoever last changed this file.
+# The credentials reach only the step that copies; the tools are pinned
+# (wrangler to one version, rclone from Ubuntu's signed packages).
+# GitHub emails a failed scheduled run to whoever last changed the schedule
+# (the cron line) in this file.
 
 name: Off-site backup
 
@@ -61,30 +71,14 @@ jobs:
     timeout-minutes: 60
     env:
       DEST_KIND: ${{ vars.DEST_KIND }}
-      # rclone reads its remotes from these; nothing is written to disk, and
-      # Actions masks every secret in the log.
-      RCLONE_CONFIG_R2_TYPE: s3
-      RCLONE_CONFIG_R2_PROVIDER: Cloudflare
-      RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-      RCLONE_CONFIG_R2_ENDPOINT: https://${{ secrets.CF_ACCOUNT_ID }}.r2.cloudflarestorage.com
-      RCLONE_CONFIG_R2_NO_CHECK_BUCKET: 'true'
-      RCLONE_CONFIG_GDRIVE_TYPE: drive
-      RCLONE_CONFIG_GDRIVE_SCOPE: drive
-      RCLONE_CONFIG_GDRIVE_SERVICE_ACCOUNT_CREDENTIALS: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
-      RCLONE_CONFIG_GDRIVE_TEAM_DRIVE: ${{ secrets.GDRIVE_SHARED_DRIVE_ID }}
-      RCLONE_CONFIG_S3DEST_TYPE: s3
-      RCLONE_CONFIG_S3DEST_PROVIDER: Other
-      RCLONE_CONFIG_S3DEST_ENDPOINT: ${{ secrets.DEST_S3_ENDPOINT }}
-      RCLONE_CONFIG_S3DEST_ACCESS_KEY_ID: ${{ secrets.DEST_S3_ACCESS_KEY_ID }}
-      RCLONE_CONFIG_S3DEST_SECRET_ACCESS_KEY: ${{ secrets.DEST_S3_SECRET_ACCESS_KEY }}
-      DEST_S3_BUCKET: ${{ secrets.DEST_S3_BUCKET }}
     steps:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
 
       - name: Where the copy goes
+        env:
+          DEST_S3_BUCKET: ${{ secrets.DEST_S3_BUCKET }}
         run: |
           set -euo pipefail
           case "$DEST_KIND" in
@@ -102,7 +96,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          npx --yes wrangler@4 d1 export aragocor --remote --output="out/aragocor-$DAY.sql"
+          # Its output (which includes a signed download address) stays out of the log.
+          npx --yes wrangler@4.125.0 d1 export aragocor --remote --output="out/aragocor-$DAY.sql" > /dev/null
           # An export that came back empty is a failure, not a backup.
           test -s "out/aragocor-$DAY.sql"
           grep -q 'CREATE TABLE' "out/aragocor-$DAY.sql"
@@ -112,10 +107,31 @@ jobs:
       - name: Install rclone
         run: |
           set -euo pipefail
-          curl -fsSL https://rclone.org/install.sh | sudo bash
+          sudo apt-get update -q
+          sudo apt-get install -y -q rclone
           rclone version | head -n 1
 
-      - name: Copy the database and the documents
+      - name: Copy the database and the documents; keep 30 days, and each month's first for a year
+        env:
+          # rclone reads its remotes from these; nothing is written to disk,
+          # and Actions masks every secret in the log.
+          RCLONE_CONFIG_R2_TYPE: s3
+          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          RCLONE_CONFIG_R2_ENDPOINT: https://${{ secrets.CF_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          RCLONE_CONFIG_R2_NO_CHECK_BUCKET: 'true'
+          RCLONE_CONFIG_GDRIVE_TYPE: drive
+          RCLONE_CONFIG_GDRIVE_SCOPE: drive
+          RCLONE_CONFIG_GDRIVE_SERVICE_ACCOUNT_CREDENTIALS: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+          RCLONE_CONFIG_GDRIVE_TEAM_DRIVE: ${{ secrets.GDRIVE_SHARED_DRIVE_ID }}
+          RCLONE_CONFIG_S3DEST_TYPE: s3
+          RCLONE_CONFIG_S3DEST_PROVIDER: Other
+          RCLONE_CONFIG_S3DEST_ENDPOINT: ${{ secrets.DEST_S3_ENDPOINT }}
+          RCLONE_CONFIG_S3DEST_REGION: ${{ vars.DEST_S3_REGION }}
+          RCLONE_CONFIG_S3DEST_ACCESS_KEY_ID: ${{ secrets.DEST_S3_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_S3DEST_SECRET_ACCESS_KEY: ${{ secrets.DEST_S3_SECRET_ACCESS_KEY }}
+          RCLONE_CONFIG_S3DEST_NO_CHECK_BUCKET: 'true'
         run: |
           set -euo pipefail
           rclone copy out "$DEST/d1" --stats-one-line
@@ -123,10 +139,7 @@ jobs:
           # The document files: only ever added to, never removed at the far end.
           rclone copy r2:aragocor-documents/documents "$DEST/documents" --transfers 8 --stats-one-line
           rclone check r2:aragocor-documents/documents "$DEST/documents" --one-way --size-only
-
-      - name: Keep 30 days, and each month's first for a year
-        run: |
-          set -euo pipefail
+          # Keep 30 days of database copies, and each month's first for a year.
           rclone lsf "$DEST/d1" --files-only > listing.txt
           node -e '
             const fs = require("fs");
@@ -140,20 +153,19 @@ jobs:
             for (const d of days) if (!firsts.has(d.slice(0, 7))) firsts.set(d.slice(0, 7), d);
             for (const d of firsts.values()) if (ago(d) <= 366) keep.add(d);
             const doomed = files.filter((f) => dayOf(f) && !keep.has(dayOf(f)));
-            fs.writeFileSync("doomed.txt", doomed.join("\n"));
+            fs.writeFileSync("doomed.txt", doomed.map((f) => `${f}\n`).join(""));
             console.log(`${days.length} days held; ${keep.size} kept; ${doomed.length} files to remove`);
           '
-          while read -r f; do
+          while read -r f || [ -n "$f" ]; do
             [ -n "$f" ] || continue
-            # Object lock may still hold an old copy: that is the lock working.
-            rclone deletefile "$DEST/d1/$f" || echo "::warning title=Off-site backup::Could not remove $f (object lock?)"
+            rclone deletefile "$DEST/d1/$f" || echo "::warning title=Off-site backup::Could not remove $f"
           done < doomed.txt
 
       - name: Summary
         if: always()
         run: |
           {
-            echo "### Off-site backup, $DAY"
+            echo "### Off-site backup, ${DAY:-(not started)}"
             ls -l out 2>/dev/null | awk 'NR > 1 { printf "- %s: %s bytes\n", $9, $5 }'
             echo "- destination: $DEST_KIND"
           } >> "$GITHUB_STEP_SUMMARY"
