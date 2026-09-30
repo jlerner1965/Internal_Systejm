@@ -258,6 +258,13 @@ assert.equal(s4.data.customer_name, 'Sierra Glassworks');
 assert.equal(s4.data.contact_name, 'Imani Cole');
 assert.equal(s4.data.segment, 'filler');
 assert.equal(s4.data.account_stage, 'sampling', 'a new sampled account starts at sampling');
+// A new account on a sample request can take its billing address too (WP-10).
+const s4b = await call('POST', '/api/samples', { cookie: andrew, body: {
+  mineral_id: bulk.id, quantity_lb: 10, purpose: 'Tank trial', segment: 'aquaculture',
+  new_account: { name: 'Harbor Aquatics', address: 'Pier 9\nSan Francisco, CA 94111' },
+} });
+assert.equal(s4b.status, 201, JSON.stringify(s4b.data));
+assert.equal(raw.prepare(`SELECT address FROM customers WHERE name = 'Harbor Aquatics'`).get().address, 'Pier 9\nSan Francisco, CA 94111');
 
 // metrics endpoint: shape + seeded fixtures
 const metrics = await call('GET', '/api/samples/metrics', { cookie: andrew });
@@ -314,6 +321,20 @@ assert.equal(mapped.data.lines[0].amount, 3000);
 assert.equal(mapped.data.total, 3000);
 assert.equal(mapped.data.payment.bank, '', 'the bank details are empty until Settings → Brand has them');
 assert.deepEqual(mapped.data.remittance, [], 'no payment copy is invented: the invoice footer is a brand setting');
+
+// WP-10: the billing address. Saved on the company it comes back as typed
+// (trimmed), and the invoice's "Bill to" carries it line by line.
+{
+  const geoNow = (await call('GET', `/api/customers/${geo.id}`, { cookie: andrew })).data;
+  const saved = await call('PUT', `/api/customers/${geo.id}`, { cookie: andrew, body: { ...geoNow, address: ' 1200 Harbor Way, Suite 4\n  Tampa, FL 33602\n\nUSA \n' } });
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  assert.equal(saved.data.address, '1200 Harbor Way, Suite 4\n  Tampa, FL 33602\n\nUSA', 'saved, and returned');
+  const geoAfter = (await call('GET', `/api/customers/${geo.id}`, { cookie: andrew })).data;
+  assert.equal(geoAfter.address, saved.data.address);
+  assert.deepEqual([geoAfter.name, geoAfter.contact_name, geoAfter.email, geoAfter.country], [geoNow.name, geoNow.contact_name, geoNow.email, geoNow.country], 'nothing else on the company changed');
+  const billTo = (await call('GET', `/api/documents/invoice-data/${invId}`, { cookie: shane })).data.customer;
+  assert.deepEqual(billTo.address, ['1200 Harbor Way, Suite 4', 'Tampa, FL 33602', 'USA'], 'the invoice data has the address lines');
+}
 
 // draft burns no number; the tier comes from the §4 matrix on the total
 const dDoc = await call('POST', '/api/documents', { cookie: shane, body: {

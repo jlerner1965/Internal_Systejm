@@ -299,6 +299,7 @@ router.post('/', async (c) => {
           email: newAccount.email?.trim(),
           phone: newAccount.phone?.trim(),
           country: newAccount.country?.trim(),
+          address: newAccount.address?.trim(),
           notes: newAccount.notes?.trim(),
         },
         contact_id,

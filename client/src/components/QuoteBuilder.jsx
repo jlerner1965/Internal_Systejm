@@ -253,6 +253,9 @@ export default function QuoteBuilder({ documentId, onClose, onIssued }) {
             <Field label="Their reference" hint="Optional"><input className="input" value={form.reference} onChange={(e) => set('reference', e.target.value)} /></Field>
             <Field label="Freight" hint="Optional"><input className="input" type="number" step="any" min="0" value={form.freight} onChange={(e) => set('freight', e.target.value)} /></Field>
           </div>
+          {customer && !String(customer.address || '').trim() && (
+            <div className="banner warn">Bill to will show only the name and country — add the address on the company (Leads &amp; customers → the company → Edit…).</div>
+          )}
 
           <div className="section-label">Line items</div>
           <table className="line-items-table">

@@ -165,6 +165,7 @@ export const GUIDES = [
     steps: [
       'A lead arrives three ways: the website form (it lands here by itself), a sample request, or **Add a company** after a call or a show. Anyone can add one.',
       'Click a company to open it: its details, its people, everything that happened, and its samples, quotes and invoices.',
+      'Give a customer its **Billing address** (**Edit…** on the company, one line per line; a new account on a sample request can take it too): it goes under “Bill to” on quotes and invoices. Without it they show only the name and country, and the quote builder and the invoice document say so.',
       'Log each call, email or meeting under **What happened**, and give the next step a date — it shows on your dashboard when it is due.',
       'Give every lead an **owner**. A lead nobody owns shows in managers’ **Needs you** until someone takes it.',
       'When a company will not buy, **Not a fit…** with the reason — spec, price, freight, timing, competitor. That is the market intelligence.',
@@ -220,7 +221,7 @@ export const GUIDES = [
     title: 'Quotes',
     summary: 'Every quotation and what the customer said to it — waiting, accepted, declined or expired.',
     steps: [
-      '**New quote** — the customer, how long it is valid, the priced lines. Anyone can draft one; the preview is the document.',
+      '**New quote** — the customer, how long it is valid, the priced lines. Anyone can draft one; the preview is the document. “Bill to” is the company’s billing address: a warning shows when the company has none.',
       'A manager issues it — that is the sign-off; nobody else has to vote. It goes out with its number and the team hears about it.',
       'Managers: **Email** sends it to the customer from here, from your name, with the PDF attached; replies come to your company email, or to the company’s own address if your profile email is elsewhere. Every send is on the company’s timeline.',
       'When the customer answers, mark it **Accepted** or **Declined…** with the reason. **Raise invoice** turns an accepted quote into a real invoice with the same lines, freight as a line of its own, the due date from the quote’s terms (“Net 30” means 30 days from the invoice date; otherwise set one) and the customer’s reference as the PO number on the invoice.',

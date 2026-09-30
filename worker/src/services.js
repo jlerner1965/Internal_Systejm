@@ -1093,8 +1093,8 @@ export async function createSample(s, userId) {
     if (!customerId && s.new_account) {
       const a = s.new_account;
       const r = await run(
-        `INSERT INTO customers (name, contact_name, email, phone, country, notes, pipeline_stage) VALUES (?, ?, ?, ?, ?, ?, 'prospect')`,
-        a.name, N(a.contact_name), N(a.email), N(a.phone), N(a.country), N(a.notes)
+        `INSERT INTO customers (name, contact_name, email, phone, country, address, notes, pipeline_stage) VALUES (?, ?, ?, ?, ?, ?, ?, 'prospect')`,
+        a.name, N(a.contact_name), N(a.email), N(a.phone), N(a.country), N(a.address), N(a.notes)
       );
       customerId = createdCustomer = Number(r.lastInsertRowid);
       await leads.upsertLead(customerId, { source: 'sample_request', segment: SEGMENT_LABELS[s.segment] || null, owner_id: userId, ask: s.purpose || null }, userId);

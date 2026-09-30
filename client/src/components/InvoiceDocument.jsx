@@ -151,6 +151,9 @@ export default function InvoiceDocument({ invoice, onClose, onChanged }) {
       }
     >
       {error && <div className="banner error">{error}</div>}
+      {data && !(data.customer.address || []).length && (
+        <div className="banner warn">Bill to will show only the name and country — add the address on the company.</div>
+      )}
       {gaps.length > 0 && (
         <div className="banner error">
           This invoice cannot be issued yet: fill in the payment details on Settings → Brand (missing: {gaps.join(', ')}).
