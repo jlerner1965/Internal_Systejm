@@ -171,8 +171,8 @@ export const sites = crudRouter({
 
 // Admin "New site" action (transferable site model): creates the site record
 // with everything the modules expect — blank site inputs, an empty markets
-// table, zero budgets that warn until an admin sets them, an empty equipment
-// schedule and a zero FOB obligation. After this, an expense can be submitted
+// table, an empty equipment schedule and a zero FOB obligation; no budgets
+// until a manager sets them. After this, an expense can be submitted
 // against the new site code immediately.
 sites.post('/bootstrap', requireRole('admin'), async (c) => {
   const svc = await import('../services.js');

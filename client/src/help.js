@@ -341,10 +341,11 @@ export const GUIDES = [
       '**Log spend** — the date, vendor, category, amount and what it was for. Add the receipt photo or PDF on the same form.',
       'Figures not in yet? **Save as draft** keeps it as a placeholder; finish it later and **Log it**.',
       'Wrong figure? Open the entry and **Edit** it — a manager can edit anyone’s, you can edit your own.',
-      'Managers: mark spend paid when the money goes out, set the monthly budgets with **Set budgets**, and export the month for the bookkeeper under **Export**.',
+      'Managers: mark spend paid when the money goes out, set the budgets with **Set budgets**, and export the month for the bookkeeper under **Export**.',
     ],
     rules: [
       'Spend at or over the review figure (Settings → Notifications) emails whoever asked to hear about it. It is a heads-up, not a gate.',
+      'A budget is one fixed amount per category for the site, the same every month until a manager changes it with **Set budgets**; every change is kept (**Changes** in that window). A category left empty has no budget.',
       'The budget meters show the month’s spend against each category’s budget. Over budget shows in red; nothing is blocked.',
       'Logged more than 10 business days after the date is marked late, so the bookkeeper knows.',
     ],
@@ -442,7 +443,7 @@ export const FIXES = [
   ['A wrong invoice', 'A manager voids it (**Void** on the invoice, before any payment is recorded). It keeps its number, which is never reused, and its PDF is voided with it; raise a new one.'],
   ['Something deleted by mistake', 'Users & Access → **Deleted records** lists everything an admin deleted, each with a full copy: it can be put back by hand. Its number is never given to anything else.'],
   ['A wrong document', 'A manager voids it, with a reason. It keeps its number and stays in the list. An invoice’s PDF is the exception: void the invoice itself on Invoices.'],
-  ['A wrong budget figure', 'Type the right number and say why in its note, or set it back to Needs a number.'],
+  ['A wrong budget figure', 'A manager types the right amount in **Set budgets**. The old one stays in the list of changes.'],
   ['A wrong website or ad figure', 'Anyone can **Edit** that month and type the right number. A manager can delete a month entered by mistake.'],
 ];
 

@@ -12,7 +12,7 @@ export const BACKUP_TABLES = [
   'users', 'minerals', 'warehouses', 'mine_sites', 'customers', 'equipment',
   'maintenance_logs', 'stock_movements', 'production_records', 'orders',
   'order_items', 'invoices', 'invoice_items', 'payments', 'shipments',
-  'expenses', 'expense_approvals', 'budgets',
+  'expenses', 'expense_approvals', 'budgets', 'fixed_budgets', 'budget_changes',
   'site_inputs', 'site_markets', 'equipment_schedule', 'site_obligations',
   'contacts', 'samples', 'sample_followups',
   // The documents module. Its files are not in the database at all — they live

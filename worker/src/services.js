@@ -407,9 +407,9 @@ export function approvalRequirement(amount, category, isCapital) {
   return { count: 0, minAdmin: 0 };
 }
 
-// Budgets are per site, per category, per month. A budget whose source status
-// is needs_number is a placeholder, not a cap: it displays with a warning but
-// never triggers the over-budget escalation.
+// A budget is one amount per site and category, the same every month until a
+// manager changes it (fixed_budgets; James, 30 Sep 2026: "fixed, no
+// variations"). A category with none has no cap.
 export async function budgetState(siteCode, category, month) {
   const { paid, ...state } = (await budgetTable([month], siteCode))(siteCode, category, month);
   return state;
@@ -426,16 +426,18 @@ export async function budgetState(siteCode, category, month) {
 /**
  * Budget and spend for every site and category in the given months, in two
  * queries. Returns a lookup (site, category, month) → the budgetState shape,
- * plus `paid` (approved and marked paid).
+ * plus `paid` (approved and marked paid). The budget is the same fixed amount
+ * in every month.
  */
 export async function budgetTable(months, siteCode = null) {
   const list = JSON.stringify([...new Set(months)]);
   const onSite = siteCode ? ' AND site_code = ?' : '';
   const siteParams = siteCode ? [siteCode] : [];
   const budgets = await all(
-    `SELECT site_code, category, month, amount, source_status, source_note FROM budgets
-      WHERE month IN (SELECT value FROM json_each(?))${onSite}`,
-    list, ...siteParams
+    `SELECT f.site_code, f.category, f.amount, f.updated_at, u.full_name AS updated_by_name
+       FROM fixed_budgets f LEFT JOIN users u ON u.id = f.updated_by
+      WHERE true${onSite.replace('site_code', 'f.site_code')}`,
+    ...siteParams
   );
   const sums = await all(
     `SELECT site_code, category, substr(date, 1, 7) AS month,
@@ -448,16 +450,16 @@ export async function budgetTable(months, siteCode = null) {
     list, ...siteParams
   );
   const key = (site, category, month) => `${site}|${category}|${month}`;
-  const budgetOf = new Map(budgets.map((r) => [key(r.site_code, r.category, r.month), r]));
+  const budgetOf = new Map(budgets.map((r) => [`${r.site_code}|${r.category}`, r]));
   const sumOf = new Map(sums.map((r) => [key(r.site_code, r.category, r.month), r]));
   return (site, category, month) => {
-    const budget = budgetOf.get(key(site, category, month));
+    const budget = budgetOf.get(`${site}|${category}`);
     const sum = sumOf.get(key(site, category, month));
     return {
       budget: budget ? budget.amount : null,
-      source_status: budget ? budget.source_status : null,
-      source_note: budget ? budget.source_note : null,
-      enforced: !!budget && budget.source_status !== 'needs_number',
+      updated_at: budget ? budget.updated_at : null,
+      updated_by_name: budget ? budget.updated_by_name : null,
+      enforced: !!budget,
       spent: sum ? sum.spent : 0,
       pending: sum ? sum.pending : 0,
       paid: sum ? sum.paid : 0,
@@ -905,8 +907,6 @@ export async function planVsActual(siteCode, months) {
       return {
         category,
         budget: b.budget,
-        source_status: b.source_status,
-        source_note: b.source_note,
         enforced: b.enforced,
         approved: b.spent,
         pending: b.pending,
@@ -962,9 +962,10 @@ export async function paymentScheduleData(siteCode, month) {
 
 // ---- second-site bootstrap ---------------------------------------------------
 // Creates the site record plus every per-site structure the modules expect:
-// blank site inputs (all "Needs a number"), an empty markets table, zero
-// budgets that warn until an admin sets them, an empty equipment schedule and
-// a zero obligation. Everything editable afterwards from the Plan screen.
+// blank site inputs (all "Needs a number"), an empty markets table, an empty
+// equipment schedule and a zero obligation. It starts with no budgets (no
+// cap) until a manager sets them on Expenses & Budgets. Everything else is
+// editable afterwards from the Plan screen.
 export async function bootstrapSite({ name, code, location, manager_name, notes }, month) {
   if (await get('SELECT id FROM mine_sites WHERE code = ?', code)) {
     throw new ApiError(409, `Site code ${code} is already in use`);
@@ -980,11 +981,6 @@ export async function bootstrapSite({ name, code, location, manager_name, notes 
     ...SITE_INPUT_DEFS.map((def) => ({
       sql: `INSERT INTO site_inputs (site_code, input_key, value, unit, source_status) VALUES (?, ?, NULL, ?, 'needs_number')`,
       params: [code, def.key, def.unit],
-    })),
-    ...EXPENSE_CATEGORIES.map((category) => ({
-      sql: `INSERT INTO budgets (site_code, category, month, amount, source_status, source_note)
-            VALUES (?, ?, ?, 0, 'needs_number', 'New site — cap not set yet')`,
-      params: [code, category, month],
     })),
     {
       sql: `INSERT INTO site_obligations (site_code, fob_cargo_total, ocean_freight_total, source_status, source_note)

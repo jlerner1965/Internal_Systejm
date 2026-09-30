@@ -234,6 +234,31 @@ CREATE TABLE IF NOT EXISTS budgets (
   UNIQUE (site_code, category, month)
 );
 
+-- The budget as it is now (James, 30 Sep 2026: "fixed, no variations"): one
+-- amount per site and category, the same every month until a manager changes
+-- it (worker migration 0008 started each from its latest monthly figure; the
+-- monthly rows above are kept, no longer read). Every change is kept in
+-- budget_changes, with who and where it came from; an amount of NULL there is
+-- a budget taken off.
+CREATE TABLE IF NOT EXISTS fixed_budgets (
+  site_code TEXT NOT NULL,
+  category TEXT NOT NULL,
+  amount REAL NOT NULL CHECK (amount >= 0),
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (site_code, category)
+);
+CREATE TABLE IF NOT EXISTS budget_changes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  site_code TEXT NOT NULL,
+  category TEXT NOT NULL,
+  amount REAL,
+  source TEXT NOT NULL DEFAULT 'app' CHECK (source IN ('app','import','monthly budgets')),
+  changed_by INTEGER REFERENCES users(id),
+  changed_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_budget_changes ON budget_changes(site_code, category, id);
+
 CREATE TABLE IF NOT EXISTS attachments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   parent_type TEXT NOT NULL CHECK (parent_type IN ('expense','invoice')),
