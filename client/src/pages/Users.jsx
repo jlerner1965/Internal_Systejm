@@ -166,8 +166,27 @@ const size = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.m
 // documents — an admin's, whatever their status), newest first. Each has a
 // full copy in the database and the backups, to put back by hand if needed.
 const KIND_LABEL = { sample: 'Sample', order: 'Order', shipment: 'Shipment', invoice: 'Invoice', document: 'Document' };
+function DeletedCopy({ id, onClose }) {
+  const { data, error } = useLoad(() => api(`/deleted/${id}`), [id]);
+  return (
+    <Modal title={data ? `${data.label} — the copy kept` : 'The copy kept'} onClose={onClose} size="lg">
+      {error && <div className="banner error">{error}</div>}
+      {data && (
+        <>
+          <p className="form-note" style={{ marginTop: 0 }}>
+            Deleted {fmtDate(data.deleted_at)}{data.deleted_by_name ? ` by ${personName(data.deleted_by_name)}` : ''}{data.reason ? ` — ${data.reason}` : ''}.
+            Everything it had, and every record that let go of it, as it was then. Putting it back is a job for whoever looks after the system.
+          </p>
+          <pre className="deleted-copy">{JSON.stringify(data.snapshot, null, 2)}</pre>
+        </>
+      )}
+    </Modal>
+  );
+}
+
 function DeletedRecords() {
   const { data, error } = useLoad(() => api('/deleted'));
+  const [showing, setShowing] = useState(null);
   if (error) return <div className="banner error">{error}</div>;
   if (!data) return null;
   return (
@@ -180,7 +199,7 @@ function DeletedRecords() {
         {data.length === 0 ? <EmptyState>Nothing has been deleted.</EmptyState> : (
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>What</th><th>Was</th><th>Deleted</th><th>By</th><th>Why</th></tr></thead>
+              <thead><tr><th>What</th><th>Was</th><th>Deleted</th><th>By</th><th>Why</th><th /></tr></thead>
               <tbody>
                 {data.map((d) => (
                   <tr key={d.id}>
@@ -189,6 +208,7 @@ function DeletedRecords() {
                     <td className="dim nowrap">{fmtDate(d.deleted_at)}</td>
                     <td>{personName(d.deleted_by_name) || '—'}</td>
                     <td className="dim" style={{ maxWidth: 320 }}>{d.reason || '—'}</td>
+                    <td className="row-actions"><button className="btn small ghost" onClick={() => setShowing(d.id)}>Show copy</button></td>
                   </tr>
                 ))}
               </tbody>
@@ -196,6 +216,7 @@ function DeletedRecords() {
           </div>
         )}
       </div>
+      {showing && <DeletedCopy id={showing} onClose={() => setShowing(null)} />}
     </section>
   );
 }

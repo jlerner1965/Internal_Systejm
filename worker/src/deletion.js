@@ -14,9 +14,11 @@
 //
 // Records that point at a deleted one are kept and let go of it: an invoice
 // raised from a deleted order, a task about a deleted sample, a document
-// filed against a deleted invoice. Its discussion goes with it. Numbers are
-// never reused: invoices, samples and expenses already come from a counter,
-// and orders and shipments now do too (services.js).
+// filed against a deleted sample. A deleted invoice's PDF goes void with it
+// (and keeps its place in the register), as when an invoice is voided. Its
+// discussion goes with it. Numbers are never reused: invoices, samples and
+// expenses already come from a counter, orders and shipments now do too
+// (services.js), and a deletion holds its counter past the deleted number.
 import { get, all, batch, currentEnv, blobBytes } from './db.js';
 import { ApiError } from './services.js';
 
@@ -30,19 +32,34 @@ export const KINDS = {
 };
 
 // A file kept in a database row goes to R2 before the row goes; the copy's
-// key is what the log keeps in place of the bytes.
-async function keepBytes(prefix, rows) {
+// key is what the log keeps in place of the bytes. The rows come without
+// their bytes, which are read one file at a time (a sample can hold several
+// scans, and D1 hands bytes back as a long list of numbers).
+async function keepBytes(prefix, table, rows) {
   const out = [];
   if (!rows.length) return out;
   const store = currentEnv().VAULT;
   if (!store) throw new ApiError(503, 'Not deleted: file storage (the VAULT R2 binding) is missing, and its files would be lost');
-  for (const { data, ...row } of rows) {
+  for (const row of rows) {
+    const { data } = await get(`SELECT data FROM ${table} WHERE id = ?`, row.id);
     const key = `deleted/${prefix}/${row.id}-${String(row.filename || 'file').replace(/[^\w.-]+/g, '_')}`;
     await store.put(key, blobBytes(data), { httpMetadata: { contentType: row.mime || 'application/octet-stream' } });
     out.push({ ...row, data_r2_key: key });
   }
   return out;
 }
+
+// The number a deleted record had, so the counter can be held past it: a
+// counter row for its year may not exist yet (orders and shipments had none
+// before), and one made later would start from the highest number left.
+const NUMBERED = {
+  order: (r) => { const m = /^ORD-(\d{4})-(\d+)$/.exec(r.order_number || ''); return m && { key: 'order', year: Number(m[1]), seq: Number(m[2]) }; },
+  shipment: (r) => { const m = /^SHP-(\d{4})-(\d+)$/.exec(r.shipment_number || ''); return m && { key: 'shipment', year: Number(m[1]), seq: Number(m[2]) }; },
+  invoice: (r) => { const m = /^INV-(\d{4})-(\d+)$/.exec(r.invoice_number || ''); return m && { key: 'invoice', year: Number(m[1]), seq: Number(m[2]) }; },
+  sample: (r) => { const m = /^SMP-(.+)-(\d+)$/.exec(r.sample_no || ''); return m && r.site_code === m[1] && { key: `sample:${m[1]}`, year: 0, seq: Number(m[2]) }; },
+};
+const HOLD_NUMBER_SQL = `INSERT INTO doc_sequences (doc_type, year, next_seq) VALUES (?, ?, ?)
+  ON CONFLICT (doc_type, year) DO UPDATE SET next_seq = MAX(next_seq, excluded.next_seq)`;
 
 // The discussion, tasks and inbox lines about a record, and what happens to
 // each: comments and inbox lines go with it; tasks stay and let go of it.
@@ -73,13 +90,13 @@ async function linkedDocuments(linkedType, id) {
 const PLANS = {
   async sample(id) {
     const [docs, followups] = await Promise.all([
-      all('SELECT * FROM sample_documents WHERE sample_id = ?', id),
+      all('SELECT id, sample_id, doc_type, filename, mime, size, uploaded_by, created_at FROM sample_documents WHERE sample_id = ?', id),
       all('SELECT * FROM sample_followups WHERE sample_id = ?', id),
     ]);
     const hub = await hubOf('sample', id);
     const filed = await linkedDocuments('sample', id);
     return {
-      rows: { sample_documents: await keepBytes('sample-documents', docs), sample_followups: followups, documents_unlinked: filed.rows, ...hub.rows },
+      rows: { sample_documents: await keepBytes('sample-documents', 'sample_documents', docs), sample_followups: followups, documents_unlinked: filed.rows, ...hub.rows },
       // Its COAs and follow-ups go with it (ON DELETE CASCADE).
       writes: [...hub.writes, ...filed.writes, { sql: 'DELETE FROM samples WHERE id = ?', params: [id] }],
     };
@@ -107,19 +124,30 @@ const PLANS = {
     return { rows: {}, writes: [{ sql: 'DELETE FROM shipments WHERE id = ?', params: [id] }] };
   },
 
-  async invoice(id) {
-    const [items, payments, attached] = await Promise.all([
+  async invoice(id, record, userId) {
+    const [items, payments, attached, docs] = await Promise.all([
       all('SELECT * FROM invoice_items WHERE invoice_id = ?', id),
       all('SELECT * FROM payments WHERE invoice_id = ?', id),
-      all(`SELECT * FROM attachments WHERE parent_type = 'invoice' AND parent_id = ?`, id),
+      all(`SELECT id, parent_type, parent_id, filename, mime, size, uploaded_by, created_at FROM attachments WHERE parent_type = 'invoice' AND parent_id = ?`, id),
+      all(`SELECT id, doc_type, doc_number, title, status FROM documents WHERE linked_type = 'invoice' AND linked_id = ?`, id),
     ]);
     const hub = await hubOf('invoice', id);
-    const filed = await linkedDocuments('invoice', id);
-    const writes = [...hub.writes, ...filed.writes];
+    // Its PDF goes void, as when an invoice is voided (DATA-4): it cannot be
+    // emailed or issued for an invoice that no longer exists, and a quote it
+    // was raised from can be raised again. It keeps its place, and its link,
+    // in the register.
+    const writes = [...hub.writes];
+    if (docs.some((d) => d.doc_type === 'invoice' && d.status !== 'void')) {
+      writes.push({
+        sql: `UPDATE documents SET status = 'void', voided_at = datetime('now'), voided_by = ?, void_reason = ?
+               WHERE doc_type = 'invoice' AND linked_type = 'invoice' AND linked_id = ? AND status != 'void'`,
+        params: [userId ?? null, `Invoice ${record.invoice_number} deleted`, id],
+      });
+    }
     if (attached.length) writes.push({ sql: `DELETE FROM attachments WHERE parent_type = 'invoice' AND parent_id = ?`, params: [id] });
     writes.push({ sql: 'DELETE FROM invoices WHERE id = ?', params: [id] }); // its items and payments cascade
     return {
-      rows: { invoice_items: items, payments, attachments: await keepBytes('invoice-attachments', attached), documents_unlinked: filed.rows, ...hub.rows },
+      rows: { invoice_items: items, payments, attachments: await keepBytes('invoice-attachments', 'attachments', attached), documents: docs, ...hub.rows },
       writes,
     };
   },
@@ -164,17 +192,27 @@ export async function remove(kind, id, userId, reason) {
   if (!k) throw new ApiError(400, 'Nothing of that kind can be deleted');
   const record = await get(`SELECT * FROM ${k.table} WHERE id = ?`, id);
   if (!record) throw new ApiError(404, `That ${k.noun} is not there (deleted already?)`);
-  const plan = await PLANS[kind](id);
+  const plan = await PLANS[kind](id, record, userId);
   const label = record[k.label] || record.title || `${k.noun} ${id}`;
   const snapshot = JSON.stringify({ [k.table]: record, ...Object.fromEntries(Object.entries(plan.rows).filter(([, v]) => v.length)) });
+  const number = NUMBERED[kind]?.(record);
+  const why = typeof reason === 'string' ? reason.trim().slice(0, 500) || null : null;
   const [logged] = await batch([
     {
       sql: `INSERT INTO deleted_records (kind, record_id, label, status, reason, snapshot, deleted_by) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      params: [kind, id, label, record.status ?? null, reason ? String(reason).trim().slice(0, 500) || null : null, snapshot, userId ?? null],
+      params: [kind, id, label, record.status ?? null, why, snapshot, userId ?? null],
     },
+    ...(number ? [{ sql: HOLD_NUMBER_SQL, params: [number.key, number.year, number.seq + 1] }] : []),
     ...plan.writes,
   ]);
   return { id: logged?.meta?.last_row_id ?? null, label };
+}
+
+/** One entry with its copy, for an admin putting something back. */
+export async function entry(id) {
+  const row = await get(`SELECT d.*, u.full_name AS deleted_by_name FROM deleted_records d LEFT JOIN users u ON u.id = d.deleted_by WHERE d.id = ?`, id);
+  if (!row) throw new ApiError(404, 'Not found');
+  return { ...row, snapshot: JSON.parse(row.snapshot) };
 }
 
 /** The log, newest first, without the snapshots (they can be large). */

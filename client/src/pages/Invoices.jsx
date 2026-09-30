@@ -224,7 +224,7 @@ function InvoiceDetail({ invoiceId, onClose, onChanged }) {
         <div className="delete-row">
           <DeleteRecord
             inline path={`/invoices/${inv.id}`} label={inv.invoice_number}
-            what={`The invoice, whatever its status (${inv.status}), with its lines${inv.payments.length ? `, its ${inv.payments.length} recorded payment${inv.payments.length === 1 ? '' : 's'}` : ''} and attached files. Its PDF stays in Documents. To take it off the books but keep the record, use Void instead.`}
+            what={`The invoice, whatever its status (${inv.status}), with its lines${inv.payments.length ? `, its ${inv.payments.length} recorded payment${inv.payments.length === 1 ? '' : 's'}` : ''} and attached files. Its PDF goes void. To take it off the books but keep the record, use Void instead.`}
             onDeleted={() => { onChanged(); onClose(); }}
           />
         </div>

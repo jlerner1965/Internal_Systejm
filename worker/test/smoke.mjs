@@ -3639,7 +3639,8 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   assert.ok(paid, 'an invoice with a payment');
   const scan = Buffer.from('%PDF-1.4 a scanned remittance');
   const scanId = raw.prepare(`INSERT INTO attachments (parent_type, parent_id, filename, mime, size, data, uploaded_by) VALUES ('invoice', ?, 'remittance.pdf', 'application/pdf', ?, ?, ?)`).run(paid.id, scan.length, scan, shaneId).lastInsertRowid;
-  const itsPdf = one(`SELECT id FROM documents WHERE linked_type = 'invoice' AND linked_id = ? LIMIT 1`, paid.id);
+  const brandVersion = one('SELECT MAX(version) AS v FROM brand_config').v;
+  const itsPdf = { id: raw.prepare(`INSERT INTO documents (doc_type, title, linked_type, linked_id, brand_version, status, created_by) VALUES ('invoice', 'Its PDF', 'invoice', ?, ?, 'issued', ?)`).run(paid.id, brandVersion, shaneId).lastInsertRowid };
   raw.prepare(`INSERT INTO comments (entity_type, entity_id, author_id, body) VALUES ('invoice', ?, ?, 'Paid by wire')`).run(paid.id, shaneId);
   const paymentCount = count('SELECT COUNT(*) c FROM payments WHERE invoice_id = ?', paid.id);
   const invoiceGone = await del(`/api/invoices/${paid.id}`, adminC, 'Test invoice');
@@ -3652,9 +3653,9 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   assert.equal(invoiceCopy.payments.length, paymentCount);
   assert.deepEqual(objects.get(invoiceCopy.attachments.find((a) => a.id === Number(scanId)).data_r2_key).bytes, scan);
   assert.equal(invoiceCopy.comments[0].body, 'Paid by wire');
-  if (itsPdf) {
-    assert.deepEqual({ ...one('SELECT linked_type, linked_id FROM documents WHERE id = ?', itsPdf.id) }, { linked_type: null, linked_id: null }, 'its PDF stays in Documents');
-  }
+  assert.deepEqual({ ...one('SELECT status, void_reason, linked_type, linked_id FROM documents WHERE id = ?', itsPdf.id) },
+    { status: 'void', void_reason: `Invoice ${paid.invoice_number} deleted`, linked_type: 'invoice', linked_id: paid.id },
+    'its PDF goes void, as with a voided invoice, and keeps its place');
   const { nextInvoiceNumber } = await import(path.join(workerDir, 'src/services.js'));
   const { runWithEnv } = await import(path.join(workerDir, 'src/db.js'));
   const nextInvoice = await runWithEnv(env, () => nextInvoiceNumber(paid.issue_date));
@@ -3684,13 +3685,35 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   assert.deepEqual(fileCopy.document_files.map((f) => f.r2_key), fileKeys, 'the log says where its files are');
   for (const k of fileKeys) assert.ok(objects.has(k), 'and they are still there');
 
-  // The list, for an admin only.
+  // A number is never handed out again, even where no counter had been kept
+  // for its year: the deletion holds the counter past it.
+  raw.prepare(`INSERT INTO orders (order_number, customer_id, warehouse_id, status, order_date) VALUES ('ORD-2034-0005', ?, ?, 'confirmed', '2034-02-01')`).run(geo.id, plant.id);
+  raw.prepare(`INSERT INTO shipments (shipment_number, destination, status, scheduled_date) VALUES ('SHP-2034-0003', 'Houston', 'in_transit', '2034-02-02')`).run();
+  assert.equal(count(`SELECT COUNT(*) c FROM doc_sequences WHERE doc_type IN ('order', 'shipment') AND year = 2034`), 0);
+  assert.equal((await del(`/api/orders/${one(`SELECT id FROM orders WHERE order_number = 'ORD-2034-0005'`).id}`, adminC)).status, 200);
+  assert.equal((await del(`/api/shipments/${one(`SELECT id FROM shipments WHERE shipment_number = 'SHP-2034-0003'`).id}`, adminC)).status, 200);
+  const { nextOrderNumber, nextShipmentNumber } = await import(path.join(workerDir, 'src/services.js'));
+  assert.equal(await runWithEnv(env, () => nextOrderNumber('2034-03-01')), 'ORD-2034-0006');
+  assert.equal(await runWithEnv(env, () => nextShipmentNumber('2034-03-01')), 'SHP-2034-0004');
+  const lastSample = one(`SELECT id, sample_no, site_code FROM samples ORDER BY id DESC LIMIT 1`);
+  raw.prepare(`DELETE FROM doc_sequences WHERE doc_type = ?`).run(`sample:${lastSample.site_code}`);
+  assert.equal((await del(`/api/samples/${lastSample.id}`, adminC, { not: 'a string' })).status, 200);
+  assert.equal(logOf('sample', lastSample.id).reason, null, 'a reason that is not text is not kept');
+  const { nextSampleNumber } = await import(path.join(workerDir, 'src/services.js'));
+  assert.notEqual(await runWithEnv(env, () => nextSampleNumber(lastSample.site_code)), lastSample.sample_no, 'nor a sample’s');
+
+  // The list, for an admin only, and one entry with its copy.
   assert.equal((await call('GET', '/api/deleted', { cookie: shane })).status, 403);
   const list = await call('GET', '/api/deleted', { cookie: adminC });
   assert.equal(list.status, 200);
-  assert.deepEqual(list.data.slice(0, 2).map((d) => d.kind), ['document', 'document']);
+  assert.deepEqual(list.data.map((d) => d.id), [...list.data.map((d) => d.id)].sort((a, b) => b - a), 'newest first');
+  assert.equal(list.data[0].kind, 'sample');
   assert.ok(list.data.every((d) => !('snapshot' in d)), 'the list, without the copies');
   assert.ok(list.data.find((d) => d.kind === 'sample' && d.reason === 'Entered twice' && d.deleted_by_name));
+  const oneEntry = await call('GET', `/api/deleted/${list.data.find((d) => d.reason === 'Entered twice').id}`, { cookie: adminC });
+  assert.equal(oneEntry.status, 200);
+  assert.equal(oneEntry.data.snapshot.samples.sample_no, shipped.sample_no);
+  assert.equal((await call('GET', `/api/deleted/${list.data[0].id}`, { cookie: shane })).status, 403);
 }
 
 // ---- Backup: every table, in an order that restores -------------------------

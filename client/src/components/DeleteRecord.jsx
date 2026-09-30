@@ -3,24 +3,28 @@
 // cancelled order, a scheduled or cancelled shipment). Always asked twice,
 // with room for why. The server keeps a copy of the record and everything
 // that went with it (Users & Access → Deleted records), so a mistake can be
-// put back by hand; its number is never given again.
+// put back by hand; no number is ever given out twice.
 //
 // Inside another window (a sample, an order, an invoice) the question opens
-// in place rather than as a second window on top.
-import { useState } from 'react';
+// in place rather than as a second window on top; from a list row, as a
+// window drawn over the page (not inside the row, which would give it the
+// row's styles).
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api } from '../api.js';
 import { Modal, Field } from './ui.jsx';
 
-function Ask({ label, what, reason, setReason, error, busy }) {
+function Ask({ what, reason, setReason, error, busy, inputRef, onEnter }) {
   return (
     <>
       <p className="delete-what">{what}</p>
       <p className="form-note">
         A copy is kept under <strong>Users &amp; Access → Deleted records</strong>, so it can be put back by hand if this was a mistake.
-        {' '}{label} is not used again.
+        No number is ever given out twice.
       </p>
       <Field label="Why" hint="Optional — kept with the copy">
-        <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} disabled={busy} placeholder="Entered twice" />
+        <input ref={inputRef} className="input" value={reason} onChange={(e) => setReason(e.target.value)} disabled={busy}
+          placeholder="e.g. entered twice" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter(); } }} />
       </Field>
       {error && <div className="form-error">{error}</div>}
     </>
@@ -32,8 +36,19 @@ export function DeleteRecord({ path, label, what, onDeleted, small = false, inli
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    inputRef.current?.focus();
+    if (!inline) return undefined; // the window has its own Escape
+    const onKey = (e) => { if (e.key === 'Escape' && !busy) { e.stopPropagation(); setOpen(false); } };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [open, inline, busy]);
 
   const go = async () => {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -53,6 +68,7 @@ export function DeleteRecord({ path, label, what, onDeleted, small = false, inli
       <button type="button" className="btn danger" onClick={go} disabled={busy}>{busy ? 'Deleting…' : `Delete ${label}`}</button>
     </>
   );
+  const ask = <Ask what={what} reason={reason} setReason={setReason} error={error} busy={busy} inputRef={inputRef} onEnter={go} />;
 
   if (!open) {
     return <button type="button" className={`btn ${small ? 'small ' : ''}danger`} onClick={() => setOpen(true)}>Delete</button>;
@@ -61,14 +77,15 @@ export function DeleteRecord({ path, label, what, onDeleted, small = false, inli
     return (
       <div className="delete-inline" role="group" aria-label={`Delete ${label}?`}>
         <strong>Delete {label}?</strong>
-        <Ask label={label} what={what} reason={reason} setReason={setReason} error={error} busy={busy} />
+        {ask}
         <div className="delete-inline-foot">{buttons}</div>
       </div>
     );
   }
   return (
-    <Modal title={`Delete ${label}?`} onClose={close} footer={buttons}>
-      <Ask label={label} what={what} reason={reason} setReason={setReason} error={error} busy={busy} />
-    </Modal>
+    <>
+      <button type="button" className={`btn ${small ? 'small ' : ''}danger`} disabled>Delete</button>
+      {createPortal(<Modal title={`Delete ${label}?`} onClose={close} footer={buttons}>{ask}</Modal>, document.body)}
+    </>
   );
 }

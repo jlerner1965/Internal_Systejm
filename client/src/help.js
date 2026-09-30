@@ -231,8 +231,8 @@ export const GUIDES = [
       'Managers: **Export → QB invoices CSV** and **QB payments CSV** are the files for the bookkeeper.',
     ],
     rules: [
-      'Admins can **Delete** an invoice outright, payments included: a copy is kept under Users & Access → Deleted records, its PDF stays in Documents, and its number is not used again. To keep the record but take it off the books, **Void** it instead.',
-      'An invoice is never deleted. A wrong one is voided (**Void** on the invoice, before any payment is recorded): it keeps its number, which is never used again, and its PDF is voided with it — nothing can be generated or emailed for it. Raise a new one.',
+      'Admins can **Delete** an invoice outright, payments included: a copy is kept under Users & Access → Deleted records, its PDF goes void (as when an invoice is voided), and its number is not used again. To keep the record but take it off the books, **Void** it instead.',
+      'A wrong invoice is voided (**Void** on the invoice, before any payment is recorded): it keeps its number, which is never used again, and its PDF is voided with it — nothing can be generated or emailed for it. Raise a new one. Only an admin can delete one outright (below).',
       'Money is kept to the cent: each line is rounded to the cent, the total is their sum, and an invoice is paid once its payments cover that (half a cent either way is settled). An invoice must come to more than $0.',
       'Files on an invoice — **Attach photo / PDF** — are a manager’s to add; staff attach receipts to their own expenses.',
     ],
@@ -268,7 +268,7 @@ export const GUIDES = [
     ],
     rules: [
       'Admins can **Delete** any document, whatever its status: a copy of it, and of where its files are kept, goes under Users & Access → Deleted records.',
-      'Documents are never deleted. A wrong one is voided (by a manager, with a reason) and stays in the list, struck through.',
+      'A wrong document is voided (by a manager, with a reason) and stays in the list, struck through. Only an admin can delete one outright (below).',
       'A number is given when a document is issued, so abandoned drafts leave no gaps.',
       'A quote or invoice is signed off by a manager before it goes out.',
     ],
@@ -419,7 +419,7 @@ export const GUIDES = [
       '**Download backup** makes a copy right now — before a big change, say.',
     ],
     rules: [
-      '**Deleted records** lists what admins deleted — samples, orders, shipments, invoices, quotes and documents — with when, who and why. Each has a full copy in the database and the backups, so it can be put back by hand.',
+      '**Deleted records** lists every deleted sample, order, shipment, invoice, quote and document (an admin’s, and a manager’s draft order or scheduled shipment) with when, who and why. **Show copy** opens the full copy kept in the database and the backups, so it can be put back by hand.',
       'Since 30 Sep 2026 a backup never holds the keys for outside services (mail, Google, the website form) or anyone’s real password (the nightly copies from before then still do, until they age out): after a restore the keys are set again on their pages, one admin is let back in by hand (the restore guide says how), and that admin resets everyone else’s password here.',
       'If the latest whole nightly backup is more than two days old, or a night is missing a part, the page says so. Download one by hand and tell whoever looks after the system.',
     ],
@@ -458,7 +458,7 @@ export const GLOSSARY = [
   ['Draft', 'Saved but not yet logged (spend) or not yet issued (a document).'],
   ['Engagement rate', 'The share of website visits in which someone actually engaged: stayed at least 10 seconds, viewed a second page, or did a key event.'],
   ['Impressions', 'How many times an ad was shown (“Impr.” in Google Ads).'],
-  ['Issued', 'Official: numbered, approved and filed. An issued document is voided, never edited or deleted.'],
+  ['Issued', 'Official: numbered, approved and filed. An issued document is voided, never edited; only an admin can delete one, and a copy is kept.'],
   ['Key event', 'Something on the website Google Analytics counts as a result, such as sending the contact form. Google used to call these conversions.'],
   ['Going cold', 'An open lead with no call, email or note for two weeks and no next step planned. Its owner is reminded.'],
   ['Lead score', 'How close a lead is to buying, out of 100, from what is on its record — hot from 60, warm from 35. Each company shows the points behind it.'],

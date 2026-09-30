@@ -8,3 +8,6 @@ import * as deletion from '../deletion.js';
 export const router = new Hono();
 
 router.get('/', requireRole('admin'), async (c) => c.json(await deletion.recent()));
+
+// One, with its copy.
+router.get('/:id{[0-9]+}', requireRole('admin'), async (c) => c.json(await deletion.entry(Number(c.req.param('id')))));
