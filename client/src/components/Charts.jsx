@@ -43,7 +43,7 @@ export function ColumnChart({ data, fmt = fmtNum, what, ariaLabel, xKey = 'month
   const plotW = Math.max(width - pad.left - pad.right, 60);
   const plotH = height - pad.top - pad.bottom;
   const max = Math.max(...data.map((d) => d.quantity), 1);
-  const step = whole ? Math.max(1, niceStep(max / 4)) : niceStep(max / 4);
+  const step = whole ? Math.max(1, Math.ceil(niceStep(max / 4))) : niceStep(max / 4);
   const yMax = step * 4;
   const ticks = [0, 1, 2, 3, 4].map((i) => i * step);
   const band = plotW / data.length;

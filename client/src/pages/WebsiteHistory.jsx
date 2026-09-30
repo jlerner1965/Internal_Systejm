@@ -84,15 +84,27 @@ function Tile({ label, value, sub, children }) {
     <div className="stat">
       <div className="label">{label}</div>
       <div className="value">{value}</div>
-      <div className="sub">{children || sub}</div>
+      {sub && <div className="sub">{sub}</div>}
+      {children && <div className="sub">{children}</div>}
     </div>
   );
+}
+
+// A score's change in whole points ("▲ +3 vs 30 days ago"): up is better.
+function ScoreDelta({ now, before, vs, good = 'up' }) {
+  if (now == null || before == null) return null;
+  const diff = now - before;
+  if (!diff) return <span className="delta muted">no change vs {vs}</span>;
+  const kind = (diff > 0) === (good === 'up') ? 'ok' : 'danger';
+  return <span className={`delta ${kind}`}>{diff > 0 ? '▲ +' : '▼ −'}{Math.abs(diff)} vs {vs}</span>;
 }
 
 function NoteForm({ initial, onClose, onSaved }) {
   const isNew = !initial.id;
   const [form, setForm] = useState({
-    day: initial.at ? localDate(initial.at) : todayISO(), title: initial.title || '', detail: initial.detail || '', path: initial.path || '',
+    // A note's date is stored as the day chosen (at noon in California), so it
+    // is read back as that day wherever the reader is.
+    day: initial.at ? String(initial.at).slice(0, 10) : todayISO(), title: initial.title || '', detail: initial.detail || '', path: initial.path || '',
   });
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -169,7 +181,7 @@ function RepoCard({ repo, onChange }) {
       <div className="card-title"><span className="card-title-main"><Icon name="key" size={15} />The website’s repository</span><span className="hint">optional</span></div>
       <div className="card-body">
         <p className="form-note">
-          The history already holds every pull request merged on <strong>{repo.name}</strong> up to 30 Sep 2026. To add new ones each night,
+          The history already holds every pull request merged on <strong>{repo.name}</strong> up to 29 Sep 2026. To add new ones each night,
           set a GitHub fine-grained token that can only read that one repository (Pull requests: read-only; nothing else).
           {repo.connected === 'server' && ' A token is set on the server.'}
           {repo.connected === 'app' && ' A token is set.'}
@@ -316,10 +328,10 @@ export default function WebsiteHistory() {
       {data && (
         <div className="stat-grid">
           <Tile label="Site score" value={latest ? `${latest.score}` : '—'} sub={latest ? `out of 100 · checked ${timeAgo(latest.checked_at)}` : 'after the first nightly check'}>
-            {latest && monthAgo && monthAgo !== latest ? <Delta now={latest.score} before={monthAgo.score} vs={vsMonth} points /> : null}
+            {latest && monthAgo && monthAgo !== latest ? <ScoreDelta now={latest.score} before={monthAgo.score} vs={vsMonth} /> : null}
           </Tile>
           <Tile label="Things to fix" value={latest ? fmtCountShort(latest.issues) : '—'} sub={latest ? `across ${latest.pages} pages` : ''}>
-            {latest && monthAgo && monthAgo !== latest ? <Delta now={latest.issues} before={monthAgo.issues} vs={vsMonth} good="down" /> : null}
+            {latest && monthAgo && monthAgo !== latest ? <ScoreDelta now={latest.issues} before={monthAgo.issues} vs={vsMonth} good="down" /> : null}
           </Tile>
           <Tile label="Changes made, last 30 days" value={fmtCountShort(madeIn(last30, tomorrow))}>
             <Delta now={madeIn(last30, tomorrow)} before={madeIn(prev30, last30)} vs="the 30 days before" good="neutral" />
@@ -474,7 +486,10 @@ export default function WebsiteHistory() {
                       {p.title && <div className="cell-sub">{p.title}</div>}
                     </td>
                     <td className="num"><Badge kind={scoreKind(p.score)}>{p.score ?? '—'}</Badge></td>
-                    <td className="site-page-issues">{p.issues.length ? p.issues.map((c) => labels[c] || c).join(' · ') : <span className="dim">—</span>}</td>
+                    <td className="site-page-issues">
+                      {p.status !== 200 && <Badge kind="danger">{labels.not_ok || 'Did not load'}{p.status ? ` (${p.status})` : ''}</Badge>}{' '}
+                      {p.issues.length ? p.issues.map((c) => labels[c] || c).join(' · ') : p.status === 200 && <span className="dim">—</span>}
+                    </td>
                     <td className="num">{p.words ?? '—'}</td>
                     <td className="nowrap">{p.changed_at ? fmtDate(p.changed_at) : <span className="dim">—</span>}</td>
                   </tr>

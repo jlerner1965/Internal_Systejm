@@ -123,8 +123,10 @@ const PAGES_SQL = `
     words = CASE WHEN excluded.status = 200 THEN excluded.words ELSE site_pages.words END,
     text_hash = CASE WHEN excluded.status = 200 THEN excluded.text_hash ELSE site_pages.text_hash END,
     bytes = COALESCE(excluded.bytes, site_pages.bytes), ms = COALESCE(excluded.ms, site_pages.ms),
-    score = excluded.score, issues = excluded.issues,
-    changed_at = CASE WHEN excluded.status = 200 AND site_pages.text_hash IS NOT excluded.text_hash THEN excluded.last_seen ELSE site_pages.changed_at END`;
+    score = excluded.score,
+    issues = CASE WHEN excluded.status = 200 THEN excluded.issues ELSE site_pages.issues END,
+    changed_at = CASE WHEN excluded.status = 200 AND site_pages.text_hash IS NOT NULL AND site_pages.text_hash IS NOT excluded.text_hash
+                      THEN excluded.last_seen ELSE site_pages.changed_at END`;
 const PAGES_GONE_SQL = `UPDATE site_pages SET gone_at = ?1 WHERE gone_at IS NULL AND path NOT IN (SELECT value FROM json_each(?2))`;
 const CHANGES_SQL = `
   INSERT INTO site_changes (at, source, kind, path, title, detail, ref, url)
@@ -152,8 +154,10 @@ export async function recordPages(results, files, { complete, now = sqlNow() } =
   };
   const titles = count('title');
   const descriptions = count('description');
+  // A page that did not load scores 0 and counts as "Did not load"; what it
+  // was missing when it last loaded is kept for when it is back.
   const pages = results.map((r) => {
-    if (!r.facts) return { path: r.path, status: r.status || 0, ms: r.ms ?? null, bytes: null, issues: ['not_ok'], score: 0 };
+    if (!r.facts) return { path: r.path, status: r.status || 0, ms: r.ms ?? null, bytes: null, issues: [], score: 0 };
     const issues = issuesOf(r.facts, r);
     if (r.facts.title && titles.get(r.facts.title) > 1) issues.push('duplicate_title');
     if (r.facts.description && descriptions.get(r.facts.description) > 1) issues.push('duplicate_description');
@@ -161,8 +165,8 @@ export async function recordPages(results, files, { complete, now = sqlNow() } =
   });
   const score = pages.length ? Math.round(pages.reduce((s, p) => s + p.score, 0) / pages.length) : null;
   const byIssue = {};
-  for (const p of pages) for (const c of p.issues) byIssue[c] = (byIssue[c] || 0) + 1;
-  const issueCount = pages.reduce((s, p) => s + p.issues.length, 0);
+  for (const p of pages) for (const c of p.status === 200 ? p.issues : ['not_ok']) byIssue[c] = (byIssue[c] || 0) + 1;
+  const issueCount = Object.values(byIssue).reduce((s, n) => s + n, 0);
 
   const changes = [];
   const add = (kind, title, detail = null, path = null) => changes.push({ at: now, source: 'check', kind, path, title, detail, ref: null, url: null });
@@ -176,17 +180,26 @@ export async function recordPages(results, files, { complete, now = sqlNow() } =
         add(had ? 'page_back' : 'page_added', `${had ? 'Page back' : 'New page'}: ${p.path}`, p.title ? quoted(p.title) : null, p.path);
         continue;
       }
-      if (p.status === 200 && had.status === 200) {
-        if (p.title !== had.title) add('title', `Title changed on ${p.path}`, `${quoted(had.title)} → ${quoted(p.title)}`, p.path);
-        if (p.description !== had.description) add('description', `Description changed on ${p.path}`, `${quoted(had.description)} → ${quoted(p.description)}`, p.path);
-        if (p.h1 !== had.h1) add('h1', `Main heading changed on ${p.path}`, `${quoted(had.h1)} → ${quoted(p.h1)}`, p.path);
-        if (had.text_hash && p.text_hash !== had.text_hash) {
-          const d = (p.words || 0) - (had.words || 0);
-          add('content', `Content changed on ${p.path}`, `${had.words ?? 0} → ${p.words} words${d ? ` (${d > 0 ? '+' : ''}${d})` : ''}`, p.path);
-        }
+      const wasUp = had.status === 200;
+      if (p.status !== 200) {
+        // Said once, when it stops loading; what it says is compared when it is back.
+        if (wasUp) add('issue', `New on ${p.path}: ${issueLabel('not_ok')}`, p.status ? `It answered ${p.status}` : 'No answer', p.path);
+        continue;
       }
-      const was = new Set(parse(had.issues, []));
-      const is = new Set(p.issues);
+      if (!wasUp) add('fixed', `Fixed on ${p.path}: ${issueLabel('not_ok')}`, null, p.path);
+      // Against what it said when it last loaded (kept through nights it did not).
+      if (!had.text_hash) continue;
+      if (p.title !== had.title) add('title', `Title changed on ${p.path}`, `${quoted(had.title)} → ${quoted(p.title)}`, p.path);
+      if (p.description !== had.description) add('description', `Description changed on ${p.path}`, `${quoted(had.description)} → ${quoted(p.description)}`, p.path);
+      if (p.h1 !== had.h1) add('h1', `Main heading changed on ${p.path}`, `${quoted(had.h1)} → ${quoted(p.h1)}`, p.path);
+      if (p.text_hash !== had.text_hash) {
+        const d = (p.words || 0) - (had.words || 0);
+        add('content', `Content changed on ${p.path}`, `${had.words ?? 0} → ${p.words} words${d ? ` (${d > 0 ? '+' : ''}${d})` : ''}`, p.path);
+      }
+      // A slow answer one night is the network as often as the page: it
+      // counts in the score, not in the history.
+      const was = new Set(parse(had.issues, []).filter((c) => c !== 'slow' && c !== 'not_ok'));
+      const is = new Set(p.issues.filter((c) => c !== 'slow'));
       const fixed = [...was].filter((c) => !is.has(c));
       const fresh = [...is].filter((c) => !was.has(c));
       if (fixed.length) add('fixed', `Fixed on ${p.path}: ${listed(fixed.map(issueLabel), 3)}`, null, p.path);
@@ -234,32 +247,44 @@ const plain = (md) => String(md || '')
 /**
  * New merged pull requests on the website's repository, when a read-only
  * token is set (Marketing → Website history). Without one, nothing is asked.
+ * Pull requests come most recently updated first, a hundred a page: pages are
+ * read until one reaches back past the newest already in the history (at most
+ * ten), so a token set weeks later still brings everything since.
  */
 export async function syncRepo() {
   const token = await keys.keyValue(REPO_KEY);
   if (!token) return null;
-  const res = await fetch(`https://api.github.com/repos/${REPO}/pulls?state=closed&sort=updated&direction=desc&per_page=50`, {
-    headers: {
-      Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json',
-      'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'AragoCor-internal-system/1.0',
-    },
-    signal: AbortSignal.timeout(20000),
-  });
-  if (!res.ok) {
-    res.body?.cancel().catch(() => {});
-    throw new Error(`GitHub answered ${res.status}${res.status === 401 ? ': the repository token is not valid any more' : ''}`);
+  const newest = (await get(`SELECT MAX(at) AS at FROM site_changes WHERE source = 'repo' AND kind = 'pr'`))?.at || '';
+  const rows = [];
+  for (let page = 1; page <= 10; page++) {
+    const res = await fetch(`https://api.github.com/repos/${REPO}/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=${page}`, {
+      headers: {
+        Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'AragoCor-internal-system/1.0',
+      },
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!res.ok) {
+      res.body?.cancel().catch(() => {});
+      throw new Error(`GitHub answered ${res.status}${res.status === 401 ? ': the repository token is not valid any more' : ''}`);
+    }
+    const list = await res.json();
+    if (!Array.isArray(list)) throw new Error('GitHub sent something other than a list of pull requests');
+    for (const p of list) {
+      if (!p || !p.merged_at || !p.number) continue;
+      const body = plain(p.body);
+      const url = String(p.html_url || '');
+      rows.push({
+        at: String(p.merged_at).replace('T', ' ').replace(/Z$/, '').slice(0, 19), source: 'repo', kind: 'pr', path: null,
+        title: String(p.title || `Pull request ${p.number}`).slice(0, 200),
+        detail: body ? (body.length > 280 ? `${body.slice(0, 279)}…` : body) : null,
+        ref: `pr:${p.number}`, url: /^https:\/\/github\.com\//.test(url) ? url : null,
+      });
+    }
+    const oldest = list.length ? String(list[list.length - 1].updated_at || '').replace('T', ' ').replace(/Z$/, '') : '';
+    if (list.length < 100 || (newest && oldest && oldest < newest)) break;
   }
-  const merged = (await res.json()).filter((p) => p && p.merged_at && p.number);
-  if (!merged.length) return 0;
-  const rows = merged.map((p) => {
-    const body = plain(p.body);
-    return {
-      at: String(p.merged_at).replace('T', ' ').replace(/Z$/, '').slice(0, 19), source: 'repo', kind: 'pr', path: null,
-      title: String(p.title || `Pull request ${p.number}`).slice(0, 200),
-      detail: body ? (body.length > 280 ? `${body.slice(0, 279)}…` : body) : null,
-      ref: `pr:${p.number}`, url: String(p.html_url || ''),
-    };
-  });
+  if (!rows.length) return 0;
   const [r] = await batch([{ sql: CHANGES_SQL, params: [JSON.stringify(rows)] }]);
   return r?.meta?.changes ?? 0;
 }

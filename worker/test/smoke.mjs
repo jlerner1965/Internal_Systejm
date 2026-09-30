@@ -3256,7 +3256,7 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   const landedAt = (res, url) => { Object.defineProperty(res, 'url', { value: url }); return res; };
   globalThis.fetch = async (url, opts = {}) => {
     const u = new URL(String(url));
-    if (u.host === 'api.github.com' && github) { githubAsked.push({ path: `${u.pathname}${u.search}`, auth: opts.headers?.Authorization }); return github(); }
+    if (u.host === 'api.github.com' && github) { githubAsked.push({ path: `${u.pathname}${u.search}`, auth: opts.headers?.Authorization }); return github(u); }
     if (u.host !== 'site.test' && u.host !== 'www.site.test') { strangers.push(u.href); return new Response('no', { status: 404 }); }
     if (u.pathname === '/sitemap.xml' && sitemapIndex) {
       return new Response(`<?xml version="1.0"?><sitemapindex><sitemap><loc>${SITE}/sitemap-pages.xml</loc></sitemap></sitemapindex>`);
@@ -3444,17 +3444,22 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     assert.deepEqual([row('/assets/contact-droplet.jpg').status, row('/assets/contact-droplet.jpg').error], ['failed', 'the website answered 500']);
     // Back to normal, the data sheet back on its page.
     const whileDown = historyFrom(mark);
-    assert.ok(whileDown.find((c) => c.kind === 'issue' && c.title === 'New on /products: Did not load'));
+    assert.ok(whileDown.find((c) => c.kind === 'issue' && c.title === 'New on /products: Did not load' && c.detail === 'It answered 500'));
+    assert.equal(whileDown.filter((c) => c.path === '/products').length, 1, 'one line: it did not load (not every check it passed before, fixed)');
+    assert.ok(JSON.parse(checkedPages()['/products'].issues).includes('no_title'), 'what it was missing when it last loaded is kept');
     assert.equal(whileDown.find((c) => c.kind === 'page_gone'), undefined, 'nothing is gone when a page did not load');
     assert.deepEqual([checkedPages()['/products'].status, checkedPages()['/products'].score], [500, 0]);
     assert.ok(checkedPages()['/products'].text_hash, 'what the page said is kept');
     delete pageStatus['/products'];
+    pages['/products'] = products(); // changed while it was down
     mark = lastChange();
     delete files.get('/assets/contact-droplet.jpg').status;
     pages['/resources'] = resources();
     await runWithEnv(env, () => morningJob(websiteMod.WEBSITE_HOUR));
     assert.deepEqual(ranWith('website'), { ok: 1, message: '3 pages, 19 files (0 new, 0 changed, 0 gone, 1 back); copied 1; 0 waiting' });
-    assert.ok(historyFrom(mark).find((c) => c.kind === 'fixed' && c.title === 'Fixed on /products: Did not load'));
+    const backUp = historyFrom(mark).filter((c) => c.path === '/products');
+    assert.deepEqual(backUp.map((c) => [c.kind, c.title]), [['fixed', 'Fixed on /products: Did not load'], ['content', 'Content changed on /products']],
+      'back: said once, with what changed while it was down, and nothing else');
     assert.equal(row(TDS).gone_at, null, 'back on the website');
     assert.ok(row(TDS).was_gone_at, 'and when it had gone is kept');
     assert.equal(row('/assets/contact-droplet.jpg').status, 'copied');
@@ -3521,7 +3526,12 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     assert.equal((await call('POST', '/api/website/history/notes', { cookie: andrew, body: { title: ' ' } })).status, 400);
     assert.equal((await call('POST', '/api/website/history/notes', { cookie: andrew, body: { title: 'Soon', day: '2999-01-01' } })).status, 400);
     assert.equal((await call('POST', '/api/website/history/notes', { cookie: andrew, body: { title: 'Odd page', path: '/two words' } })).status, 400);
-    assert.equal((await call('PUT', `/api/website/history/notes/${logged.data.id}`, { cookie: andrew, body: { title: 'New glass page', day: today() } })).status, 200);
+    assert.equal((await call('PUT', `/api/website/history/notes/${logged.data.id}`, { cookie: andrew, body: { title: 'New glass page' } })).status, 200);
+    assert.deepEqual([raw.prepare('SELECT at, detail, path FROM site_changes WHERE id = ?').get(logged.data.id)].map((r) => [r.at, r.detail, r.path])[0],
+      [`${today()} 19:00:00`, 'Glass buyers asked for the batch chemistry', '/industries/glass'], 'what an edit leaves out, the note keeps');
+    const { addDays } = await import(path.join(workerDir, 'src/validate.js'));
+    assert.equal((await call('POST', '/api/website/history/notes', { cookie: andrew, body: { title: 'From further east', day: addDays(today(), 1) } })).status, 201, 'tomorrow in California is today further east');
+    assert.equal((await call('POST', '/api/website/history/notes', { cookie: andrew, body: { title: 'Too soon', day: addDays(today(), 2) } })).status, 400);
     const shanes = await call('POST', '/api/website/history/notes', { cookie: shane, body: { title: 'Home page hero video shortened' } });
     assert.equal((await call('PUT', `/api/website/history/notes/${shanes.data.id}`, { cookie: andrew, body: { title: 'Mine now' } })).status, 403);
     assert.equal((await call('PUT', `/api/website/history/notes/${logged.data.id}`, { cookie: shane, body: { title: 'New glass page, with the data sheet' } })).status, 200);
@@ -3538,20 +3548,26 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     const withRepo = await call('GET', '/api/website/history', { cookie: andrew });
     assert.equal(withRepo.data.repo.connected, 'app');
     assert.ok(!JSON.stringify(withRepo.data).includes(token), 'the token is never sent back');
-    github = () => new Response(JSON.stringify([
-      { number: 201, title: 'Add a glass industry page', body: '## Summary\nA new **glass** page, with [the data sheet](https://example.test/x).', merged_at: '2026-09-29T10:00:00Z', html_url: 'https://github.com/jlerner1965/aragocor-site/pull/201' },
-      { number: 202, title: 'Closed without merging', body: '', merged_at: null, html_url: 'https://github.com/jlerner1965/aragocor-site/pull/202' },
-      { number: 12, title: 'Already in the history', body: '', merged_at: '2026-08-09T04:10:19Z', html_url: 'https://github.com/jlerner1965/aragocor-site/pull/12' },
+    // A hundred a page: a full first page (mostly closed without merging), then
+    // a second that reaches back past what the history has.
+    const recent = '2026-09-30T01:00:00Z';
+    github = (u) => new Response(JSON.stringify(u.searchParams.get('page') === '1' ? [
+      { number: 201, title: 'Add a glass industry page', body: '## Summary\nA new **glass** page, with [the data sheet](https://example.test/x).', merged_at: '2026-09-29T10:00:00Z', updated_at: recent, html_url: 'https://github.com/jlerner1965/aragocor-site/pull/201' },
+      ...Array.from({ length: 99 }, (_, i) => ({ number: 300 + i, title: 'Closed without merging', body: '', merged_at: null, updated_at: recent, html_url: `https://github.com/jlerner1965/aragocor-site/pull/${300 + i}` })),
+    ] : [
+      { number: 203, title: 'Merged on the same day', body: null, merged_at: '2026-09-29T12:00:00Z', updated_at: recent, html_url: 'https://elsewhere.example/pull/203' },
+      { number: 12, title: 'Already in the history', body: '', merged_at: '2026-08-09T04:10:19Z', updated_at: '2026-08-09T04:10:19Z', html_url: 'https://github.com/jlerner1965/aragocor-site/pull/12' },
     ]), { headers: { 'Content-Type': 'application/json' } });
     queries = 0;
     await runWithEnv(env, () => morningJob(websiteMod.WEBSITE_HOUR));
     assert.ok(queries <= QUERY_CAP, `the website check with the repository took ${queries} queries`);
-    assert.match(lastRun('website').message, /; 1 new pull request$/);
+    assert.match(lastRun('website').message, /; 2 new pull requests$/);
+    assert.equal(raw.prepare(`SELECT url FROM site_changes WHERE ref = 'pr:203'`).get().url, null, 'a link anywhere but GitHub is not kept');
     const pr201 = raw.prepare(`SELECT * FROM site_changes WHERE ref = 'pr:201'`).get();
     assert.deepEqual([pr201.source, pr201.at, pr201.title, pr201.detail], ['repo', '2026-09-29 10:00:00', 'Add a glass industry page', 'Summary A new glass page, with the data sheet.']);
     assert.equal(raw.prepare(`SELECT title FROM site_changes WHERE ref = 'pr:12'`).get().title, HISTORY.find((h) => h.ref === 'pr:12').title, 'one already there is left as it was');
-    assert.equal(raw.prepare(`SELECT COUNT(*) c FROM site_changes WHERE ref = 'pr:202'`).get().c, 0, 'only merged ones');
-    assert.deepEqual(githubAsked.map((a) => [a.path, a.auth]), [['/repos/jlerner1965/aragocor-site/pulls', `Bearer ${token}`]].map(([p, a]) => [`${p}?state=closed&sort=updated&direction=desc&per_page=50`, a]));
+    assert.equal(raw.prepare(`SELECT COUNT(*) c FROM site_changes WHERE ref = 'pr:300'`).get().c, 0, 'only merged ones');
+    assert.deepEqual(githubAsked.map((a) => [a.path, a.auth]), [1, 2].map((n) => [`/repos/jlerner1965/aragocor-site/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=${n}`, `Bearer ${token}`]));
     // A token GitHub no longer takes: a failed check that says so, after
     // everything else was recorded.
     github = () => new Response('{"message":"Bad credentials"}', { status: 401 });

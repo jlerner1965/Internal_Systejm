@@ -314,7 +314,7 @@ export const GUIDES = [
     title: 'Website history',
     summary: 'How the company website has changed, how well each page is built (checked every night), and what came after each change: visitors and website enquiries.',
     steps: [
-      'The tiles at the top: the **Site score** (out of 100, the average of every page’s), the **Things to fix** across the pages, the **Changes made** in the last 30 days, and the **Website enquiries** and **Visitors** of the last 30 days against the 30 before.',
+      'The tiles at the top: the **Site score** (out of 100, the average of every page’s), the **Things to fix** across the pages, **Changes made, last 30 days**, and **Website enquiries, last 30 days** and **Visitors, last 30 days**, each against the 30 days before.',
       '**Week by week** sets three charts side by side over the same weeks: changes made, visitors and website enquiries — so a week of work can be read against the weeks after it.',
       '**What changed, and when** is the website’s history, newest first, a day at a time: the changes made (the website’s pull requests, and notes), what the nightly check saw change on the pages, and the audits. **Changes made**, **Found each night** and **Audits** narrow it; search finds any word in it.',
       'A day when something was changed shows visitors and enquiries a week, for the 4 weeks before against the weeks after (up to 4), once a week has passed.',
@@ -324,7 +324,7 @@ export const GUIDES = [
     ],
     rules: [
       'The check runs early each morning with the website files check (Assets → From the website). Each page loses points for what a search engine or a phone would miss: no title or description, one that is cut off in search, no main heading, images with no description, no sharing image, not set up for phones, and so on.',
-      'The history up to 30 Sep 2026 came from the website’s repository. Managers can add a read-only GitHub token under **The website’s repository** so new pull requests are added each night; without one, the nightly check and notes keep the history going.',
+      'The history up to 29 Sep 2026 came from the website’s repository. Managers can add a read-only GitHub token under **The website’s repository** so new pull requests are added each night; without one, the nightly check and notes keep the history going.',
       'Before and after is a guide, not proof: other changes, the season and ads move the numbers too. Visitors need Google Analytics connected (Marketing → Website analytics).',
       'Nothing here changes the website.',
     ],

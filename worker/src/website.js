@@ -180,7 +180,7 @@ export async function crawl(site = siteOrigin(), { onPage } = {}) {
         if (!had.alt && f.alt) had.alt = f.alt;
         files.set(f.path, had);
       }
-      if (onPage) await onPage({ path: pathOf(url), status: 200, ms: Date.now() - started, bytes: html.length, html });
+      if (onPage) await onPage({ path: pathOf(url), status: 200, ms: Date.now() - started, bytes: new TextEncoder().encode(html).length, html });
     } catch (err) {
       failures.set(url, { status: 0, why: `${pathOf(url)}: ${err?.message || err}` });
     }
