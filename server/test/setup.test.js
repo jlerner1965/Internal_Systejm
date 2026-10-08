@@ -217,7 +217,9 @@ test('the Worker’s checks say exactly the same', async () => {
     const items = out.items.filter((i) => !WORKER_ONLY.includes(i.key))
       .map((i) => (i.key === 'website' ? { ...i, detail: i.detail.replace('for over a day', 'for two days') } : i))
       // WP-8 judges backups by the newest night saved whole, and says so.
-      .map((i) => (i.key === 'backups' ? { ...i, detail: i.detail.replace('The latest whole one is', 'The latest is').replace('the first whole night of each month', 'the first of each month') } : i));
+      .map((i) => (i.key === 'backups' ? { ...i, detail: i.detail.replace('The latest whole one is', 'The latest is').replace('the first whole night of each month', 'the first of each month') } : i))
+      // Item 24 switched off mentions and tasks, so the email lines speak of reminders.
+      .map((i) => (['emails', 'my_email'].includes(i.key) ? { ...i, detail: i.detail.replace('reminders, the morning email', 'mentions, tasks, the morning email').replace('so reminders and replies', 'so mentions, tasks and replies') } : i));
     const counted = items.filter((i) => ['essentials', 'team'].includes(i.group));
     const done = counted.filter((i) => i.state === 'done').length;
     return { items, done, total: counted.length, left: counted.length - done };
