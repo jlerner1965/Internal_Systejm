@@ -826,6 +826,45 @@ assert.equal(lockerLinks.find((l) => l.id === rfp.data.id).title, 'RFP tracker 2
 assert.equal(lockerLinks.find((l) => l.id === rfp.data.id).updated_by_name, 'Nick (Finance)');
 assert.equal((await call('DELETE', `/api/locker/links/${rfp.data.id}`, { cookie: andrew })).status, 403);
 
+// Migration 0011 lists the company's domains and links (James, 8 Oct 2026).
+// It runs on a live database the team already uses, so what they typed in
+// first wins: the domain above (GoDaddy, ten days) stays as it is, and a link
+// to an address already there is not added twice, however it was written.
+{
+  const { parseLink } = await import(path.join(workerDir, 'src/validate.js'));
+  const theirs = await call('POST', '/api/locker/links', { cookie: shane, body: {
+    title: 'Our website', url: 'HTTPS://WWW.AragoCorMinerals.com', category: 'Marketing',
+  } });
+  assert.equal(theirs.status, 201, JSON.stringify(theirs.data));
+  const before = raw.prepare('SELECT COUNT(*) c FROM asset_links').get().c;
+  const m11 = fs.readFileSync(path.join(workerDir, 'migrations/0011_domains_and_links.sql'), 'utf8');
+  raw.exec(m11);
+  raw.exec(m11);
+  const listed = Object.fromEntries((await call('GET', '/api/locker/domains', { cookie: andrew })).data.map((d) => [d.domain, d]));
+  assert.deepEqual([listed['aragocorminerals.com'].registrar, listed['aragocorminerals.com'].days_left], ['GoDaddy', 10], 'a domain already listed keeps what the team wrote');
+  const added = ['aragonitesand.com', 'aragonitesoil.com', 'aragonitewater.com', 'aragonitefeed.com', 'aragonitecalcium.com', 'aragoniteglass.com', 'aragoniteplastic.com'];
+  for (const name of added) {
+    const d = listed[name];
+    assert.ok(d, `${name} is listed`);
+    assert.ok(d.registrar && d.dns_host && d.purpose && d.notes, `${name} says where it is and what it does`);
+    assert.match(d.expires_on, /^\d{4}-\d{2}-\d{2}$/);
+    assert.equal(d.auto_renew, 0, 'auto-renew unchecked, so the lapse warning stays on');
+    // The status follows the date whatever day the test runs.
+    assert.equal(d.renewal, d.days_left < 0 ? 'expired' : d.days_left <= 30 ? 'due' : 'ok', name);
+    const again = await call('POST', '/api/locker/domains', { cookie: shane, body: { domain: `https://www.${name.toUpperCase()}/` } });
+    assert.equal(again.status, 409, `${name} is stored as the app stores a domain`);
+  }
+  const links = raw.prepare('SELECT * FROM asset_links').all();
+  assert.equal(links.length, before + 9, 'nine links added once, the website not twice');
+  assert.equal(links.filter((l) => /aragocorminerals\.com\/?$/i.test(l.url)).map((l) => l.title).join(), 'Our website');
+  for (const l of links) {
+    const url = parseLink(l.url);
+    assert.ok(url && url.protocol === 'https:' && !url.username && !url.password, `${l.title}: a plain https link, as the app takes`);
+    assert.ok(l.title && l.category);
+  }
+  assert.equal((await call('GET', '/api/locker/links', { cookie: andrew })).data.length, links.length);
+}
+
 // ---- Marketing --------------------------------------------------------------
 // The rules are the Express side's (server/test/marketing.test.js walks every
 // edge). What the port has to prove: marketing (staff) keeps these records on
