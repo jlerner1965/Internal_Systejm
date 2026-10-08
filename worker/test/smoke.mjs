@@ -922,6 +922,28 @@ assert.equal(adsExpense.status, 201, JSON.stringify(adsExpense.data));
 const adSpend = (await call('GET', '/api/marketing/approved-ad-spend', { cookie: andrew })).data.find((r) => r.month === '2031-10');
 assert.equal(adSpend.approved + adSpend.pending, 300, 'the Google Ads expense counts against October');
 
+// Migration 0013 adds the Q4 Google Search pilot as a planned campaign (James,
+// 8 Oct 2026): the budget is proposed, not approved, so planned, not active;
+// once the team has changed it, running it again changes nothing.
+{
+  const m13 = fs.readFileSync(path.join(workerDir, 'migrations/0013_q4_search_campaign.sql'), 'utf8');
+  raw.exec(m13);
+  raw.exec(m13);
+  const pilotOf = async () => (await call('GET', '/api/marketing/campaigns', { cookie: andrew })).data.filter((x) => x.name === 'Search - Bulk agricultural calcium');
+  const [pilot, ...more] = await pilotOf();
+  assert.ok(pilot && more.length === 0, 'listed once');
+  assert.deepEqual([pilot.status, pilot.monthly_budget, pilot.start_date], ['planned', 300, '2026-10-15']);
+  assert.match(pilot.notes, /Proposed; not yet approved\./, 'the approval wording exactly as given');
+  assert.match(pilot.goal, /Q4 target, all channels: 10/);
+  const kept = await call('PUT', `/api/marketing/campaigns/${pilot.id}`, { cookie: andrew, body: { ...pilot, status: 'active', notes: 'Approved at the Oct 14 meeting.' } });
+  assert.equal(kept.status, 200, JSON.stringify(kept.data));
+  raw.exec(m13);
+  const [after] = await pilotOf();
+  assert.deepEqual([after.status, after.notes], ['active', 'Approved at the Oct 14 meeting.'], 'what the team changed is left alone');
+  // Put it back, so the campaign-count checks further on are not thrown off by an active campaign.
+  assert.equal((await call('PUT', `/api/marketing/campaigns/${pilot.id}`, { cookie: andrew, body: { ...after, status: 'planned' } })).status, 200);
+}
+
 // ---- Spend is logged, not queued ---------------------------------------------
 // A logged entry is on the books at once; a draft holds a place; anything can
 // be edited in place — managers any entry, staff their own.
