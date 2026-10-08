@@ -11,8 +11,8 @@ INSERT INTO asset_links (title, url, category, owner, notes)
 SELECT v.column1, v.column2, v.column3, v.column4, v.column5
   FROM (VALUES
     ('Q4 2026 marketing plan', 'https://claude.ai/code/artifact/5569e96f-0890-4616-b57b-5bb7f8ed4402', 'Marketing', 'James',
-     'The plan behind the Q4 2026 marketing budget (proposed; not yet approved). James''s page on claude.ai: if it does not open, ask him to share it. The budget workbook, the targets and the milestones are on Assets → Files, shelf Marketing; the Google Search pilot is on Marketing → Google Ads.'),
+     'The plan behind the Q4 2026 marketing budget. Proposed; not yet approved. James''s page on claude.ai: if it does not open, ask him to share it. The budget workbook, the targets and the milestones are on Assets → Files, shelf Marketing; the Google Search pilot is on Marketing → Google Ads.'),
     ('Q4 2026 marketing deck', 'https://claude.ai/artifact/Rggb968GE6RTT1CSB1PAnU', 'Marketing', 'James',
-     'The slides for the Q4 2026 marketing budget (proposed; not yet approved). James''s deck on claude.ai: if it does not open, ask him to share it.')
+     'The slides for the Q4 2026 marketing budget. Proposed; not yet approved. James''s deck on claude.ai: if it does not open, ask him to share it.')
   ) AS v
  WHERE NOT EXISTS (SELECT 1 FROM asset_links l WHERE lower(rtrim(l.url, '/')) = lower(rtrim(v.column2, '/')));
