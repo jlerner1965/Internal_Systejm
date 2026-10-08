@@ -97,7 +97,7 @@ export default function EmailDocument({ doc, onClose, onSent }) {
         <form onSubmit={send}>
           {!c.mail_ready && (
             <div className="banner warn">
-              Mail is not connected yet — a manager adds the Resend key on Settings → Notifications. Until then, download the file and
+              Mail is not connected yet — an admin adds the Resend key on Settings → Notifications. Until then, download the file and
               send it from your own email: the button below opens it with the words filled in.
               <div className="field-row" style={{ marginTop: 8 }}>
                 <a className="btn small" href={`/api/documents/${doc.id}/file?download=1`} download>Download {c.file?.filename || 'the file'}</a>

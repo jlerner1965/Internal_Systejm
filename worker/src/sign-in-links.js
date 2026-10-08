@@ -112,9 +112,10 @@ export async function sendLinks(who, nowMs = Date.now()) {
   }
 }
 
-// The code and, for the page to say whose account it is, the username: both in
-// the #fragment, which never reaches a server.
-const linkFor = (m) => notify.link(`/signin#t=${m.code}&u=${encodeURIComponent(m.username)}`);
+// The code, in the #fragment, which never reaches a server. Only the code: the
+// page learns whose account it is from the server once the link is used, as
+// anything else in the address could be edited to name someone else.
+const linkFor = (m) => notify.link(`/signin#t=${m.code}`);
 
 /**
  * Spend a link: the account it signs in, or null when the code is unknown,

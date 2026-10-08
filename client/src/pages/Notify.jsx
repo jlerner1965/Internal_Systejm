@@ -348,7 +348,7 @@ export default function Notify() {
               <p className="guide-summary">
                 No mail service is connected, so notifications are <strong>logged</strong> below rather than sent. To send them: at{' '}
                 <a href="https://resend.com/api-keys" target="_blank" rel="noopener noreferrer">resend.com → API Keys</a> — the account the
-                website’s form already sends through — create a key with <strong>Sending access</strong> and paste it here.
+                website’s form already sends through — create a key with <strong>Sending access</strong> and {can('admin') ? 'paste it here' : 'an admin pastes it here'}.
               </p>
             )}
             {mailOn && <p className="guide-summary">Notifications go out as email. Send yourself a test to check the address arrives.</p>}

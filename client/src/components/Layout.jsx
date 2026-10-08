@@ -94,7 +94,7 @@ import brandLogo from '../assets/aragocor-logo.png';
 
 // fresh: signed in by an email link a moment ago, so the old password (the
 // one forgotten) is not asked for.
-function ChangePasswordModal({ onClose, fresh: freshAtOpen = false }) {
+function ChangePasswordModal({ onClose, username, fresh: freshAtOpen = false }) {
   // The no-old-password window lasts 15 minutes from the link: past it, the
   // server asks for the current one, and so does this window.
   const [fresh, setFresh] = useState(freshAtOpen);
@@ -122,7 +122,7 @@ function ChangePasswordModal({ onClose, fresh: freshAtOpen = false }) {
     <Modal title={fresh ? 'Choose a new password' : 'Change password'} onClose={onClose}>
       <form onSubmit={submit}>
         {fresh ? (
-          <p className="dim">You signed in with an email link, so your old password is not needed.</p>
+          <p className="dim">You signed in as <strong>{username}</strong> with an email link, so your old password is not needed.</p>
         ) : (
           <Field label="Current password">
             <input className="input" type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoFocus />
@@ -257,7 +257,7 @@ export default function Layout() {
           <Outlet />
         </div>
       </main>
-      {changingPw && <ChangePasswordModal fresh={!!user?.new_password_without_current} onClose={() => setChangingPw(false)} />}
+      {changingPw && <ChangePasswordModal username={user?.username} fresh={!!user?.new_password_without_current} onClose={() => setChangingPw(false)} />}
     </div>
   );
 }

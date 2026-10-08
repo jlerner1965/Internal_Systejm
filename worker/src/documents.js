@@ -747,7 +747,7 @@ export async function emailDocument(id, body, user) {
   if (!subject) throw new ApiError(400, 'Give it a subject');
   if (!message) throw new ApiError(400, 'Write a line to go with it');
   if (!(await keyValue('resend_api_key'))) {
-    throw new ApiError(409, 'Mail is not connected yet — a manager adds the Resend key on Settings → Notify. Until then, download the file and attach it to your own email.');
+    throw new ApiError(409, 'Mail is not connected yet — an admin adds the Resend key on Settings → Notify. Until then, download the file and attach it to your own email.');
   }
   const [latest] = await listFiles(id);
   if (!latest) throw new ApiError(409, 'This document has no file to send');

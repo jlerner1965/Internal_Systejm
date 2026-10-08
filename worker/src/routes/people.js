@@ -44,20 +44,32 @@ router.put('/me', async (c) => {
     if (wrong) return c.json(wrong.body, wrong.status);
   }
   const saved = await hub.saveProfile(me.id, next);
-  if (was && was.toLowerCase() !== (next.email || '')) {
-    await mailPeople('auth.email', [was], {
-      subject: 'Your AragoCor email was changed',
-      body: `The email on the AragoCor account ${me.username} was changed${next.email ? ` to ${next.email}` : ' (taken off)'} just now. If that was not you, tell an admin straight away.`,
-      ref: { type: 'user', id: me.id },
-    });
-  }
+  await tellOldAddress(was, next.email, me, null);
   return c.json(view(saved));
 });
 
+// An admin sets someone else's; their own goes through /me like everyone's,
+// so an admin's borrowed session cannot move the admin account's email either.
 router.put('/:id{[0-9]+}', requireRole('admin'), async (c) => {
   const id = Number(c.req.param('id'));
-  if (!(await hub.person(id))) return c.json({ error: 'User not found' }, 404);
-  return c.json(view(await hub.saveProfile(id, parse(await readBody(c)))));
+  const admin = c.get('user');
+  if (id === admin.id) return c.json({ error: 'Change your own email on Your profile: it asks for your password.' }, 409);
+  const before = await hub.person(id);
+  if (!before) return c.json({ error: 'User not found' }, 404);
+  const next = parse(await readBody(c));
+  const saved = await hub.saveProfile(id, next);
+  await tellOldAddress(before.email || null, next.email, before, admin);
+  return c.json(view(saved));
 });
+
+/** The address an account had hears that it changed, in case that was not its owner. */
+async function tellOldAddress(was, now, account, byAdmin) {
+  if (!was || was.toLowerCase() === (now || '')) return;
+  await mailPeople('auth.email', [was], {
+    subject: 'Your AragoCor email was changed',
+    body: `The email on the AragoCor account ${account.username} was changed${now ? ` to ${now}` : ' (taken off)'}${byAdmin ? ` by ${byAdmin.username}, an admin,` : ''} just now. If that was not you${byAdmin ? ' or someone you asked' : ''}, tell an admin straight away.`,
+    ref: { type: 'user', id: account.id },
+  });
+}
 
 export default router;

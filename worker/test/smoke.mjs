@@ -2357,7 +2357,21 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.equal((await call('PUT', '/api/people/me', { cookie: andrew, body: { email: 'Andrew@AragoCorMinerals.com' } })).status, 400);
   assert.equal((await call('PUT', '/api/people/me', { cookie: andrew, body: { email: 'Andrew@AragoCorMinerals.com', current_password: 'wrong-password-1' } })).status, 401);
   assert.equal((await call('PUT', '/api/people/me', { cookie: andrew, body: { email: 'Andrew@AragoCorMinerals.com', current_password: 'andrew123' } })).data.email, 'andrew@aragocorminerals.com');
-  raw.prepare(`DELETE FROM login_attempts WHERE key = 'user|andrew'`).run(); // the wrong guess above
+  // The wrong guess counted, on its own key: not the sign-in page's.
+  assert.equal(raw.prepare(`SELECT count FROM login_attempts WHERE key = ?`).get(`pwcheck|${uid('andrew')}`).count, 1);
+  assert.equal(raw.prepare(`SELECT COUNT(*) c FROM login_attempts WHERE key = 'user|andrew'`).get().c, 0);
+  raw.prepare(`DELETE FROM login_attempts WHERE key = ?`).run(`pwcheck|${uid('andrew')}`);
+  // An admin's own email and password change as everyone's do, with the password:
+  // not through the admin routes, or a borrowed admin session could keep the account.
+  const adminEmail = raw.prepare('SELECT email FROM user_profiles WHERE user_id = ?').get(uid('admin'))?.email ?? null;
+  const selfEmail = await call('PUT', `/api/people/${uid('admin')}`, { cookie: adminC, body: { email: 'elsewhere@attacker.example' } });
+  assert.equal(selfEmail.status, 409);
+  assert.match(selfEmail.data.error, /Your profile/);
+  assert.equal(raw.prepare('SELECT email FROM user_profiles WHERE user_id = ?').get(uid('admin'))?.email ?? null, adminEmail);
+  const selfReset = await call('PUT', `/api/users/${uid('admin')}/password`, { cookie: adminC, body: { password: 'taken-over-for-good-1' } });
+  assert.equal(selfReset.status, 409);
+  assert.equal((await call('POST', '/api/auth/login', { body: { username: 'admin', password: 'taken-over-for-good-1' } })).status, 401);
+  raw.prepare(`DELETE FROM login_attempts WHERE key LIKE '%|admin'`).run(); // that wrong sign-in
   assert.equal((await call('PUT', `/api/people/${uid('shane')}`, { cookie: andrew, body: { email: 'x@y.example' } })).status, 403);
   for (const u of ['shane', 'nick']) {
     assert.equal((await call('PUT', `/api/people/${uid(u)}`, { cookie: adminC, body: { email: `${u}@aragocorminerals.com` } })).status, 200);
@@ -4260,10 +4274,10 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     for (let i = 0; i < 5; i++) assert.equal((await call('POST', '/api/auth/link-request', { body: { who: `x${i}@example.com` } })).status, 200);
     assert.equal((await call('POST', '/api/auth/link-request', { body: { who: 'lena' } })).status, 429);
 
-    // The link names its account, for the page to show.
+    // The link carries the code alone: nothing in it to edit into another name.
     clearLinkLimits();
     await call('POST', '/api/auth/link-request', { body: { who: 'lena' } });
-    assert.match(mails.at(-1).text, /\/signin#t=[A-Za-z0-9_-]{40,}&u=lena\b/);
+    assert.match(mails.at(-1).text, /Sign in as lena: \S*\/signin#t=[A-Za-z0-9_-]{40,}$/m);
 
     // In production the mail goes after the answer (waitUntil), and still goes.
     clearLinkLimits();
@@ -4285,7 +4299,7 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     const both = mails.length;
     await call('POST', '/api/auth/link-request', { body: { who: 'lena.link@example.com' } });
     assert.equal(mails.length, both + 1, 'one mail');
-    const pairs = [...mails.at(-1).text.matchAll(/\/signin#t=([A-Za-z0-9_-]{40,})&u=(\w+)/g)].map((m) => [m[2], m[1]]);
+    const pairs = [...mails.at(-1).text.matchAll(/^ +(\w+): \S*\/signin#t=([A-Za-z0-9_-]{40,})$/gm)].map((m) => [m[1], m[2]]);
     assert.deepEqual(pairs.map((p) => p[0]).sort(), ['lena', 'lena2']);
     for (const [who, t] of pairs) assert.equal((await call('POST', '/api/auth/link', { body: { token: t } })).data.username, who);
 
@@ -4315,6 +4329,40 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     assert.equal((await call('GET', '/api/auth/me', { cookie: stale })).data.new_password_without_current, false);
     assert.equal((await call('POST', '/api/auth/change-password', { cookie: stale, body: { new_password: 'granite-river-2028' } })).status, 400);
     assert.equal((await call('PUT', '/api/people/me', { cookie: stale, body: { email: 'lena.third@example.com' } })).status, 400, 'nor a new email');
+
+    // Wrong current passwords from a session: twenty in an hour, then a wait. On
+    // their own count, so wrong sign-ins from anyone do not stop the owner.
+    const lenaNow = String((await call('POST', '/api/auth/login', { body: { username: 'lena', password: 'amber-meadow-2027' } })).setCookie).split(';')[0];
+    raw.prepare(`INSERT INTO login_attempts (key, count, first_at) VALUES ('user|lena', 20, ?) ON CONFLICT (key) DO UPDATE SET count = 20, first_at = excluded.first_at`).run(Date.now());
+    assert.equal((await call('PUT', '/api/people/me', { cookie: lenaNow, body: { email: 'lena.link@example.com', current_password: 'amber-meadow-2027' } })).status, 200, 'a sign-in lockout does not stop the owner');
+    for (let i = 0; i < 20; i++) {
+      assert.equal((await call('POST', '/api/auth/change-password', { cookie: lenaNow, body: { current_password: `wrong-guess-${i}-xyz`, new_password: 'granite-river-2028' } })).status, 401);
+    }
+    const guessed = await call('PUT', '/api/people/me', { cookie: lenaNow, body: { email: 'lena.fourth@example.com', current_password: 'amber-meadow-2027' } });
+    assert.equal(guessed.status, 429, 'then even the right one waits');
+    assert.match(guessed.data.error, /sign-in link/);
+    raw.prepare(`DELETE FROM login_attempts WHERE key IN ('user|lena', ?)`).run(`pwcheck|${lenaId}`);
+
+    // An admin who changes someone's email: the old address is told, and by whom.
+    const byAdmin = mails.length;
+    assert.equal((await call('PUT', `/api/people/${lenaId}`, { cookie: adminC, body: { email: 'lena.admin@example.com' } })).status, 200);
+    assert.equal(mails.length, byAdmin + 1);
+    assert.deepEqual(mails.at(-1).to, ['lena.link@example.com']);
+    assert.match(mails.at(-1).text, /changed to lena\.admin@example\.com by admin, an admin,/);
+    assert.equal((await call('PUT', `/api/people/${lenaId}`, { cookie: adminC, body: { email: 'lena.admin@example.com' } })).status, 200);
+    assert.equal(mails.length, byAdmin + 1, 'nothing to tell when it stays the same');
+    raw.prepare('UPDATE user_profiles SET email = ? WHERE user_id = ?').run('Lena.Link@example.com', lenaId);
+
+    // A link that cannot be made or sent: the person hears the usual answer, the error log hears the rest.
+    clearLinkLimits();
+    failQueryMatching = /INSERT INTO login_links/;
+    try {
+      assert.equal((await call('POST', '/api/auth/link-request', { body: { who: 'lena' } })).status, 200);
+    } finally {
+      failQueryMatching = null;
+    }
+    const logged500 = raw.prepare(`SELECT * FROM error_log WHERE path = '/api/auth/link-request' ORDER BY id DESC`).get();
+    assert.ok(logged500 && /could not be made or sent: injected query failure/.test(logged500.message), JSON.stringify(logged500));
 
     // The hourly prune takes links that ended over a day ago, and keeps the rest.
     const { pruneLoginAttempts } = await import(path.join(workerDir, 'src/login-attempts.js'));

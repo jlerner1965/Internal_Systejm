@@ -13,6 +13,8 @@ const ROLE_KIND = { admin: 'accent', manager: 'info', staff: 'muted' };
 
 function UserForm({ initial, profile, onClose, onSaved }) {
   const isNew = !initial.id;
+  // Your own email changes on Your profile, which asks for your password.
+  const isMe = !!initial.id && initial.id === useAuth().user?.id;
   const [form, setForm] = useState({
     username: initial.username || '', full_name: initial.full_name || '',
     role: initial.role || 'staff', active: initial.active ?? 1, password: '', email: profile?.email || '',
@@ -37,7 +39,7 @@ function UserForm({ initial, profile, onClose, onSaved }) {
         });
       }
       // Their email is where their reminders and morning summary go.
-      if ((form.email || '') !== (profile?.email || '')) {
+      if (!isMe && (form.email || '') !== (profile?.email || '')) {
         await api(`/people/${id}`, { method: 'PUT', body: { ...(profile || {}), email: form.email } });
       }
       onSaved();
@@ -57,8 +59,8 @@ function UserForm({ initial, profile, onClose, onSaved }) {
           <Field label="Username"><input className="input" value={form.username} disabled /></Field>
         )}
         <Field label="Full name"><input className="input" value={form.full_name} onChange={(e) => set('full_name', e.target.value)} /></Field>
-        <Field label="Email" hint="Where their reminders and morning summary go — they can change it on their profile">
-          <input className="input" type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="name@aragocorminerals.com" />
+        <Field label="Email" hint={isMe ? 'Yours changes on Your profile, which asks for your password' : 'Where their reminders and morning summary go — they can change it on their profile. Their old address is told.'}>
+          <input className="input" type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="name@aragocorminerals.com" disabled={isMe} />
         </Field>
         <Field label="Role"><SelectInput value={form.role} onChange={(v) => set('role', v)} options={ROLE_OPTIONS} /></Field>
         {isNew ? (
@@ -329,7 +331,7 @@ export default function Users() {
                 <td className="dim nowrap">{fmtDate(u.created_at)}</td>
                 <td className="row-actions">
                   <button className="btn small ghost" onClick={() => setEditing(u)}>Edit</button>
-                  <button className="btn small ghost" onClick={() => setResetting(u)}>Reset password</button>
+                  {u.id !== me?.id && <button className="btn small ghost" onClick={() => setResetting(u)}>Reset password</button>}
                 </td>
               </tr>
             ))}
