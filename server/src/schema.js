@@ -259,6 +259,50 @@ CREATE TABLE IF NOT EXISTS budget_changes (
 );
 CREATE INDEX IF NOT EXISTS idx_budget_changes ON budget_changes(site_code, category, id);
 
+-- A budget set out line by line over a run of months (James, 8 Oct 2026: the
+-- Q4 2026 marketing budget, approved), beside the one fixed amount a month
+-- each category has above. It comes as a package and is loaded by a
+-- migration; Expenses & Budgets shows it with the category's logged spend
+-- for each of its months. Spend is still logged as expenses, never against a
+-- line. A line's months are JSON ({"2026-10": 150, ...}); a reserve has none,
+-- only its total, as it is drawn on by decision.
+CREATE TABLE IF NOT EXISTS budget_plans (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  plan_key TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL,
+  -- The expense category its spend is logged under, across every site.
+  category TEXT NOT NULL,
+  first_month TEXT NOT NULL,
+  last_month TEXT NOT NULL,
+  ceiling REAL,
+  total REAL NOT NULL,
+  reserve REAL NOT NULL DEFAULT 0,
+  -- As said: "Approved by James Lerner, 8 Oct 2026".
+  approval TEXT NOT NULL,
+  notes TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS budget_plan_lines (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  plan_id INTEGER NOT NULL REFERENCES budget_plans(id),
+  line_key TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  line_group TEXT NOT NULL,
+  item TEXT NOT NULL,
+  vendor TEXT,
+  used_for TEXT,
+  cost_type TEXT NOT NULL,
+  billing TEXT,
+  units REAL,
+  unit_price REAL,
+  months_json TEXT,
+  total REAL NOT NULL,
+  basis TEXT,
+  source_url TEXT,
+  notes TEXT,
+  UNIQUE (plan_id, line_key)
+);
+
 CREATE TABLE IF NOT EXISTS attachments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   parent_type TEXT NOT NULL CHECK (parent_type IN ('expense','invoice')),

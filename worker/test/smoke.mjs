@@ -1476,7 +1476,7 @@ const copyWithCode = () => runWithEnv(env, () => vaultImports.copyWaiting());
   for (const f of sent) {
     const row = onShelf.find((s) => s.title === f.title);
     assert.deepEqual([row.document_status, row.file_format, row.file_size, row.owner, row.tags, row.updated_by], ['issued', f.format, f.size, 'James', f.tags, null]);
-    assert.ok(row.notes.includes('Proposed; not yet approved.'), `${f.filename}: the approval in the package's own words`);
+    assert.ok(row.notes.includes('Proposed, then approved by James Lerner on 8 Oct 2026.'), `${f.filename}: approved (item 30)`);
     const doc = raw.prepare('SELECT doc_type, title, created_by FROM documents WHERE id = ?').get(row.document_id);
     assert.deepEqual({ ...doc }, { doc_type: 'uploaded', title: f.title, created_by: admin });
     // Documents says nobody added it by hand, beside the admin it names.
@@ -1491,7 +1491,7 @@ const copyWithCode = () => runWithEnv(env, () => vaultImports.copyWaiting());
     assert.ok(objects.has(`documents/${row.document_id}/v1.${f.format}`), 'under documents/, which the off-site copy takes');
   }
   assert.match(onShelf.find((s) => s.title.includes('workbook')).notes,
-    /Proposed; not yet approved\. \$3,000 in all: Promote \$900, Make assets \$975, Samples \$300, Tools and subscriptions \$531, Reserve \$294\. By month, before the reserve: Oct \$1,098, Nov \$1,054, Dec \$554/);
+    /Proposed, then approved by James Lerner on 8 Oct 2026\. \$3,000 in all: Promote \$900, Make assets \$975, Samples \$300, Tools and subscriptions \$531, Reserve \$294\. By month, before the reserve: Oct \$1,098, Nov \$1,054, Dec \$554/);
   const docCount = () => raw.prepare(`SELECT COUNT(*) c FROM documents`).get().c;
   const docsBefore = docCount();
   assert.equal(await runWithEnv(env, () => vaultImports.hasWaiting()), false);
@@ -4569,6 +4569,130 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     clearLinkLimits();
     await call('DELETE', '/api/notify/mail/key', { cookie: adminC });
   }
+}
+
+// ---- The Q4 2026 marketing budget on Expenses & Budgets (item 30) ------------
+// James, 8 Oct 2026: "I don't see the budget anywhere"; the $3,000 version,
+// approved. Migration 0015 loads it line by line, sets Marketing at $1,000 a
+// month where it had none, and says approved where 0013, 0014 and the files
+// said "Proposed; not yet approved", only where they still read so. The page
+// shows each month's plan against the spend logged under Marketing.
+{
+  const m13 = fs.readFileSync(path.join(workerDir, 'migrations/0013_q4_search_campaign.sql'), 'utf8');
+  const m15 = fs.readFileSync(path.join(workerDir, 'migrations/0015_q4_marketing_budget.sql'), 'utf8');
+  const OLD = 'Proposed; not yet approved.';
+  const NEW = 'Proposed, then approved by James Lerner on 8 Oct 2026.';
+  // The pilot's notes as 0013 wrote them, which the team here had changed.
+  const scratch = new DatabaseSync(':memory:');
+  scratch.exec(fs.readFileSync(path.join(workerDir, 'schema.sql'), 'utf8'));
+  scratch.exec(m13);
+  const as13 = scratch.prepare(`SELECT notes FROM ad_campaigns WHERE name = 'Google Search pilot'`).get().notes;
+  scratch.close();
+  const pilotNotes = () => raw.prepare(`SELECT notes FROM ad_campaigns WHERE name = 'Google Search pilot'`).get().notes;
+  const teams = pilotNotes();
+  assert.ok(!teams.includes(OLD), 'the team wrote their own');
+  // The files' notes as the deployed import wrote them, and a link as 0014 did.
+  const fileRows = () => raw.prepare(`SELECT id, title, notes FROM asset_files WHERE tags = 'Q4 2026, marketing budget, aragocor-marketing-2026-q4' ORDER BY id`).all();
+  const NEW_SENTENCE = 'It is on Expenses & Budgets: every line by month as the Q4 2026 marketing budget, and Marketing at $1,000 a month (the $3,000 over three months). Its Google Search line is also the campaign "Google Search pilot" on Marketing → Google Ads.';
+  const OLD_SENTENCE = 'Its Google Search line is the planned campaign "Google Search pilot" on Marketing → Google Ads; nothing else in it is loaded anywhere, and the Marketing budget on Expenses & Budgets is unchanged.';
+  const files = fileRows();
+  assert.equal(files.length, 2, 'the workbook and the targets: the milestones were taken off the shelf further up');
+  for (const f of files) {
+    raw.prepare('UPDATE asset_files SET notes = ? WHERE id = ?').run(f.notes.replace(NEW, OLD).replace(NEW_SENTENCE, OLD_SENTENCE), f.id);
+  }
+  const workbookId = files.find((f) => f.title.includes('workbook')).id;
+  assert.ok(fileRows().find((f) => f.id === workbookId).notes.includes(OLD_SENTENCE));
+  const linkNotes = (url) => raw.prepare('SELECT notes FROM asset_links WHERE url = ?').get(url).notes;
+  const planUrl = 'https://claude.ai/code/artifact/5569e96f-0890-4616-b57b-5bb7f8ed4402';
+  assert.ok(linkNotes(planUrl).includes(OLD));
+  // Marketing at the site with no budget, as on the live system.
+  const marketing = () => raw.prepare(`SELECT amount FROM fixed_budgets WHERE site_code = 'CA-STK-01' AND category = 'Marketing'`).get()?.amount ?? null;
+  const before = marketing();
+  raw.prepare(`DELETE FROM fixed_budgets WHERE site_code = 'CA-STK-01' AND category = 'Marketing'`).run();
+  const changes = () => raw.prepare(`SELECT COUNT(*) c FROM budget_changes WHERE site_code = 'CA-STK-01' AND category = 'Marketing'`).get().c;
+  const changesBefore = changes();
+
+  // As live: the pilot's notes as 0013 wrote them.
+  raw.prepare(`UPDATE ad_campaigns SET notes = ? WHERE name = 'Google Search pilot'`).run(as13);
+  raw.exec(m15);
+  raw.exec(m15);
+  assert.equal(pilotNotes(), as13.replace(OLD, NEW), 'the pilot says approved, and nothing else in its notes changes');
+  assert.ok(linkNotes(planUrl).includes(NEW) && !linkNotes(planUrl).includes(OLD));
+  assert.ok(linkNotes('https://claude.ai/artifact/Rggb968GE6RTT1CSB1PAnU').includes(NEW));
+  const { default: sentFiles } = await import(path.join(workerDir, 'src/vault-imports/q4-2026-marketing.js'));
+  for (const f of fileRows()) {
+    assert.equal(f.notes, sentFiles.find((x) => x.title === f.title).notes, `${f.title}: as the import now writes it`);
+  }
+  assert.equal(marketing(), 1000, 'Marketing at $1,000 a month');
+  assert.equal(changes(), changesBefore + 1, 'written down once');
+  assert.deepEqual({ ...raw.prepare(`SELECT amount, source, changed_by FROM budget_changes WHERE site_code = 'CA-STK-01' AND category = 'Marketing' ORDER BY id DESC LIMIT 1`).get() },
+    { amount: 1000, source: 'import', changed_by: null });
+  // What the team set or wrote afterwards stays.
+  raw.prepare(`UPDATE ad_campaigns SET notes = ? WHERE name = 'Google Search pilot'`).run(teams);
+  assert.equal((await call('PUT', '/api/budgets', { cookie: shane, body: { site_code: 'CA-STK-01', category: 'Marketing', amount: 1200 } })).status, 200);
+  const changesNow = changes();
+  raw.exec(m15);
+  assert.deepEqual([pilotNotes(), marketing(), changes()], [teams, 1200, changesNow]);
+
+  // The plan, line by line, as the package has it.
+  const plan = raw.prepare(`SELECT * FROM budget_plans WHERE plan_key = 'aragocor-marketing-2026-q4'`).get();
+  assert.deepEqual([plan.title, plan.category, plan.first_month, plan.last_month, plan.ceiling, plan.total, plan.reserve, plan.approval],
+    ['Q4 2026 marketing budget', 'Marketing', '2026-10', '2026-12', 3000, 3000, 294, 'Approved by James Lerner on 8 Oct 2026']);
+  const lines = raw.prepare('SELECT * FROM budget_plan_lines WHERE plan_id = ? ORDER BY position').all(plan.id);
+  assert.equal(lines.length, 18);
+  assert.equal(raw.prepare('SELECT COUNT(*) c FROM budget_plans').get().c, 1, 'once');
+  const pkg = JSON.parse(fs.readFileSync(path.join(workerDir, 'test/fixtures/aragocor-marketing-2026-q4.json'), 'utf8'));
+  assert.deepEqual(lines.map((l) => [l.line_key, l.line_group, l.item, l.total]), pkg.budget_lines.map((l) => [l.id, l.group, l.item, l.q4_usd]));
+  for (const [i, l] of lines.entries()) {
+    const want = pkg.budget_lines[i];
+    if (want.cost_type === 'reserve') assert.equal(l.months_json, null, 'the reserve has no months');
+    else assert.deepEqual(JSON.parse(l.months_json), { '2026-10': want.oct_usd, '2026-11': want.nov_usd, '2026-12': want.dec_usd }, l.line_key);
+  }
+
+  // On the page: each month planned against the spend logged under
+  // Marketing on every site (drafts and other categories aside).
+  const otherSite = raw.prepare(`SELECT code FROM mine_sites WHERE code <> 'CA-STK-01' LIMIT 1`).get()?.code;
+  const loggedBefore = (await call('GET', '/api/budgets/plans?month=2026-11', { cookie: andrew })).data.plans[0].months.map((m) => m.logged);
+  const logged = [
+    { date: '2026-10-20', vendor: 'Google Ads', category: 'Marketing', amount: 150.25, purpose: 'Search ads, October', site_code: 'CA-STK-01' },
+    { date: '2026-11-03', vendor: 'Photographer', category: 'Marketing', amount: 400, purpose: 'Product photography', site_code: otherSite || 'CA-STK-01' },
+    { date: '2026-11-04', vendor: 'Vercel', category: 'Other Operating', amount: 20, purpose: 'Not Marketing', site_code: 'CA-STK-01' },
+    { date: '2026-12-02', vendor: 'Draft', category: 'Marketing', amount: 999, purpose: 'Still a draft', site_code: 'CA-STK-01', draft: true },
+  ];
+  for (const body of logged) assert.equal((await call('POST', '/api/expenses', { cookie: shane, body })).status, 201);
+  const shown = await call('GET', '/api/budgets/plans?month=2026-11', { cookie: andrew });
+  assert.equal(shown.status, 200, JSON.stringify(shown.data));
+  assert.ok(shown.queries <= 5, `the plan took ${shown.queries} queries`);
+  const [p] = shown.data.plans;
+  const r2 = (x) => Math.round(x * 100) / 100;
+  assert.deepEqual(p.months, [
+    { month: '2026-10', planned: 1098, logged: r2(loggedBefore[0] + 150.25) },
+    { month: '2026-11', planned: 1054, logged: r2(loggedBefore[1] + 400) },
+    { month: '2026-12', planned: 554, logged: loggedBefore[2] },
+  ], 'Marketing on both sites counts; other categories and drafts do not');
+  assert.deepEqual([p.total, p.reserve, p.lines_total, p.logged_total, p.approval],
+    [3000, 294, 3000, r2(loggedBefore.reduce((a, b) => a + b, 0) + 550.25), 'Approved by James Lerner on 8 Oct 2026']);
+  assert.deepEqual(p.groups.map((g) => [g.group, g.total, g.lines.length]),
+    [['Promote', 900, 2], ['Make assets', 975, 4], ['Samples', 300, 1], ['Tools and subscriptions', 531, 10], ['Reserve', 294, 1]]);
+  const reserve = p.groups.at(-1).lines[0];
+  assert.deepEqual([reserve.line_key, reserve.months, reserve.total], ['reserve', null, 294]);
+  assert.deepEqual(p.groups[2].lines[0].months, { '2026-10': 100, '2026-11': 100, '2026-12': 100 });
+  assert.ok(!('months_json' in reserve) && !('plan_id' in reserve));
+  // Shown in its months only.
+  assert.equal((await call('GET', '/api/budgets/plans?month=2026-10', { cookie: andrew })).data.plans.length, 1);
+  assert.equal((await call('GET', '/api/budgets/plans?month=2026-12', { cookie: andrew })).data.plans.length, 1);
+  for (const m of ['2026-09', '2027-01', 'nonsense']) {
+    const r = await call('GET', `/api/budgets/plans?month=${m}`, { cookie: andrew });
+    assert.equal(r.status, 200);
+    if (m !== 'nonsense') assert.deepEqual(r.data, { month: m, plans: [] });
+  }
+  // Marketing's own meter reads the monthly figure.
+  const meters = (await call('GET', '/api/budgets?month=2026-11&site=CA-STK-01', { cookie: andrew })).data.categories;
+  assert.equal(meters.find((b) => b.category === 'Marketing').budget, 1200);
+
+  // As it was, for what follows.
+  if (before === null) raw.prepare(`DELETE FROM fixed_budgets WHERE site_code = 'CA-STK-01' AND category = 'Marketing'`).run();
+  else raw.prepare(`UPDATE fixed_budgets SET amount = ? WHERE site_code = 'CA-STK-01' AND category = 'Marketing'`).run(before);
 }
 
 // ---- Backup: every table, in an order that restores -------------------------
