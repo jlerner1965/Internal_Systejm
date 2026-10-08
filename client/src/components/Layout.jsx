@@ -14,16 +14,17 @@ import { personName, initialsOf } from '../format.js';
 // Production, Shipments, Equipment, Sites, Warehouses), Plan & payment
 // schedule and Sales Orders still answer at their old addresses (App.jsx)
 // with their data intact, but are off the menu, the dashboard and the guide.
+// So are Tasks and the Team board, and the Discussion and Tasks at the foot
+// of each record (James, 8 Oct 2026: nobody will use them): to bring them
+// back, add the lines here and put <Collaboration> back on the records.
 // To bring one back, add its line here and its guide section in help.js.
 const NAV = [
   {
     section: null,
     items: [
       { to: '/', label: 'Dashboard', icon: 'dashboard', end: true },
-      // The team hub: what is yours to see, to do, and to tell everyone.
+      // What is yours to see: reminders, and anything addressed to you.
       { to: '/inbox', label: 'Inbox', icon: 'inbox', badge: 'unread' },
-      { to: '/tasks', label: 'Tasks', icon: 'checkSquare', badge: 'tasks_due' },
-      { to: '/team', label: 'Team board', icon: 'message' },
     ],
   },
   {
@@ -73,7 +74,8 @@ const navLink = (item, counts = {}) => (
   </NavLink>
 );
 
-// The menu's badges: unread in the inbox, your tasks due today or late.
+// The menu's badge: unread in the inbox (the count of tasks due comes too,
+// for when Tasks is back on the menu).
 // Polled once a minute, on every page change, and when a page says so.
 function useCounts(pathname) {
   const [counts, setCounts] = useState({});

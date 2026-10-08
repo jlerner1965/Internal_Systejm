@@ -14,7 +14,6 @@ import {
 } from '../components/ui.jsx';
 import { fmtMoney, fmtDate, todayISO, personName } from '../format.js';
 import Attachments, { uploadDocument } from '../components/Attachments.jsx';
-import { Collaboration } from '../components/hub.jsx';
 import ImportDialog from '../components/ImportDialog.jsx';
 
 const CATEGORIES = ['Equipment', 'FOB & Freight', 'Processing Supplies', 'Marketing', 'Travel & Entertainment', 'Other Operating'];
@@ -325,7 +324,6 @@ function ExpenseDetail({ expense, onClose, onChanged, onEdit }) {
           )}
         </div>
       )}
-      <Collaboration entityType="expense" entityId={expense.id} tasks={false} />
     </Modal>
   );
 }

@@ -836,6 +836,8 @@ assert.equal((await call('DELETE', `/api/locker/links/${rfp.data.id}`, { cookie:
     title: 'Our website', url: 'HTTPS://WWW.AragoCorMinerals.com', category: 'Marketing',
   } });
   assert.equal(theirs.status, 201, JSON.stringify(theirs.data));
+  // Written another way, straight into the table: case and a trailing slash aside, the same address.
+  raw.prepare(`INSERT INTO asset_links (title, url, category) VALUES ('Data sheets', 'HTTPS://WWW.ARAGOCORMINERALS.COM/technical-data-sheet/', 'Compliance')`).run();
   const before = raw.prepare('SELECT COUNT(*) c FROM asset_links').get().c;
   const m11 = fs.readFileSync(path.join(workerDir, 'migrations/0011_domains_and_links.sql'), 'utf8');
   raw.exec(m11);
@@ -855,14 +857,28 @@ assert.equal((await call('DELETE', `/api/locker/links/${rfp.data.id}`, { cookie:
     assert.equal(again.status, 409, `${name} is stored as the app stores a domain`);
   }
   const links = raw.prepare('SELECT * FROM asset_links').all();
-  assert.equal(links.length, before + 9, 'nine links added once, the website not twice');
+  assert.equal(links.length, before + 8, 'eight links added once; the website and the data sheets not twice');
   assert.equal(links.filter((l) => /aragocorminerals\.com\/?$/i.test(l.url)).map((l) => l.title).join(), 'Our website');
+  assert.equal(links.filter((l) => /technical-data-sheet\/?$/i.test(l.url)).map((l) => l.title).join(), 'Data sheets');
   for (const l of links) {
     const url = parseLink(l.url);
     assert.ok(url && url.protocol === 'https:' && !url.username && !url.password, `${l.title}: a plain https link, as the app takes`);
     assert.ok(l.title && l.category);
   }
   assert.equal((await call('GET', '/api/locker/links', { cookie: andrew })).data.length, links.length);
+
+  // Migration 0012 corrects three of 0011's notes, only where they still read as 0011 wrote them.
+  const m12 = fs.readFileSync(path.join(workerDir, 'migrations/0012_link_notes_corrected.sql'), 'utf8');
+  // The website link as 0011 would have written it, had the team not listed theirs first.
+  raw.prepare('INSERT INTO asset_links (title, url, category, notes) VALUES (?, ?, ?, ?)').run('Website: www.aragocorminerals.com', 'https://www.aragocorminerals.com/', 'Marketing',
+    "The public site. Its enquiry form puts each lead on Leads & customers (from 29 Sep 2026; earlier ones are in the website's enquiries database).");
+  raw.exec(m12);
+  raw.exec(m12);
+  const noteOf = (url) => raw.prepare('SELECT notes FROM asset_links WHERE url = ?').get(url)?.notes;
+  assert.match(noteOf('https://www.aragocorminerals.com/api/health'), /does not count towards "ok"/);
+  assert.match(noteOf('https://supabase.com/dashboard/project/gvzaeqzpxukrrmgurclq'), /if it is still there.*28–29 Sep 2026/);
+  assert.match(raw.prepare(`SELECT notes FROM asset_links WHERE title = 'Website: www.aragocorminerals.com'`).get().notes, /\(from 28–29 Sep 2026;/);
+  assert.equal(raw.prepare(`SELECT notes FROM asset_links WHERE title = 'Our website'`).get().notes, null, 'what the team wrote is left alone');
 }
 
 // ---- Marketing --------------------------------------------------------------
@@ -2046,6 +2062,12 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   const foundLink = (await call('GET', '/api/search?q=brand%20guide', { cookie: andrew })).data;
   assert.ok(foundLink.find((g) => g.kind === 'link')?.items.some((i) => i.href === 'https://www.canva.com/x'), JSON.stringify(foundLink));
   assert.deepEqual((await call('GET', '/api/search?q=%25%25', { cookie: andrew })).data, [], '% is a letter here');
+  // Tasks is switched off (James, 8 Oct 2026): search never sends anyone to one.
+  assert.equal((await call('POST', '/api/tasks', { cookie: andrew, body: { title: 'Zebrawood pallet count' } })).status, 201);
+  assert.deepEqual((await call('GET', '/api/search?q=zebrawood', { cookie: andrew })).data, [], 'no task results');
+  // Nor is a team board post offered to the team chat channel.
+  const chatEvents = (await call('GET', '/api/notify/chat/events', { cookie: shane })).data;
+  assert.ok(chatEvents.length > 0 && !chatEvents.some((e) => e.key === 'team.post'), JSON.stringify(chatEvents));
   assert.equal((await call('GET', '/api/search?q=western')).status, 401);
   const feed = (await call('GET', '/api/dashboard/feed', { cookie: andrew })).data;
   assert.ok(feed.length > 0 && feed[0].customer && feed.length <= 30, 'the feed is company timeline lines');
@@ -2346,9 +2368,11 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.match(inboxOf('andrew').at(-1).title, /finished: Call Western/);
   assert.equal((await call('POST', `/api/tasks/${task.data.id}/reopen`, { cookie: shane })).data.done_at, null);
 
-  // A mention on a company's timeline.
+  // @mentions are switched off (James, 8 Oct 2026): "@nick" in a company's
+  // note is only words, and Nick hears nothing he would not have anyway.
+  const nickBefore = inboxOf('nick').length;
   await call('POST', `/api/customers/${western.id}/activities`, { cookie: andrew, body: { kind: 'note', summary: '@nick pricing question from Western' } });
-  assert.match(inboxOf('nick').at(-1).title, /mentioned you on Western Landscape Supply/);
+  assert.ok(!inboxOf('nick').slice(nickBefore).some((i) => /mentioned you/.test(i.title)), 'no mention from a note');
 
   // The inbox: count, read all.
   assert.ok((await call('GET', '/api/inbox/count', { cookie: nick })).data.unread > 0);
@@ -2392,7 +2416,11 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.equal(raw.prepare(`SELECT COUNT(*) AS c FROM inbox_items WHERE entity_type = 'customer' AND entity_id = ?`).get(quietLead.id).c, 1, 'once a fortnight');
   const digest = raw.prepare(`SELECT * FROM notifications WHERE event = 'digest' AND ref_id = ?`).get(uid('shane'));
   assert.ok(digest, 'the digest went to Shane');
-  assert.match(digest.subject, /Your AragoCor day: 2 tasks/);
+  // Tasks is switched off (James, 8 Oct 2026): the email lists what is still
+  // on the menu, and never a task, however many are due.
+  assert.match(digest.subject, /^Your AragoCor day: /);
+  assert.doesNotMatch(digest.subject, /task/i);
+  assert.doesNotMatch(digest.body, /^Tasks \(|\/tasks\b/m, digest.body);
   queries = 0;
   await runWithEnv(env, () => morningJob(15));
   assert.equal(raw.prepare(`SELECT COUNT(*) AS c FROM notifications WHERE event = 'digest' AND ref_id = ?`).get(uid('shane')).c, 1, 'once a day');

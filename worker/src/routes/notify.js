@@ -70,7 +70,9 @@ router.delete('/mail/key', requireRole('manager'), async (c) => {
 });
 
 // The team's chat channel: its incoming-webhook address (a key) and which events it hears.
-router.get('/chat/events', (c) => c.json([...notify.EVENTS, ...notify.CHAT_EXTRA]));
+// The Team board is switched off (James, 8 Oct 2026), so its posts are no
+// longer offered; a channel already set to hear them is still accepted below.
+router.get('/chat/events', (c) => c.json([...notify.EVENTS]));
 
 router.put('/chat', requireRole('manager'), async (c) => {
   const b = await readBody(c);

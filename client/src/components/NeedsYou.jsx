@@ -44,7 +44,7 @@ const preview = (items, describe) =>
   items.slice(0, 2).map(describe).join(' · ') + (items.length > 2 ? ` · and ${items.length - 2} more` : '');
 
 export async function loadTasks(user, isManager, isAdmin) {
-  const [companies, drafts, samples, docs, webReports, campaigns, adResults, invoices, domains, quotes, myTasks, unread, me, setup] = await Promise.all([
+  const [companies, drafts, samples, docs, webReports, campaigns, adResults, invoices, domains, quotes, me, setup] = await Promise.all([
     api('/customers'),
     api('/expenses?status=draft'),
     api('/samples'),
@@ -55,8 +55,6 @@ export async function loadTasks(user, isManager, isAdmin) {
     isManager ? api('/invoices') : [],
     isManager ? api('/locker/domains') : [],
     api('/documents?type=quote'),
-    api('/tasks?scope=mine'),
-    api('/inbox?filter=unread'),
     api('/people/me').catch(() => null),
     isManager ? api('/setup').catch(() => null) : null,
   ]);
@@ -74,19 +72,9 @@ export async function loadTasks(user, isManager, isAdmin) {
   };
   const voted = (record) => record.approvals.some((a) => a.approver === user.full_name);
 
-  // The team hub: tasks given to you, mentions waiting, and an address to reach you at.
-  const dueTasks = myTasks.filter((t) => t.due_on && t.due_on <= weekEnd);
-  add('my-tasks', dueTasks, 'task due this week', 'tasks due this week', '/tasks', {
-    area: 'tasks',
-    detail: preview(dueTasks, (t) => `${t.title}${t.entity_label ? ` · ${t.entity_label}` : ''}`),
-    late: dueTasks.some((t) => t.due_on < today),
-  });
-  const mentions = unread.filter((i) => i.kind === 'mention' || i.kind === 'task');
-  add('mentions', mentions, 'mention or task waiting in your inbox', 'mentions and tasks waiting in your inbox', '/inbox', {
-    detail: preview(mentions, (i) => titleWithoutRole(i.title)),
-  });
+  // An address to reach you at: reminders and the morning summary go there.
   if (me && !me.email) {
-    add('profile', [me], 'Add your email so mentions, tasks and your morning summary reach you', '', '/profile', {
+    add('profile', [me], 'Add your email so reminders and your morning summary reach you', '', '/profile', {
       detail: 'Your name at the foot of the menu → Email',
     });
   }

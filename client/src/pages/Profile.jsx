@@ -1,5 +1,6 @@
-// Your profile — where your mentions, tasks and morning email go, and how
-// the team reaches you.
+// Your profile — where your reminders and morning email go. The phone and
+// "what you do" fields went with the Team board's directory (James, 8 Oct
+// 2026); what was typed there is kept and saved back unchanged.
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
@@ -77,19 +78,15 @@ export default function Profile() {
   };
   return (
     <>
-      <PageHeader title="Your profile" sub={`${user.full_name} · @${user.username} — teammates mention you as @${user.username}`} />
+      <PageHeader title="Your profile" sub={`${user.full_name} · @${user.username}`} />
       {error && <div className="banner error">{error}</div>}
       {form && (
         <form className="card card-body" style={{ maxWidth: 560 }} onSubmit={save}>
-          <Field label="Email" hint="Where your mentions, tasks and morning email go">
+          <Field label="Email" hint="Where your reminders and morning email go">
             <input className="input" type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="you@aragocorminerals.com" />
           </Field>
-          <div className="form-grid">
-            <Field label="Phone" hint="Shown to the team"><input className="input" value={form.phone} onChange={(e) => set('phone', e.target.value)} /></Field>
-            <Field label="What you do" hint="Shown to the team"><input className="input" value={form.title} onChange={(e) => set('title', e.target.value)} placeholder="Sales, aquaculture accounts" /></Field>
-          </div>
-          <label className="check-row"><input type="checkbox" checked={form.email_mentions} onChange={(e) => set('email_mentions', e.target.checked)} /> Email me when someone @mentions me or gives me a task</label>
-          <label className="check-row"><input type="checkbox" checked={form.digest} onChange={(e) => set('digest', e.target.checked)} /> A morning email with my tasks, follow-ups and what is unread — only on days there is something</label>
+          <label className="check-row"><input type="checkbox" checked={form.email_mentions} onChange={(e) => set('email_mentions', e.target.checked)} /> Email me the reminders that land in my Inbox: a website enquiry nobody has answered, sample feedback that is late</label>
+          <label className="check-row"><input type="checkbox" checked={form.digest} onChange={(e) => set('digest', e.target.checked)} /> A morning email with my follow-ups, leads going quiet and what is unread — only on days there is something</label>
           {note && <div className={note.ok ? 'form-ok' : 'form-error'}>{note.text}</div>}
           <div className="field-row" style={{ marginTop: 10 }}><button className="btn primary" type="submit">Save</button></div>
         </form>

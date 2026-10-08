@@ -78,14 +78,8 @@ const GROUPS = [
     params: 2,
     shape: (r) => ({ id: r.id, title: `${r.vendor} — $${Number(r.amount).toFixed(2)}`, sub: [r.date, r.purpose].filter(Boolean).join(' · '), to: `/expenses?q=${encodeURIComponent(r.vendor)}` }),
   },
-  {
-    kind: 'task', label: 'Tasks',
-    sql: `SELECT t.id, t.title, t.due_on, t.done_at, u.full_name AS assignee FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id
-           WHERE t.title LIKE ? ESCAPE '\\' OR t.notes LIKE ? ESCAPE '\\'
-           ORDER BY (t.done_at IS NOT NULL), t.id DESC LIMIT ${LIMIT}`,
-    params: 2,
-    shape: (r) => ({ id: r.id, title: r.title, sub: [r.assignee, r.done_at ? 'done' : r.due_on ? `due ${r.due_on}` : null].filter(Boolean).join(' · '), to: `/tasks?open=${r.id}` }),
-  },
+  // No tasks: Tasks is switched off (James, 8 Oct 2026), so a result would
+  // lead to a page that is off the menu.
 ];
 
 export async function search(q) {
