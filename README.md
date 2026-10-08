@@ -117,7 +117,7 @@ accepted or unanswered for a week, spend logged at or over an editable review
 figure, Google Ads spend past what was budgeted, an invoice past due, a domain
 about to lapse — they get an email, and every notification is logged on the
 page with who it went to and whether it was sent. Mail goes through Resend:
-a manager pastes the key on the page (**Mail service**) and can change the
+an admin pastes the key on the page (**Mail service**; an admin's, since the key's holder can read what is sent with it, sign-in links included) and can change the
 address it is sent as; `RESEND_API_KEY` / `NOTIFY_FROM` on the server win when
 set, and `APP_URL` (a var in `wrangler.toml`) makes the links in each mail.
 Keys set in the app live in `connection_keys` (`src/keys.js`): written, used,

@@ -58,18 +58,25 @@ function InstallCard() {
 
 export default function Profile() {
   const { user } = useAuth();
-  const { data, error } = useLoad(() => api('/people/me'));
+  const { data, error, reload } = useLoad(() => api('/people/me'));
   const [form, setForm] = useState(null);
   const [note, setNote] = useState(null);
+  // A new email takes the current password (it is where a sign-in link goes),
+  // except just after signing in by a link.
+  const [currentPw, setCurrentPw] = useState('');
   useEffect(() => {
     if (data && !form) setForm({ email: data.email || '', phone: data.phone || '', title: data.title || '', email_mentions: data.email_mentions, digest: data.digest });
   }, [data, form]);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const emailChanged = !!form && !!data && form.email.trim().toLowerCase() !== (data.email || '').toLowerCase();
+  const needsPassword = emailChanged && !user.new_password_without_current;
   const save = async (e) => {
     e.preventDefault();
     setNote(null);
     try {
-      await api('/people/me', { method: 'PUT', body: form });
+      await api('/people/me', { method: 'PUT', body: emailChanged ? { ...form, current_password: currentPw } : form });
+      setCurrentPw('');
+      reload();
       refreshPeople();
       setNote({ ok: true, text: 'Saved.' });
     } catch (err) {
@@ -85,6 +92,11 @@ export default function Profile() {
           <Field label="Email" hint="Where your reminders and morning email go">
             <input className="input" type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="you@aragocorminerals.com" />
           </Field>
+          {needsPassword && (
+            <Field label="Current password" hint="Your email is where a sign-in link goes, so changing it takes your password. The old address is told.">
+              <input className="input" type="password" value={currentPw} onChange={(e) => setCurrentPw(e.target.value)} autoComplete="current-password" />
+            </Field>
+          )}
           <label className="check-row"><input type="checkbox" checked={form.email_mentions} onChange={(e) => set('email_mentions', e.target.checked)} /> Email me the reminders that land in my Inbox: a website enquiry nobody has answered, sample feedback that is late</label>
           <label className="check-row"><input type="checkbox" checked={form.digest} onChange={(e) => set('digest', e.target.checked)} /> A morning email with my follow-ups, leads going quiet and what is unread — only on days there is something</label>
           {note && <div className={note.ok ? 'form-ok' : 'form-error'}>{note.text}</div>}

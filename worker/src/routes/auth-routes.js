@@ -4,7 +4,9 @@ import { verifyPassword, hashPassword, hashIterations, configuredIterations, bur
 import { badReq, isStr, readBody } from '../validate.js';
 import { addressBucket, tooMany, recordFailure, clearAttempts, ADDRESS_WINDOW_MS, ADDRESS_MAX, ACCOUNT_WINDOW_MS, ACCOUNT_MAX } from '../login-attempts.js';
 import { mailStatus } from '../notify.js';
-import { sendLinks, useLink, REQUEST_WINDOW_MS, REQUESTS_PER_ADDRESS, NEW_PASSWORD_WITHIN_S } from '../sign-in-links.js';
+import { sendLinks, useLink, freshFromLink, REQUEST_WINDOW_MS, REQUESTS_PER_ADDRESS } from '../sign-in-links.js';
+import * as hub from '../hub.js';
+import { mailPeople } from '../notify.js';
 
 const router = new Hono();
 
@@ -14,9 +16,6 @@ const router = new Hono();
 // uses — trimmed, any case — so " andrew" or "ANDREW\t" count against the
 // same account instead of each starting afresh.
 const publicUser = (u) => ({ id: u.id, username: u.username, full_name: u.full_name, role: u.role });
-
-// Signed in by an email link a moment ago: a new password needs no old one.
-const freshFromLink = (session) => !!session?.link && Math.floor(Date.now() / 1000) - session.link <= NEW_PASSWORD_WITHIN_S;
 
 // Work that should not hold up the answer: mailing a sign-in link. Sent after
 // the reply where the runtime allows (so how long the reply takes says nothing
@@ -104,6 +103,8 @@ router.post('/link', async (c) => {
     await recordFailure([[addressKey, ADDRESS_WINDOW_MS]]);
     return c.json({ error: 'This sign-in link has been used or has expired. Ask for a new one on the sign-in page.' }, 401);
   }
+  // The link proves the mailbox: a lockout from wrong passwords is lifted, as an admin's reset lifts it.
+  await clearAttempts([`user|${user.username.trim().toLowerCase()}`]);
   setAuthCookie(c, await signToken({ uid: user.id, link: Math.floor(Date.now() / 1000) }));
   return c.json({ ...publicUser(user), new_password_without_current: true });
 });
@@ -115,6 +116,23 @@ router.post('/logout', (c) => {
 
 router.get('/me', authRequired, (c) => c.json({ ...publicUser(c.get('user')), new_password_without_current: freshFromLink(c.get('session')) }));
 
+/**
+ * Null when `password` is the user's current password; else the answer to
+ * give. Wrong ones count against the account as wrong sign-ins do, so a
+ * borrowed session cannot try password after password.
+ */
+export async function wrongCurrentPassword(user, password) {
+  const accountKey = `user|${user.username.trim().toLowerCase()}`;
+  if (await tooMany(accountKey, ACCOUNT_WINDOW_MS, ACCOUNT_MAX)) {
+    return { status: 429, body: { error: 'Too many wrong passwords on this account. Try again in an hour or ask an admin.' } };
+  }
+  if (!isStr(password) || !(await verifyPassword(password, user.password_hash))) {
+    await recordFailure([[accountKey, ACCOUNT_WINDOW_MS]]);
+    return { status: 401, body: { error: 'Current password is incorrect' } };
+  }
+  return null;
+}
+
 router.post('/change-password', authRequired, async (c) => {
   const { current_password, new_password } = await readBody(c);
   // Just signed in by an email link: the old password is what was forgotten.
@@ -123,10 +141,22 @@ router.post('/change-password', authRequired, async (c) => {
   const user = await get('SELECT * FROM users WHERE id = ?', c.get('user').id);
   const problem = passwordProblem(new_password, user.username);
   if (problem) throw badReq(problem);
-  if (!fresh && !(await verifyPassword(current_password, user.password_hash))) {
-    return c.json({ error: 'Current password is incorrect' }, 401);
+  if (!fresh) {
+    const wrong = await wrongCurrentPassword(user, current_password);
+    if (wrong) return c.json(wrong.body, wrong.status);
   }
   await run('UPDATE users SET password_hash = ? WHERE id = ?', await hashPassword(new_password), c.get('user').id);
+  // Changed with no old password: the owner hears, in case it was not them.
+  if (fresh) {
+    const email = (await hub.person(user.id))?.email;
+    if (email) {
+      await mailPeople('auth.password', [email], {
+        subject: 'Your AragoCor password was changed',
+        body: `The password for ${user.username} was changed just now, after signing in with an emailed link. If that was not you, tell an admin straight away.`,
+        ref: { type: 'user', id: user.id },
+      });
+    }
+  }
   return c.json({ ok: true });
 });
 

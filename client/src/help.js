@@ -15,7 +15,7 @@ export const ROLE_STARTS = [
     title: 'Everyone — your first ten minutes',
     steps: [
       'Change your password: the key icon at the bottom of the sidebar (12 characters or more, not a common password, not your username). Click your name there to add your **email** — it is where your reminders and morning summary go, and where a sign-in link goes if you forget your password.',
-      'Forgot your password? On the sign-in page, **Forgot your password?** → your username or email → **Email me a sign-in link**. The link works once, within 15 minutes, and then you choose a new password without the old one. It needs an email on your profile, and the system\u2019s email set up; otherwise an admin resets it on Users & Access.',
+      'Forgot your password? On the sign-in page, **Forgot your password?** → your username or email → **Email me a sign-in link**. The link works once, within 15 minutes; for 15 minutes after signing in with it, a new password needs no old one (the window opens by itself). It needs an email on your profile, and the system\u2019s email set up; otherwise an admin resets it on Users & Access.',
       'Start each day on the **Dashboard**. **Needs you** shows what is waiting on you, and the buttons under it start the everyday jobs.',
       'On any page, the **?** at the top right (How this page works) explains it in a minute.',
       'Your **Inbox** (top of the menu) is everything that is yours to see: a website enquiry nobody has answered, a lead of yours going quiet, sample feedback that is late.',
@@ -99,7 +99,7 @@ export const GUIDES = [
     summary: 'Your email, and which emails you get.',
     steps: [
       'Open it from your name at the foot of the menu.',
-      'Add your **email**: it is where your reminders and the morning summary go, and where a sign-in link goes if you forget your password.',
+      'Add your **email**: it is where your reminders and the morning summary go, and where a sign-in link goes if you forget your password. Changing it asks for your current password (not just after a link sign-in), and the old address is told.',
       'Untick **Email me the reminders** or the **morning email** if you would rather keep to the Inbox.',
       '**On your phone**: put AragoCor on your home screen — on an iPhone, Safari → Share → **Add to Home Screen**; on Android, Chrome → ⋮ → **Install app**. It opens full screen, like an app.',
     ],
@@ -357,7 +357,7 @@ export const GUIDES = [
       'Managers: **Add a person** — their name and email, then tick what they want to hear about: new leads, sample requests, quotes sent or accepted, spend over the review figure, ad spend past budget, invoices past due, domains about to lapse, and **Something failed** (server errors or a nightly job, at most once an hour; ticked for everyone who hears about anything, unless unticked).',
       'Set the **spend review figure** — spend logged at or over it emails whoever ticked it. It is a heads-up, not a gate.',
       '**Finance copy of customer emails** — an address that is blind-copied on every document a manager emails to a customer. Leave it empty for none.',
-      'Managers, once: connect mail. At resend.com → API Keys (the account the website’s form already uses), create a key with Sending access, paste it into **Mail service** and **Save key**. It is kept on the server and never shown again; **Remove key** takes it out.',
+      'Admins, once: connect mail (an admin\u2019s, because whoever holds the key can read what is sent with it, sign-in links included). At resend.com → API Keys (the account the website’s form already uses), create a key with Sending access, paste it into **Mail service** and **Save key**. It is kept on the server and never shown again; **Remove key** takes it out.',
       '**Send a test** to check mail arrives. **Check for overdue things now** runs the morning check straight away.',
       '**Team chat**: paste a Slack, Google Chat, Microsoft Teams or Discord channel’s incoming-webhook address and **Connect**; tick what the channel hears (a new lead, a sample request, a quote won or lost) and **Save**. **Send a test** checks it.',
       '**The website form**: aragocorminerals.com sends its form submissions here as leads by itself — Vercel signs each request, from the live site only, so there is no key to copy. The key on the card is for other form tools (Wix, Zapier and the like), sent as the `X-Inbound-Key` header, never in the web address; **New key** replaces it, and those tools have to be given the new one. If INTERNAL_LEADS_KEY is still set on Vercel from before, delete it there and press **New key** — any preview deployment could read the old one. The card says whether the website still uses the key.',

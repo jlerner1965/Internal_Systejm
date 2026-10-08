@@ -52,7 +52,11 @@ router.put('/settings', requireRole('manager'), async (c) => {
 const RESEND_KEY_RE = /^re_[A-Za-z0-9_-]{8,200}$/;
 const FROM_RE = /^(?:[^<>@\r\n]{1,80}<[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+>|[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+)$/;
 
-router.put('/mail', requireRole('manager'), async (c) => {
+// An admin's: whoever holds the key can read, in that Resend account, every
+// mail sent with it, sign-in links included (sign-in-links.js). A manager
+// pasting a key of their own could sign in as anyone; an admin can already
+// reset anyone's password.
+router.put('/mail', requireRole('admin'), async (c) => {
   const b = await readBody(c);
   const key = typeof b.resend_key === 'string' ? b.resend_key.trim() : '';
   const from = typeof b.notify_from === 'string' ? b.notify_from.trim() : '';
@@ -64,7 +68,7 @@ router.put('/mail', requireRole('manager'), async (c) => {
   return c.json(await settingsView());
 });
 
-router.delete('/mail/key', requireRole('manager'), async (c) => {
+router.delete('/mail/key', requireRole('admin'), async (c) => {
   await keys.clearKey('resend_api_key');
   return c.json(await settingsView());
 });

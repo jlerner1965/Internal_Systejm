@@ -94,7 +94,10 @@ import brandLogo from '../assets/aragocor-logo.png';
 
 // fresh: signed in by an email link a moment ago, so the old password (the
 // one forgotten) is not asked for.
-function ChangePasswordModal({ onClose, fresh = false }) {
+function ChangePasswordModal({ onClose, fresh: freshAtOpen = false }) {
+  // The no-old-password window lasts 15 minutes from the link: past it, the
+  // server asks for the current one, and so does this window.
+  const [fresh, setFresh] = useState(freshAtOpen);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [error, setError] = useState(null);
@@ -108,7 +111,10 @@ function ChangePasswordModal({ onClose, fresh = false }) {
       setDone(true);
       setTimeout(onClose, 900);
     } catch (err) {
-      setError(err.message);
+      if (fresh && err.status === 400 && /Current and new password/.test(err.message)) {
+        setFresh(false);
+        setError('Your link sign-in was over 15 minutes ago, so your current password is needed. Forgotten it? Sign out and ask for a new link.');
+      } else setError(err.message);
     }
   };
 
