@@ -14,9 +14,9 @@ const fromHash = (hash, key) => new URLSearchParams(String(hash).replace(/^#/, '
 export default function SignInLink() {
   const { signInWithLink } = useAuth();
   const navigate = useNavigate();
+  // Only the code: whose account it signs in comes from the server, once used
+  // (the password window names it), as the address could be edited.
   const [code] = useState(() => fromHash(window.location.hash, 't'));
-  // Whose account the link is for, as the email wrote it; only shown, never trusted.
-  const [account] = useState(() => fromHash(window.location.hash, 'u'));
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -45,11 +45,7 @@ export default function SignInLink() {
         </div>
         {code ? (
           <>
-            <p>
-              {account ? <>This link signs you in as <strong>{account}</strong>, once.</> : 'This link signs you in once.'}
-              {' '}You then have 15 minutes to choose a new password without the old one.
-            </p>
-            {account && <p className="dim">Not your account? Close this page: a link signs in as whoever it was sent for.</p>}
+            <p>This link signs you in once, as the account the email named. You then have 15 minutes to choose a new password without the old one.</p>
             {error && <div className="form-error">{error}</div>}
             <button className="btn primary" type="button" onClick={go} disabled={busy || !!error} style={{ width: '100%', justifyContent: 'center', padding: '9px' }}>
               {busy ? 'Signing in…' : 'Sign in'}

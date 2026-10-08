@@ -59,6 +59,9 @@ router.put('/:id', async (c) => {
 
 router.put('/:id/password', async (c) => {
   const id = Number(c.req.param('id'));
+  // Your own goes through Change password, which asks for the current one:
+  // else an admin's borrowed session could take the admin account for good.
+  if (id === c.get('user').id) return c.json({ error: 'Change your own password with Change password at the foot of the menu: it asks for your current one.' }, 409);
   const user = await get('SELECT * FROM users WHERE id = ?', id);
   if (!user) return c.json({ error: 'User not found' }, 404);
   const { password } = await readBody(c);
@@ -67,7 +70,7 @@ router.put('/:id/password', async (c) => {
   await run('UPDATE users SET password_hash = ? WHERE id = ?', await hashPassword(password), id);
   // "Ask an admin", the lockout says: a reset lets the account in again at
   // once, whatever its failed attempts (the per-address counts stay).
-  await clearAttempts([`user|${String(user.username).trim().toLowerCase()}`]);
+  await clearAttempts([`user|${String(user.username).trim().toLowerCase()}`, `pwcheck|${user.id}`]);
   return c.json({ ok: true });
 });
 

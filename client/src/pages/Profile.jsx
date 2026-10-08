@@ -64,12 +64,14 @@ export default function Profile() {
   // A new email takes the current password (it is where a sign-in link goes),
   // except just after signing in by a link.
   const [currentPw, setCurrentPw] = useState('');
+  // The server's say, when the 15 minutes after a link ran out with the page open.
+  const [askPassword, setAskPassword] = useState(false);
   useEffect(() => {
     if (data && !form) setForm({ email: data.email || '', phone: data.phone || '', title: data.title || '', email_mentions: data.email_mentions, digest: data.digest });
   }, [data, form]);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const emailChanged = !!form && !!data && form.email.trim().toLowerCase() !== (data.email || '').toLowerCase();
-  const needsPassword = emailChanged && !user.new_password_without_current;
+  const needsPassword = emailChanged && (askPassword || !user.new_password_without_current);
   const save = async (e) => {
     e.preventDefault();
     setNote(null);
@@ -80,6 +82,7 @@ export default function Profile() {
       refreshPeople();
       setNote({ ok: true, text: 'Saved.' });
     } catch (err) {
+      if (err.status === 400 && /current password/.test(err.message)) setAskPassword(true);
       setNote({ ok: false, text: err.message });
     }
   };

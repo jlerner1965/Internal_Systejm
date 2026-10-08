@@ -104,7 +104,7 @@ router.post('/link', async (c) => {
     return c.json({ error: 'This sign-in link has been used or has expired. Ask for a new one on the sign-in page.' }, 401);
   }
   // The link proves the mailbox: a lockout from wrong passwords is lifted, as an admin's reset lifts it.
-  await clearAttempts([`user|${user.username.trim().toLowerCase()}`]);
+  await clearAttempts([`user|${user.username.trim().toLowerCase()}`, `pwcheck|${user.id}`]);
   setAuthCookie(c, await signToken({ uid: user.id, link: Math.floor(Date.now() / 1000) }));
   return c.json({ ...publicUser(user), new_password_without_current: true });
 });
@@ -118,16 +118,17 @@ router.get('/me', authRequired, (c) => c.json({ ...publicUser(c.get('user')), ne
 
 /**
  * Null when `password` is the user's current password; else the answer to
- * give. Wrong ones count against the account as wrong sign-ins do, so a
- * borrowed session cannot try password after password.
+ * give. Wrong ones are counted, so a borrowed session cannot try password
+ * after password; on their own count, not the sign-in page's, so wrong
+ * sign-ins from anyone cannot stop the owner changing theirs.
  */
 export async function wrongCurrentPassword(user, password) {
-  const accountKey = `user|${user.username.trim().toLowerCase()}`;
-  if (await tooMany(accountKey, ACCOUNT_WINDOW_MS, ACCOUNT_MAX)) {
-    return { status: 429, body: { error: 'Too many wrong passwords on this account. Try again in an hour or ask an admin.' } };
+  const key = `pwcheck|${user.id}`;
+  if (await tooMany(key, ACCOUNT_WINDOW_MS, ACCOUNT_MAX)) {
+    return { status: 429, body: { error: 'Too many wrong passwords. Try again in an hour, or sign out and use a sign-in link.' } };
   }
   if (!isStr(password) || !(await verifyPassword(password, user.password_hash))) {
-    await recordFailure([[accountKey, ACCOUNT_WINDOW_MS]]);
+    await recordFailure([[key, ACCOUNT_WINDOW_MS]]);
     return { status: 401, body: { error: 'Current password is incorrect' } };
   }
   return null;
