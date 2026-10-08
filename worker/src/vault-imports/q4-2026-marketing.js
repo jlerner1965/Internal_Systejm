@@ -17,7 +17,7 @@ export default [
     shelf: 'Marketing',
     owner: 'James',
     tags: 'Q4 2026, marketing budget, aragocor-marketing-2026-q4',
-    notes: 'The Q4 2026 marketing budget, Oct 1 – Dec 31, 2026, in USD, prepared by James Lerner on 8 Oct 2026. Proposed; not yet approved. $3,000 in all: Promote $900, Make assets $975, Samples $300, Tools and subscriptions $531, Reserve $294. By month, before the reserve: Oct $1,098, Nov $1,054, Dec $554; the reserve has no monthly split (record each draw with the date, amount and reason). Two sheets: Budget (the 18 lines, and the $0 items left out on purpose) and Google Ads plan. It is a cap, not a spending target, and taxes are excluded. Its Google Search line is the planned campaign "Google Search pilot" on Marketing → Google Ads; nothing else in it is loaded anywhere, and the Marketing budget on Expenses & Budgets is unchanged. Estimates until invoices or quotes arrive: photography, the film edit, design templates, printed inserts, sample kits, business email and the AI and cloud allowance. The domain renewals ($24 + $45) count only those that renew Oct–Dec, so the October month shown is a placeholder.',
+    notes: 'The Q4 2026 marketing budget, Oct 1 – Dec 31, 2026, in USD, prepared by James Lerner on 8 Oct 2026. Proposed, then approved by James Lerner on 8 Oct 2026. $3,000 in all: Promote $900, Make assets $975, Samples $300, Tools and subscriptions $531, Reserve $294. By month, before the reserve: Oct $1,098, Nov $1,054, Dec $554; the reserve has no monthly split (record each draw with the date, amount and reason). Two sheets: Budget (the 18 lines, and the $0 items left out on purpose) and Google Ads plan. It is a cap, not a spending target, and taxes are excluded. It is on Expenses & Budgets: every line by month as the Q4 2026 marketing budget, and Marketing at $1,000 a month (the $3,000 over three months). Its Google Search line is also the campaign "Google Search pilot" on Marketing → Google Ads. Estimates until invoices or quotes arrive: photography, the film edit, design templates, printed inserts, sample kits, business email and the AI and cloud allowance. The domain renewals ($24 + $45) count only those that renew Oct–Dec, so the October month shown is a placeholder.',
     base64: [
       'UEsDBBQACAgIAAIsSF0AAAAAAAAAAAAAAAAaAAAAeGwvX3JlbHMvd29ya2Jvb2sueG1sLnJlbHO9kstqwzAQRff5CjH7WLb7oBTL',
       '2ZRCtm36AUIeWya2JEbTR/6+alMaB4LpwnQl5kpz70Ez1eZjHMQbUuy9U1BkOQh0xje96xS87B7Xd7CpV9UTDprTk2j7EEXqcVGB',
@@ -275,7 +275,7 @@ export default [
     shelf: 'Marketing',
     owner: 'James',
     tags: 'Q4 2026, marketing budget, aragocor-marketing-2026-q4',
-    notes: 'Eight measures, by month and for Q4 2026, from the Q4 2026 marketing budget. Proposed; not yet approved. The one that matters most: 10 qualified quote requests in Q4, all channels (a grade, volume and delivery point AragoCor can serve). Search ad spend ($750) is a cap, not a goal; Search ad clicks (188) are an estimate at $4 a click, not a forecast. The system does not track targets, so they are kept here; the quote requests, the inquiries and the click estimate are also in the Google Search pilot\'s goal on Marketing → Google Ads.',
+    notes: 'Eight measures, by month and for Q4 2026, from the Q4 2026 marketing budget. Proposed, then approved by James Lerner on 8 Oct 2026. The one that matters most: 10 qualified quote requests in Q4, all channels (a grade, volume and delivery point AragoCor can serve). Search ad spend ($750) is a cap, not a goal; Search ad clicks (188) are an estimate at $4 a click, not a forecast. The system does not track targets, so they are kept here; the quote requests, the inquiries and the click estimate are also in the Google Search pilot\'s goal on Marketing → Google Ads.',
     base64: [
       'bWVhc3VyZSxvY3Qsbm92LGRlYyxxNCxub3Rlcw0KIlF1YWxpZmllZCBxdW90ZSByZXF1ZXN0cywgYWxsIGNoYW5uZWxzIiwyLDQs',
       'NCwxMCwiUXVhbGlmaWVkID0gYSBncmFkZSwgdm9sdW1lIGFuZCBkZWxpdmVyeSBwb2ludCBBcmFnb0NvciBjYW4gc2VydmUuIFRo',
@@ -298,7 +298,7 @@ export default [
     shelf: 'Marketing',
     owner: 'James',
     tags: 'Q4 2026, marketing budget, aragocor-marketing-2026-q4',
-    notes: 'Fourteen dates, 9 Oct 2026 – 4 Jan 2027, from the Q4 2026 marketing budget. Proposed; not yet approved. Among them: buyer pages live Oct 9, Google Search ads start Oct 15, Review 1 Nov 2, the film Nov 9, Review 2 Dec 1, Q4 results read Jan 4. Review 1 decides November\'s ad money, the LinkedIn boost and reserve draws; Review 2 decides December\'s ad money. The system has no calendar for them, so they are kept here.',
+    notes: 'Fourteen dates, 9 Oct 2026 – 4 Jan 2027, from the Q4 2026 marketing budget. Proposed, then approved by James Lerner on 8 Oct 2026. Among them: buyer pages live Oct 9, Google Search ads start Oct 15, Review 1 Nov 2, the film Nov 9, Review 2 Dec 1, Q4 results read Jan 4. Review 1 decides November\'s ad money, the LinkedIn boost and reserve draws; Review 2 decides December\'s ad money. The system has no calendar for them, so they are kept here.',
     base64: [
       'ZGF0ZSxtaWxlc3RvbmUsbm90ZXMNCjIwMjYtMTAtMDksIkJ1eWVyIHBhZ2VzLCBncmFkZSBzaGVldHMgYW5kIExpbmtlZEluIHJl',
       'ZnJlc2ggbGl2ZSIsDQoyMDI2LTEwLTE1LEdvb2dsZSBTZWFyY2ggYWRzIHN0YXJ0LE9ubHkgb25jZSB0aGUgcGFnZXMgYW5kIHF1',

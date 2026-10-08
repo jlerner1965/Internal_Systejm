@@ -322,6 +322,8 @@ export const GUIDES = [
       'Spend at or over the review figure (Settings → Notifications) emails whoever asked to hear about it. It is a heads-up, not a gate. An import sends one email for all its lines over the figure.',
       'A budget is one fixed amount per category for the site, the same every month until a manager changes it with **Set budgets**; every change is kept (**Changes** in that window). A category left empty has no budget.',
       'The budget meters show the month’s spend against each category’s budget. Over budget shows in red; nothing is blocked.',
+      'In October, November and December 2026 the **Q4 2026 marketing budget** shows under the meters: the quarter’s Marketing spend against its $3,000, each month’s plan against the spend logged under Marketing on every site, the $294 reserve, and **The 18 lines** to open, each with its conditions. The reserve has no monthly split: log a draw as Marketing spend and say why in what it was for. It shows as spend above that month’s plan, in amber, not red. The panel is read here, not edited.',
+      'Marketing’s own budget is $1,000 a month (the $3,000 over three months). Spent as planned, its meter reads over in October ($1,098) and November ($1,054); the panel’s months are the plan’s own. It stays $1,000 from January until a manager changes it.',
       'Logged more than 10 business days after the date is marked late, so the bookkeeper knows. Imported spend follows the same rule.',
     ],
   },

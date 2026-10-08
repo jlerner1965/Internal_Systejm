@@ -1,9 +1,10 @@
 import { Hono } from 'hono';
 import { get, all, run, batch } from '../db.js';
 import { requireRole } from '../auth.js';
-import { badReq, isStr, isPos, isNonNeg, isDate, today, readBody } from '../validate.js';
+import { badReq, isStr, isPos, isNonNeg, isDate, isMonth, today, readBody } from '../validate.js';
 import * as svc from '../services.js';
 import * as notify from '../notify.js';
+import { round2 } from '../money.js';
 
 // ---- /api/expenses ----------------------------------------------------------
 export const expenses = new Hono();
@@ -189,6 +190,72 @@ budgets.get('/', async (c) => {
     return { category, ...state };
   });
   return c.json({ month, site, categories });
+});
+
+// A budget set out line by line over a run of months (budget_plans: the Q4
+// 2026 marketing budget, James, 8 Oct 2026), shown in any of its months:
+// each line by month, the totals worked out here, and beside each month the
+// spend logged under the plan's category, across every site. Logged means
+// on the books, as the meters above count it (drafts are not). A reserve has
+// no months, so spend above a month's plan is added up as what the reserve
+// may be covering.
+function monthsBetween(first, last) {
+  const out = [];
+  let [y, m] = first.split('-').map(Number);
+  for (let ym = first; ym <= last; ym = `${y}-${String(m).padStart(2, '0')}`) {
+    out.push(ym);
+    if (++m > 12) { m = 1; y += 1; }
+  }
+  return out;
+}
+
+budgets.get('/plans', async (c) => {
+  const month = isMonth(c.req.query('month')) ? c.req.query('month') : today().slice(0, 7);
+  const plans = await all('SELECT * FROM budget_plans WHERE ? BETWEEN first_month AND last_month ORDER BY id', month);
+  if (!plans.length) return c.json({ month, plans: [] });
+  const ids = JSON.stringify(plans.map((p) => p.id));
+  const lines = await all('SELECT * FROM budget_plan_lines WHERE plan_id IN (SELECT value FROM json_each(?)) ORDER BY plan_id, position', ids);
+  const logged = await all(
+    `SELECT category, substr(date, 1, 7) AS month, SUM(amount) AS spent
+       FROM expenses
+      WHERE status = 'approved' AND category IN (SELECT value FROM json_each(?))
+        AND substr(date, 1, 7) BETWEEN ? AND ?
+      GROUP BY category, month`,
+    JSON.stringify([...new Set(plans.map((p) => p.category))]),
+    plans.reduce((a, p) => (p.first_month < a ? p.first_month : a), plans[0].first_month),
+    plans.reduce((a, p) => (p.last_month > a ? p.last_month : a), plans[0].last_month)
+  );
+  const spentIn = new Map(logged.map((r) => [`${r.category}|${r.month}`, r.spent]));
+  return c.json({
+    month,
+    plans: plans.map((p) => {
+      const months = monthsBetween(p.first_month, p.last_month);
+      const own = lines.filter((l) => l.plan_id === p.id).map(({ plan_id, months_json, ...l }) => ({
+        ...l, months: months_json ? JSON.parse(months_json) : null,
+      }));
+      const groups = [];
+      for (const l of own) {
+        let g = groups.find((x) => x.group === l.line_group);
+        if (!g) groups.push(g = { group: l.line_group, total: 0, lines: [] });
+        g.lines.push(l);
+        g.total = round2(g.total + l.total);
+      }
+      const byMonth = months.map((m) => ({
+        month: m,
+        planned: round2(own.reduce((sum, l) => sum + (l.months?.[m] || 0), 0)),
+        logged: round2(spentIn.get(`${p.category}|${m}`) || 0),
+      }));
+      return {
+        plan_key: p.plan_key, title: p.title, category: p.category, first_month: p.first_month, last_month: p.last_month,
+        total: p.total, reserve: p.reserve, approval: p.approval, notes: p.notes,
+        lines_total: round2(own.reduce((sum, l) => sum + l.total, 0)),
+        months: byMonth,
+        logged_total: round2(byMonth.reduce((sum, m) => sum + m.logged, 0)),
+        above_plan: round2(byMonth.reduce((sum, m) => sum + Math.max(0, m.logged - m.planned), 0)),
+        groups,
+      };
+    }),
+  });
 });
 
 // The history of one site's budgets, newest first.

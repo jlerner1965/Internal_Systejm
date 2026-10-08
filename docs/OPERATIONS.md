@@ -225,10 +225,12 @@ Four layers, from quickest to most complete:
    The last step matters: `schema.sql` already has every migration's changes,
    so the restored database must record them as applied, or its first deploy
    replays them and fails on "duplicate column" (Rule 2 in the launch brief).
-   A migration that fixes data rather than adding a column (0004 to 0007
-   today) then never runs on the restored rows: if the backup is older than
+   A migration that fixes or adds data rather than adding a column (0001,
+   0004 to 0008 and 0010 to 0015 today; 0002, 0003 and 0009 only add
+   columns) then never runs on the restored rows: if the backup is older than
    one of them, run that file against the restored database before marking,
-   the same way (each is safe to run twice).
+   the same way (each is safe to run twice). 0015, for one, holds the Q4 2026
+   marketing budget and Marketing's $1,000 a month.
    Then point `database_id` in `worker/wrangler.toml` at the new database and
    deploy. The smoke test proves this round trip on every run: every table
    comes back whole and every reference holds.

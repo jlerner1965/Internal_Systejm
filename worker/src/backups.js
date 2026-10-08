@@ -13,6 +13,7 @@ export const BACKUP_TABLES = [
   'maintenance_logs', 'stock_movements', 'production_records', 'orders',
   'order_items', 'invoices', 'invoice_items', 'payments', 'shipments',
   'expenses', 'expense_approvals', 'budgets', 'fixed_budgets', 'budget_changes',
+  'budget_plans', 'budget_plan_lines',
   'site_inputs', 'site_markets', 'equipment_schedule', 'site_obligations',
   'contacts', 'samples', 'sample_followups',
   // The documents module. Its files are not in the database at all — they live
@@ -57,8 +58,10 @@ export const NOT_IN_BACKUP = ['attachments', 'sample_documents', 'login_attempts
 
 // The export comes in parts of at most PART_SIZE tables — one query per
 // table, and D1 allows 50 per request on the Free plan. The Users page fetches
-// every part and saves them as one file, in the same format as before.
-export const PART_SIZE = 30;
+// every part and saves them as one file, in the same format as before. 31,
+// not 30, since the budget plans (item 30): 61 tables stay two parts, the
+// nightly ones at 10:00 and 11:00 UTC, clear of the website check at 12:00.
+export const PART_SIZE = 31;
 export const PARTS = Math.ceil(BACKUP_TABLES.length / PART_SIZE);
 
 // Never in a backup (WP-8): a real password hash, and the website's inbound
