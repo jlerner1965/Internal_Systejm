@@ -86,7 +86,7 @@ export const GUIDES = [
     steps: [
       'Click a line to open the thing it is about — it is marked read. **read** / **unread** on the right flips it without opening.',
       'The number beside **Inbox** in the menu is what is unread. **Mark all read** clears it.',
-      'They are also emailed to you, if your profile has an email — turn that off on your profile.',
+      'A website enquiry nobody has answered and sample feedback that is late are also emailed to you, if your profile has an email — turn that off on your profile.',
     ],
     rules: [
       'You only ever see your own inbox.',
@@ -99,7 +99,7 @@ export const GUIDES = [
     steps: [
       'Open it from your name at the foot of the menu.',
       'Add your **email**: it is where your reminders and the morning summary go.',
-      'Untick **Email me what lands in my Inbox** or the **morning email** if you would rather keep to the Inbox.',
+      'Untick **Email me the reminders** or the **morning email** if you would rather keep to the Inbox.',
       '**On your phone**: put AragoCor on your home screen — on an iPhone, Safari → Share → **Add to Home Screen**; on Android, Chrome → ⋮ → **Install app**. It opens full screen, like an app.',
     ],
     rules: [

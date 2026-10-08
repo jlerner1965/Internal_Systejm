@@ -66,7 +66,7 @@ export default function Inbox() {
       </div>
       <div className="card">
         {data && items.length === 0 ? (
-          <EmptyState>{tab === 'all' ? 'Nothing yet. A website enquiry nobody has answered, a lead of yours going quiet or sample feedback that is late lands here, and by email when your profile has an address.' : 'Nothing here.'}</EmptyState>
+          <EmptyState>{tab === 'all' ? 'Nothing yet. A website enquiry nobody has answered, a lead of yours going quiet or sample feedback that is late lands here. The first and the last are emailed too, when your profile has an address.' : 'Nothing here.'}</EmptyState>
         ) : (
           <ul className="inbox-list">
             {items.map((i) => (

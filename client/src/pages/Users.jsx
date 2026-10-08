@@ -323,7 +323,7 @@ export default function Users() {
               <tr key={u.id}>
                 <td className="strong">{u.username}{me?.id === u.id && <span className="dim"> (you)</span>}</td>
                 <td>{u.full_name}</td>
-                <td>{profileOf(u.id)?.email || <span className="dim">{u.active ? 'none — mentions stay in the app' : '—'}</span>}</td>
+                <td>{profileOf(u.id)?.email || <span className="dim">{u.active ? 'none — reminders stay in the app' : '—'}</span>}</td>
                 <td><Badge kind={ROLE_KIND[u.role]}>{u.role}</Badge></td>
                 <td>{u.active ? <Badge kind="ok">active</Badge> : <Badge kind="muted">deactivated</Badge>}</td>
                 <td className="dim nowrap">{fmtDate(u.created_at)}</td>

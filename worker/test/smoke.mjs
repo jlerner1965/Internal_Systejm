@@ -869,11 +869,15 @@ assert.equal((await call('DELETE', `/api/locker/links/${rfp.data.id}`, { cookie:
 
   // Migration 0012 corrects three of 0011's notes, only where they still read as 0011 wrote them.
   const m12 = fs.readFileSync(path.join(workerDir, 'migrations/0012_link_notes_corrected.sql'), 'utf8');
+  // The website link as 0011 would have written it, had the team not listed theirs first.
+  raw.prepare('INSERT INTO asset_links (title, url, category, notes) VALUES (?, ?, ?, ?)').run('Website: www.aragocorminerals.com', 'https://www.aragocorminerals.com/', 'Marketing',
+    "The public site. Its enquiry form puts each lead on Leads & customers (from 29 Sep 2026; earlier ones are in the website's enquiries database).");
   raw.exec(m12);
   raw.exec(m12);
   const noteOf = (url) => raw.prepare('SELECT notes FROM asset_links WHERE url = ?').get(url)?.notes;
   assert.match(noteOf('https://www.aragocorminerals.com/api/health'), /does not count towards "ok"/);
   assert.match(noteOf('https://supabase.com/dashboard/project/gvzaeqzpxukrrmgurclq'), /if it is still there.*28–29 Sep 2026/);
+  assert.match(raw.prepare(`SELECT notes FROM asset_links WHERE title = 'Website: www.aragocorminerals.com'`).get().notes, /\(from 28–29 Sep 2026;/);
   assert.equal(raw.prepare(`SELECT notes FROM asset_links WHERE title = 'Our website'`).get().notes, null, 'what the team wrote is left alone');
 }
 
@@ -2058,6 +2062,12 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   const foundLink = (await call('GET', '/api/search?q=brand%20guide', { cookie: andrew })).data;
   assert.ok(foundLink.find((g) => g.kind === 'link')?.items.some((i) => i.href === 'https://www.canva.com/x'), JSON.stringify(foundLink));
   assert.deepEqual((await call('GET', '/api/search?q=%25%25', { cookie: andrew })).data, [], '% is a letter here');
+  // Tasks is switched off (James, 8 Oct 2026): search never sends anyone to one.
+  assert.equal((await call('POST', '/api/tasks', { cookie: andrew, body: { title: 'Zebrawood pallet count' } })).status, 201);
+  assert.deepEqual((await call('GET', '/api/search?q=zebrawood', { cookie: andrew })).data, [], 'no task results');
+  // Nor is a team board post offered to the team chat channel.
+  const chatEvents = (await call('GET', '/api/notify/chat/events', { cookie: shane })).data;
+  assert.ok(chatEvents.length > 0 && !chatEvents.some((e) => e.key === 'team.post'), JSON.stringify(chatEvents));
   assert.equal((await call('GET', '/api/search?q=western')).status, 401);
   const feed = (await call('GET', '/api/dashboard/feed', { cookie: andrew })).data;
   assert.ok(feed.length > 0 && feed[0].customer && feed.length <= 30, 'the feed is company timeline lines');
@@ -2358,9 +2368,11 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.match(inboxOf('andrew').at(-1).title, /finished: Call Western/);
   assert.equal((await call('POST', `/api/tasks/${task.data.id}/reopen`, { cookie: shane })).data.done_at, null);
 
-  // A mention on a company's timeline.
+  // @mentions are switched off (James, 8 Oct 2026): "@nick" in a company's
+  // note is only words, and Nick hears nothing he would not have anyway.
+  const nickBefore = inboxOf('nick').length;
   await call('POST', `/api/customers/${western.id}/activities`, { cookie: andrew, body: { kind: 'note', summary: '@nick pricing question from Western' } });
-  assert.match(inboxOf('nick').at(-1).title, /mentioned you on Western Landscape Supply/);
+  assert.ok(!inboxOf('nick').slice(nickBefore).some((i) => /mentioned you/.test(i.title)), 'no mention from a note');
 
   // The inbox: count, read all.
   assert.ok((await call('GET', '/api/inbox/count', { cookie: nick })).data.unread > 0);

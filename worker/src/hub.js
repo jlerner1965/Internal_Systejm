@@ -151,17 +151,15 @@ export async function conversationPosted({ entityType, entityId, text, author })
   return { mentioned };
 }
 
-/** A line on a company's timeline: mentions are told; so is the lead's owner. */
+/**
+ * A line on a company's timeline: the lead's owner is told. @mentions are
+ * switched off (James, 8 Oct 2026), so "@nick" in a note is only words.
+ */
 export async function timelineNoted({ customerId, text, kind, author }) {
   const ref = await recordRef('customer', customerId);
   if (!ref) return;
   const said = excerpt(text);
-  const mentioned = mentionedIn(text, await people()).filter((id) => id !== author.id);
-  await deliver(mentioned, {
-    kind: 'mention', title: `${author.full_name} mentioned you on ${ref.label}`, body: said, link: ref.link,
-    entity_type: 'customer', entity_id: customerId, actor_id: author.id,
-  }, { mail: true });
-  await deliver((await ownersOf('customer', customerId)).filter((id) => id !== author.id && !mentioned.includes(id)), {
+  await deliver((await ownersOf('customer', customerId)).filter((id) => id !== author.id), {
     kind: 'lead', title: `${author.full_name} logged a ${kind} on ${ref.label}`, body: said, link: ref.link,
     entity_type: 'customer', entity_id: customerId, actor_id: author.id,
   });

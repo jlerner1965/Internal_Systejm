@@ -85,7 +85,7 @@ export default function Profile() {
           <Field label="Email" hint="Where your reminders and morning email go">
             <input className="input" type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="you@aragocorminerals.com" />
           </Field>
-          <label className="check-row"><input type="checkbox" checked={form.email_mentions} onChange={(e) => set('email_mentions', e.target.checked)} /> Email me what lands in my Inbox: an enquiry nobody has answered, a lead going quiet, sample feedback that is late</label>
+          <label className="check-row"><input type="checkbox" checked={form.email_mentions} onChange={(e) => set('email_mentions', e.target.checked)} /> Email me the reminders that land in my Inbox: a website enquiry nobody has answered, sample feedback that is late</label>
           <label className="check-row"><input type="checkbox" checked={form.digest} onChange={(e) => set('digest', e.target.checked)} /> A morning email with my follow-ups, leads going quiet and what is unread — only on days there is something</label>
           {note && <div className={note.ok ? 'form-ok' : 'form-error'}>{note.text}</div>}
           <div className="field-row" style={{ marginTop: 10 }}><button className="btn primary" type="submit">Save</button></div>

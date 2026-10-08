@@ -28,7 +28,7 @@ One read-only query turns both into a file that **Leads & customers → Import f
    - Under Match the values, Website should read Website and Lead should read Prospect.
    - **Owner** is blank. Fill it in in the file first if you want one (see going cold, above).
    - Look through the rows and press **Import**.
-3. **Look at what was skipped.** The import matches on the name, so a company already on the list is skipped and left as it is. Those rows are the ones already here, from the website since 28–29 Sep or typed in by hand. Their earlier enquiries are not added to them; the preview shows which, and the file has the details if one matters.
+3. **Look at what was skipped.** The import matches on the name, so a company already on the list is skipped and left as it is. Almost always it is the same company, already here from the website since 28–29 Sep or typed in by hand. Rarely it is a different one with the same name (two people called the same, say, the second not yet here). Either way its row is not imported, and its earlier enquiries are not added: the preview shows which rows, and the file has the details if one matters.
    - A company already here under another name arrives twice. Delete its row from the file before importing.
 4. **Tick it off** under "Needs James" in `STATUS.md`.
 
@@ -46,6 +46,7 @@ The query was tested on 8 Oct 2026 in Postgres 16, against the website's own tab
 - a first contact with no phone beside a second with one;
 - a company given as "N/A" or as "gmail.com";
 - a message of 1,500 emoji;
+- "&", "<" and ">" in a company name, a document title and a message;
 - enquiries on either side of the cut-off.
 
 The files it produced were then read by this system's own import code: every column and value was matched, and no row was refused.

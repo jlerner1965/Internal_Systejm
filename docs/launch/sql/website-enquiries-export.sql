@@ -19,13 +19,15 @@ rules AS (
          '^(n/?a|none|-{1,2}|self|individual|personal|home|private|test)$' AS placeholder
 ),
 -- The website removed document_requests on 13 Sep 2026 if it was empty, so
--- it is read only if it is still there (through query_to_xml, which runs a
--- query given as text; json_agg keeps every character intact on the way).
+-- it is read only if it is still there: query_to_xml runs a query given as
+-- text. The rows travel as one JSON value, and XMLTABLE gives it back exactly
+-- as written (xpath() would hand back "&" as "&amp;").
 doc_requests AS (
-  SELECT coalesce(nullif((xpath('string(/row/j)', query_to_xml(
+  SELECT coalesce(x.j, '[]')::json AS rows
+    FROM XMLTABLE('/row' PASSING (query_to_xml(
            CASE WHEN to_regclass('public.document_requests') IS NULL THEN 'SELECT NULL::text AS j'
                 ELSE 'SELECT json_agg(d)::text AS j FROM (SELECT created_at, document_slug, document_title, full_name, work_email, company, job_title, phone, country, application, annual_volume, notes FROM public.document_requests) d' END,
-           false, true, '')))[1]::text, ''), '[]')::json AS rows
+           false, true, '')) COLUMNS j text PATH 'j') AS x
 ),
 received AS (
   SELECT l.created_at, l.company, l.full_name, l.work_email, l.phone, l.industry,

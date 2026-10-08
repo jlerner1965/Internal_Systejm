@@ -219,7 +219,7 @@ export function composeSetup(f) {
     state: noEmail.length ? 'todo' : 'done',
     detail: noEmail.length
       ? `${f.team.length - noEmail.length} of ${f.team.length} — still without one: ${noEmail.map((p) => p.full_name).join(', ')}`
-      : `All ${f.team.length} — mentions, tasks, the morning email and replies to quotes reach them`,
+      : `All ${f.team.length} — reminders, the morning email and replies to quotes reach them`,
   });
   add({
     key: 'passwords', group: 'team', title: 'Nobody signs in with a starter password', link: '/users', link_label: 'Settings → Users & Access', manual: true,
@@ -240,7 +240,7 @@ export function composeSetup(f) {
   add({
     key: 'my_email', group: 'you', title: 'Your email', link: '/profile', link_label: 'Your profile',
     state: f.myEmail ? 'done' : 'todo',
-    detail: f.myEmail || 'Add it so mentions, tasks and replies from customers reach you',
+    detail: f.myEmail || 'Add it so reminders and replies from customers reach you',
   });
 
   const counted = items.filter((i) => COUNTED.includes(i.group));

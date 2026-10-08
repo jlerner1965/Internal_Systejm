@@ -136,9 +136,10 @@ there too.
 
 **The team hub** (`hub.js` on both backends) — each person's **Inbox**:
 reminders (a website enquiry nobody has answered, a lead going quiet, sample
-feedback that is late) and news of the leads they own, also mailed when their
-profile has an address. The **Discussion** and **Tasks** at the foot of each
-record, **Tasks** (`/tasks`), the **Team board** (`/team`) and @mentions are
+feedback that is late) and news of the leads they own; an unanswered enquiry
+and late sample feedback are mailed too, when their profile has an address. The **Discussion** and **Tasks** at the foot of each
+record, **Tasks** (`/tasks`), the **Team board** (`/team`) and @mentions (a
+note's "@name" is only words now) are
 switched off (James, 8 Oct 2026: nobody will use them): off the menu, the
 records, Needs you, search and the guide, with their API and data intact; a
 company's timeline stays. The menu counts unread items. A **morning digest**
