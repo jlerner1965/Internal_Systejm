@@ -11,7 +11,10 @@
 // the reminders of unanswered enquiries and late sample feedback. At
 // midnight UTC: housekeeping of the error log. At 12:00 UTC: the website
 // check, which copies the website's files into R2 (website.js); in any other
-// hour with files still waiting, the next batch of them. At 16:00, after the night's last job: the optional heartbeat.
+// hour with files still waiting, the next batch of them. In any other hour
+// but the backup's, the next file sent with the code for Assets, one an hour
+// (vault-imports.js). At 16:00, after the night's last job: the optional
+// heartbeat.
 //
 // Each job runs on its own (WP-7): a failing one is written down with its
 // message and never stops the next; every run lands in job_runs, where Setup
@@ -24,6 +27,7 @@ import * as hub from './hub.js';
 import * as backups from './backups.js';
 import * as leads from './leads.js';
 import * as website from './website.js';
+import * as vaultImports from './vault-imports.js';
 import { reminders } from './reminders.js';
 import { currentEnv } from './db.js';
 import { pruneLoginAttempts } from './login-attempts.js';
@@ -72,13 +76,17 @@ export async function morningJob(hourUtc) {
   if (hourUtc === 14) await job('ga4', analyticsPull);
   if (hourUtc === 15) await job('digests', hub.digests);
   if (hourUtc === 16) await job('going_cold', hub.goingCold);
-  if (hourUtc >= backups.FIRST_HOUR && hourUtc < backups.FIRST_HOUR + backups.PARTS) {
+  const backupHour = hourUtc >= backups.FIRST_HOUR && hourUtc < backups.FIRST_HOUR + backups.PARTS;
+  if (backupHour) {
     const part = hourUtc - backups.FIRST_HOUR;
     await job(backupJob(part), () => backupPart(part));
   }
   if (hourUtc === HOUSEKEEPING_HOUR) await job('housekeeping', trimLogs);
   if (hourUtc === website.WEBSITE_HOUR) await job('website', website.check);
   else if (await website.hasWaiting()) await job('website_files', website.copyWaiting);
+  // One file an hour, never beside a backup part or the website's files: each
+  // of those is an hour's work already.
+  else if (!backupHour && await vaultImports.hasWaiting()) await job('vault_imports', vaultImports.copyWaiting);
   // Written before what follows reads them.
   await writeRuns(runs);
   // The heartbeat looks at the day's runs, and its own row goes in before the

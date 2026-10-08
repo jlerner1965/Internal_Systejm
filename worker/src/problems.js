@@ -27,6 +27,7 @@ export const JOBS = {
   housekeeping: 'Housekeeping',
   website: 'Website check',
   website_files: 'Website files copy',
+  vault_imports: 'Files sent with the code, onto Assets',
   heartbeat: 'Heartbeat',
   problems: 'Problems check',
 };

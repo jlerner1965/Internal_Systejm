@@ -25,6 +25,7 @@ job ran*. California is 7 hours behind UTC in summer, 8 in winter.
 | 21:00 | 2pm | Notifications sweep again | Settings → Notify → the log |
 | 00:00 | 5pm | Housekeeping: the error log keeps its newest 1,000 rows | Settings → Setup |
 | every hour | | The sign-in counters' prune; the count of website enquiries past the hourly cap; last, the problems check, which emails "Something failed" at most once an hour | Settings → Setup |
+| any hour but 10:00, 11:00 and 12:00 | | Files sent with the code (`worker/src/vault-imports.js`): the next one goes on its Assets shelf, one an hour, once only; not in an hour that copies website files either | Assets → Files |
 | 16:00 | 9am | The optional heartbeat, after the going-cold nudges, only if every job of the last day ran | Your outside monitor |
 
 Three things run outside the Worker:

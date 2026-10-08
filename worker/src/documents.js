@@ -402,8 +402,9 @@ export async function issueDocument(id, file, userId) {
  * OMRI listing, a signed contract. One place to look for any AragoCor
  * document, not two. It lands issued and unnumbered: nothing was drafted or
  * approved, and the sequences belong to documents this system produced.
+ * `note` goes on the file's first version, where Documents shows it.
  */
-export async function uploadDocument(input, file, userId) {
+export async function uploadDocument(input, file, userId, { note } = {}) {
   if (!input.title || !String(input.title).trim()) {
     throw new ApiError(400, 'A title is required so the file can be found again');
   }
@@ -420,7 +421,7 @@ export async function uploadDocument(input, file, userId) {
   );
   const id = Number(r.lastInsertRowid);
   try {
-    const { key, stmt } = await putObject(id, file, { userId });
+    const { key, stmt } = await putObject(id, file, { userId, note });
     await batch([
       stmt,
       { sql: 'UPDATE documents SET file_key = ? WHERE id = ?', params: [key, id] },
