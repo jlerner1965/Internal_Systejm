@@ -44,6 +44,7 @@ export const BACKUP_TABLES = [
 // worker/test/smoke.mjs fails on any table in neither list, so a new table
 // cannot go missing from the export the way the documents module did.
 // login_attempts is a 15-minute sign-in back-off, nothing worth restoring;
+// login_links are one-use sign-in links of 15 minutes, never worth restoring;
 // notifications is the log of mails already sent; web_daily, web_pages and
 // sync_runs are what the Google Analytics pull fills in again every morning;
 // ads_search_terms is replaced by every Google Ads sync; lead_nudges only
@@ -52,7 +53,7 @@ export const BACKUP_TABLES = [
 // (keys.js); error_log and job_runs are the system's own recent history of
 // errors and scheduled runs (problems.js), which a restored system starts
 // afresh.
-export const NOT_IN_BACKUP = ['attachments', 'sample_documents', 'login_attempts', 'notifications', 'web_daily', 'web_pages', 'sync_runs', 'connection_keys', 'inbox_items', 'ads_search_terms', 'lead_nudges', 'error_log', 'job_runs'];
+export const NOT_IN_BACKUP = ['attachments', 'sample_documents', 'login_attempts', 'login_links', 'notifications', 'web_daily', 'web_pages', 'sync_runs', 'connection_keys', 'inbox_items', 'ads_search_terms', 'lead_nudges', 'error_log', 'job_runs'];
 
 // The export comes in parts of at most PART_SIZE tables — one query per
 // table, and D1 allows 50 per request on the Free plan. The Users page fetches

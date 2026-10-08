@@ -14,7 +14,8 @@ export const ROLE_STARTS = [
     role: 'everyone',
     title: 'Everyone — your first ten minutes',
     steps: [
-      'Change your password: the key icon at the bottom of the sidebar (12 characters or more, not a common password, not your username). Click your name there to add your **email** — it is where your reminders and morning summary go.',
+      'Change your password: the key icon at the bottom of the sidebar (12 characters or more, not a common password, not your username). Click your name there to add your **email** — it is where your reminders and morning summary go, and where a sign-in link goes if you forget your password.',
+      'Forgot your password? On the sign-in page, **Forgot your password?** → your username or email → **Email me a sign-in link**. The link works once, within 15 minutes, and then you choose a new password without the old one. It needs an email on your profile, and the system\u2019s email set up; otherwise an admin resets it on Users & Access.',
       'Start each day on the **Dashboard**. **Needs you** shows what is waiting on you, and the buttons under it start the everyday jobs.',
       'On any page, the **?** at the top right (How this page works) explains it in a minute.',
       'Your **Inbox** (top of the menu) is everything that is yours to see: a website enquiry nobody has answered, a lead of yours going quiet, sample feedback that is late.',
@@ -98,7 +99,7 @@ export const GUIDES = [
     summary: 'Your email, and which emails you get.',
     steps: [
       'Open it from your name at the foot of the menu.',
-      'Add your **email**: it is where your reminders and the morning summary go.',
+      'Add your **email**: it is where your reminders and the morning summary go, and where a sign-in link goes if you forget your password.',
       'Untick **Email me the reminders** or the **morning email** if you would rather keep to the Inbox.',
       '**On your phone**: put AragoCor on your home screen — on an iPhone, Safari → Share → **Add to Home Screen**; on Android, Chrome → ⋮ → **Install app**. It opens full screen, like an app.',
     ],
@@ -389,7 +390,7 @@ export const GUIDES = [
     summary: 'Accounts, roles, passwords and backups. Admins only.',
     steps: [
       '**New user** — choose the role. Staff log and record; managers also edit anyone’s entries, sign off documents and set budgets; admins add users and edit the brand.',
-      '**Reset password** when someone is locked out (a new password is 12 characters or more, not a common one, not their username). Everyone changes their own with the key icon at the bottom of the sidebar. Eight wrong tries in a quarter of an hour, or twenty on one account in an hour, lock sign-in for a while.',
+      '**Reset password** when someone is locked out (a new password is 12 characters or more, not a common one, not their username). Everyone changes their own with the key icon at the bottom of the sidebar, and anyone with an email on their profile can sign in with an emailed link from the sign-in page (**Forgot your password?**) once the mail service is set up. Eight wrong tries in a quarter of an hour, or twenty on one account in an hour, lock sign-in for a while.',
       '**Nightly backups**: a copy of everything is made every night by itself, in two parts an hour apart, kept 30 days and the first whole night of each month for a year. A night still missing a part once all were due (12:15 UTC) is marked **partial**: it could not be restored, so the page judges by the latest whole one. Tonight’s shows **in progress** while its parts are being made. The off-site copy (set up once by James, outside Cloudflare) takes the database, receipts and COAs included, and every document file every day; until it runs, once a month **Download** the latest and put it in the company Google Drive.',
       '**Download backup** makes a copy right now — before a big change, say.',
     ],

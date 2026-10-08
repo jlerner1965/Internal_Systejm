@@ -55,4 +55,6 @@ export async function clearAttempts(keys) {
 /** Rows older than the longest window: nothing counts them any more. */
 export async function pruneLoginAttempts() {
   await run('DELETE FROM login_attempts WHERE first_at < ?', Date.now() - ACCOUNT_WINDOW_MS);
+  // Sign-in links that ended over a day ago, likewise (sign-in-links.js).
+  await run('DELETE FROM login_links WHERE expires_at < ?', Date.now() - 24 * 3600 * 1000);
 }

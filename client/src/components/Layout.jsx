@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
 import { api } from '../api.js';
 import { Icon, Modal, Field } from './ui.jsx';
@@ -92,7 +92,9 @@ function useCounts(pathname) {
 
 import brandLogo from '../assets/aragocor-logo.png';
 
-function ChangePasswordModal({ onClose }) {
+// fresh: signed in by an email link a moment ago, so the old password (the
+// one forgotten) is not asked for.
+function ChangePasswordModal({ onClose, fresh = false }) {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [error, setError] = useState(null);
@@ -102,7 +104,7 @@ function ChangePasswordModal({ onClose }) {
     e.preventDefault();
     setError(null);
     try {
-      await api('/auth/change-password', { method: 'POST', body: { current_password: current, new_password: next } });
+      await api('/auth/change-password', { method: 'POST', body: fresh ? { new_password: next } : { current_password: current, new_password: next } });
       setDone(true);
       setTimeout(onClose, 900);
     } catch (err) {
@@ -111,13 +113,17 @@ function ChangePasswordModal({ onClose }) {
   };
 
   return (
-    <Modal title="Change password" onClose={onClose}>
+    <Modal title={fresh ? 'Choose a new password' : 'Change password'} onClose={onClose}>
       <form onSubmit={submit}>
-        <Field label="Current password">
-          <input className="input" type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoFocus />
-        </Field>
+        {fresh ? (
+          <p className="dim">You signed in with an email link, so your old password is not needed.</p>
+        ) : (
+          <Field label="Current password">
+            <input className="input" type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoFocus />
+          </Field>
+        )}
         <Field label="New password" hint="12 characters or more, not a common password, not the username">
-          <input className="input" type="password" value={next} onChange={(e) => setNext(e.target.value)} />
+          <input className="input" type="password" value={next} onChange={(e) => setNext(e.target.value)} autoFocus={fresh} autoComplete="new-password" />
         </Field>
         {error && <div className="form-error">{error}</div>}
         {done && <div className="form-error" style={{ color: 'var(--ok-ink)' }}>Password updated.</div>}
@@ -137,10 +143,20 @@ export default function Layout() {
   const menuBtn = useRef(null);
   const closeBtn = useRef(null);
 
+  const location = useLocation();
+  const { pathname } = location;
+  const navigate = useNavigate();
+  // Just signed in by an email link (pages/SignInLink.jsx): choose a new password.
+  useEffect(() => {
+    if (location.state?.newPassword) {
+      if (user?.new_password_without_current) setChangingPw(true);
+      navigate(pathname, { replace: true, state: null });
+    }
+  }, [location.state, user, pathname, navigate]);
+
   // Settings starts closed. Landing on one of its pages opens it, so the page
   // shows as the current one; opening it brings its pages into view, even at
   // the foot of a short screen.
-  const { pathname } = useLocation();
   const counts = useCounts(pathname);
   const inSettings = SETTINGS.some((item) => pathname === item.to || pathname.startsWith(`${item.to}/`));
   const [settingsOpen, setSettingsOpen] = useState(inSettings);
@@ -235,7 +251,7 @@ export default function Layout() {
           <Outlet />
         </div>
       </main>
-      {changingPw && <ChangePasswordModal onClose={() => setChangingPw(false)} />}
+      {changingPw && <ChangePasswordModal fresh={!!user?.new_password_without_current} onClose={() => setChangingPw(false)} />}
     </div>
   );
 }

@@ -4157,6 +4157,121 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   assert.deepEqual(sampleInbox().slice(2).map((r) => r.user_id).sort((a, b) => a - b), managersNow, 'not the one who has left');
 }
 
+// ---- Sign-in links: a forgotten password's way back in (James, 8 Oct 2026) ----
+// Asked for with a username or an email, a link goes to the account's profile
+// email. The same answer whether or not an account matched; the code kept only
+// hashed and never logged; one use, 15 minutes; then a new password without
+// the old one, and only then.
+{
+  const { hashPassword } = await import(path.join(workerDir, 'src/auth.js'));
+  const { sendLinks, hashOf, LINKS_PER_ACCOUNT } = await import(path.join(workerDir, 'src/sign-in-links.js'));
+  const { runWithEnv } = await import(path.join(workerDir, 'src/db.js'));
+  const clearLinkLimits = () => raw.prepare(`DELETE FROM login_attempts WHERE key LIKE 'link%'`).run();
+  const lenaId = Number(raw.prepare(`INSERT INTO users (username, password_hash, full_name, role) VALUES ('lena', ?, 'Lena Link', 'staff')`)
+    .run(await hashPassword('lena-old-password-1')).lastInsertRowid);
+  raw.prepare(`INSERT INTO user_profiles (user_id, email) VALUES (?, 'Lena.Link@example.com')`).run(lenaId);
+  const linksOf = () => raw.prepare('SELECT * FROM login_links WHERE user_id = ? ORDER BY created_at').all(lenaId);
+
+  // No mail service, no links: the sign-in page offers none, and asking says why.
+  assert.equal((await call('GET', '/api/auth/options')).data.sign_in_links, false);
+  assert.equal((await call('POST', '/api/auth/link-request', { body: { who: 'lena' } })).status, 503);
+  assert.equal(linksOf().length, 0);
+
+  assert.equal((await call('PUT', '/api/notify/mail', { cookie: shane, body: { resend_key: 're_SmokeKey_123456' } })).status, 200);
+  assert.equal((await call('GET', '/api/auth/options')).data.sign_in_links, true);
+  const realFetch = globalThis.fetch;
+  const mails = [];
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).startsWith('https://api.resend.com/')) {
+      mails.push(JSON.parse(opts.body));
+      return new Response('{"id":"x"}', { status: 200 });
+    }
+    return realFetch(url, opts);
+  };
+  const codeIn = (mail) => /\/signin#t=([A-Za-z0-9_-]{40,})/.exec(mail.text)?.[1];
+  try {
+    // Nobody by that name: the same answer, and nothing made or sent.
+    const nobody = await call('POST', '/api/auth/link-request', { body: { who: 'nobody@example.com' } });
+    assert.equal(nobody.status, 200);
+    assert.equal(mails.length, 0);
+    // By email, any capitals: one mail, to the profile's address, with a link.
+    const asked = await call('POST', '/api/auth/link-request', { body: { who: ' LENA.link@example.com ' } });
+    assert.deepEqual([asked.status, asked.data.message], [200, nobody.data.message], 'the same answer either way');
+    assert.equal(mails.length, 1);
+    assert.deepEqual(mails[0].to, ['Lena.Link@example.com']);
+    const code = codeIn(mails[0]);
+    assert.ok(code, mails[0].text);
+    assert.ok(mails[0].text.includes('lena'));
+    const [stored] = linksOf();
+    assert.equal(stored.token_hash, await hashOf(code), 'only the hash is kept');
+    assert.ok(!JSON.stringify(stored).includes(code));
+    assert.equal(stored.expires_at - stored.created_at, 15 * 60 * 1000);
+    const logged = raw.prepare(`SELECT * FROM notifications WHERE event = 'auth.link' ORDER BY id DESC`).get();
+    assert.equal(logged.status, 'sent');
+    assert.ok(!logged.body.includes(code) && !logged.subject.includes(code), 'the mail log never holds the link');
+
+    // Spent once: signed in, and a new password needs no old one.
+    const used = await call('POST', '/api/auth/link', { body: { token: code } });
+    assert.equal(used.status, 200, JSON.stringify(used.data));
+    assert.deepEqual([used.data.username, used.data.new_password_without_current], ['lena', true]);
+    const lenaLink = String(used.setCookie).split(';')[0];
+    assert.equal((await call('GET', '/api/auth/me', { cookie: lenaLink })).data.new_password_without_current, true);
+    assert.equal((await call('POST', '/api/auth/link', { body: { token: code } })).status, 401, 'never twice');
+    assert.equal((await call('POST', '/api/auth/change-password', { cookie: lenaLink, body: { new_password: 'short' } })).status, 400, 'the usual rules');
+    assert.equal((await call('POST', '/api/auth/change-password', { cookie: lenaLink, body: { new_password: 'violet-harbor-2026' } })).status, 200);
+    const relogin = await call('POST', '/api/auth/login', { body: { username: 'lena', password: 'violet-harbor-2026' } });
+    assert.equal(relogin.status, 200);
+    // A password sign-in still needs the current password to change it.
+    const lenaPw = String(relogin.setCookie).split(';')[0];
+    assert.equal((await call('GET', '/api/auth/me', { cookie: lenaPw })).data.new_password_without_current, false);
+    assert.equal((await call('POST', '/api/auth/change-password', { cookie: lenaPw, body: { new_password: 'copper-lantern-777' } })).status, 400);
+    assert.equal((await call('POST', '/api/auth/change-password', { cookie: lenaPw, body: { current_password: 'wrong-password-123', new_password: 'copper-lantern-777' } })).status, 401);
+
+    // By username; using one link ends the others; an old link is refused.
+    clearLinkLimits();
+    await call('POST', '/api/auth/link-request', { body: { who: 'LENA' } });
+    await call('POST', '/api/auth/link-request', { body: { who: 'lena' } });
+    const [first, second] = mails.slice(-2).map(codeIn);
+    assert.ok(first && second && first !== second);
+    assert.equal((await call('POST', '/api/auth/link', { body: { token: second } })).status, 200);
+    assert.equal((await call('POST', '/api/auth/link', { body: { token: first } })).status, 401, 'one used, the rest end');
+    clearLinkLimits();
+    await runWithEnv(env, () => sendLinks('lena', Date.now() - 16 * 60 * 1000));
+    assert.equal((await call('POST', '/api/auth/link', { body: { token: codeIn(mails.at(-1)) } })).status, 401, 'past its 15 minutes');
+
+    // No more than LINKS_PER_ACCOUNT links an hour for one account; the answer does not change.
+    clearLinkLimits();
+    const before = mails.length;
+    for (let i = 0; i < LINKS_PER_ACCOUNT + 1; i++) {
+      assert.equal((await call('POST', '/api/auth/link-request', { body: { who: 'lena' } })).status, 200);
+    }
+    assert.equal(mails.length - before, LINKS_PER_ACCOUNT, 'no one\'s inbox can be flooded');
+    // Five requests from one address in a quarter of an hour, then a wait.
+    clearLinkLimits();
+    for (let i = 0; i < 5; i++) assert.equal((await call('POST', '/api/auth/link-request', { body: { who: `x${i}@example.com` } })).status, 200);
+    assert.equal((await call('POST', '/api/auth/link-request', { body: { who: 'lena' } })).status, 429);
+
+    // A deactivated account cannot come back in by a link.
+    clearLinkLimits();
+    await call('POST', '/api/auth/link-request', { body: { who: 'lena' } });
+    const late = codeIn(mails.at(-1));
+    raw.prepare('UPDATE users SET active = 0 WHERE id = ?').run(lenaId);
+    assert.equal((await call('POST', '/api/auth/link', { body: { token: late } })).status, 401);
+    clearLinkLimits();
+    const quiet = mails.length;
+    await call('POST', '/api/auth/link-request', { body: { who: 'lena' } });
+    assert.equal(mails.length, quiet, 'nor is one sent to it');
+    // Wrong codes count like wrong passwords.
+    clearLinkLimits();
+    for (let i = 0; i < 8; i++) await call('POST', '/api/auth/link', { body: { token: `made-up-${i}` } });
+    assert.equal((await call('POST', '/api/auth/link', { body: { token: 'made-up-9' } })).status, 429);
+  } finally {
+    globalThis.fetch = realFetch;
+    clearLinkLimits();
+    await call('DELETE', '/api/notify/mail/key', { cookie: shane });
+  }
+}
+
 // ---- Backup: every table, in an order that restores -------------------------
 // The JSON export is the restore path on D1, and for a while it left out the
 // whole document register. So rather than check tables one at a time, check

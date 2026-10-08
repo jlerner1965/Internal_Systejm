@@ -66,6 +66,14 @@ export function AuthProvider({ children }) {
     return u;
   }, []);
 
+  // An email sign-in link's code (pages/SignInLink.jsx): signs in once.
+  const signInWithLink = useCallback(async (token) => {
+    const u = await api('/auth/link', { method: 'POST', body: { token } });
+    setExpired(false);
+    setUser(u);
+    return u;
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await api('/auth/logout', { method: 'POST' });
@@ -76,7 +84,7 @@ export function AuthProvider({ children }) {
 
   const can = useCallback((minRole) => !!user && RANK[user.role] >= RANK[minRole], [user]);
 
-  return <AuthContext.Provider value={{ user, loading, expired, login, logout, can }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, loading, expired, login, signInWithLink, logout, can }}>{children}</AuthContext.Provider>;
 }
 
 export const useAuth = () => useContext(AuthContext);
