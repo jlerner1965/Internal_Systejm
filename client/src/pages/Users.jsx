@@ -36,7 +36,7 @@ function UserForm({ initial, profile, onClose, onSaved }) {
           body: { full_name: form.full_name, role: form.role, active: !!form.active },
         });
       }
-      // Their email is where their mentions, tasks and morning summary go (the team hub).
+      // Their email is where their reminders and morning summary go.
       if ((form.email || '') !== (profile?.email || '')) {
         await api(`/people/${id}`, { method: 'PUT', body: { ...(profile || {}), email: form.email } });
       }
@@ -57,7 +57,7 @@ function UserForm({ initial, profile, onClose, onSaved }) {
           <Field label="Username"><input className="input" value={form.username} disabled /></Field>
         )}
         <Field label="Full name"><input className="input" value={form.full_name} onChange={(e) => set('full_name', e.target.value)} /></Field>
-        <Field label="Email" hint="Where their @mentions, tasks and morning summary go — they can change it on their profile">
+        <Field label="Email" hint="Where their reminders and morning summary go — they can change it on their profile">
           <input className="input" type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="name@aragocorminerals.com" />
         </Field>
         <Field label="Role"><SelectInput value={form.role} onChange={(v) => set('role', v)} options={ROLE_OPTIONS} /></Field>

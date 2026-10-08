@@ -3,7 +3,6 @@ import { useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, Modal, Field, SelectInput, SearchBox, StatusBadge, Badge, EmptyState, num, useUrlSearch, useOpenParam } from '../components/ui.jsx';
-import { Collaboration } from '../components/hub.jsx';
 import { prepareFile, toBase64 } from '../components/Attachments.jsx';
 import { fmtMoney, fmtDate, todayISO, personName } from '../format.js';
 import { useSalesUnit, lbToUnit, lbToQty } from '../units.js';
@@ -566,12 +565,11 @@ function SampleDetail({ id, meta, warehouses, orders, onClose, onChanged }) {
           }))}
         </>
       )}
-      <Collaboration entityType="sample" entityId={id} />
       {can('admin') && (
         <div className="delete-row">
           <DeleteRecord
             inline path={`/samples/${sample.id}`} label={sample.sample_no}
-            what={`The sample request, whatever its status (${sample.status}), with its documents, follow-ups and discussion. Tasks about it stay.`}
+            what={`The sample request, whatever its status (${sample.status}), with its documents and follow-ups.`}
             onDeleted={() => { onChanged(); onClose(); }}
           />
         </div>

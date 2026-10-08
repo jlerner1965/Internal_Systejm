@@ -15,7 +15,6 @@ import {
   StatusBadge, Badge, EmptyState, Icon,
  useUrlSearch, useOpenParam,
 } from '../components/ui.jsx';
-import { Collaboration } from '../components/hub.jsx';
 import EmailDocument from '../components/EmailDocument.jsx';
 import { fmtDate, todayISO, personName } from '../format.js';
 import { prepareFile, toBase64 } from '../components/Attachments.jsx';
@@ -394,7 +393,6 @@ export function DocumentDetail({ id, onClose, onChanged }) {
           <iframe title="Document" src={`/api/documents/${data.id}/file`} className="doc-preview" />
         </>
       )}
-      <Collaboration entityType="document" entityId={data.id} />
     </Modal>
   );
 }

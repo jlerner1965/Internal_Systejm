@@ -836,6 +836,8 @@ assert.equal((await call('DELETE', `/api/locker/links/${rfp.data.id}`, { cookie:
     title: 'Our website', url: 'HTTPS://WWW.AragoCorMinerals.com', category: 'Marketing',
   } });
   assert.equal(theirs.status, 201, JSON.stringify(theirs.data));
+  // Written another way, straight into the table: case and a trailing slash aside, the same address.
+  raw.prepare(`INSERT INTO asset_links (title, url, category) VALUES ('Data sheets', 'HTTPS://WWW.ARAGOCORMINERALS.COM/technical-data-sheet/', 'Compliance')`).run();
   const before = raw.prepare('SELECT COUNT(*) c FROM asset_links').get().c;
   const m11 = fs.readFileSync(path.join(workerDir, 'migrations/0011_domains_and_links.sql'), 'utf8');
   raw.exec(m11);
@@ -855,14 +857,24 @@ assert.equal((await call('DELETE', `/api/locker/links/${rfp.data.id}`, { cookie:
     assert.equal(again.status, 409, `${name} is stored as the app stores a domain`);
   }
   const links = raw.prepare('SELECT * FROM asset_links').all();
-  assert.equal(links.length, before + 9, 'nine links added once, the website not twice');
+  assert.equal(links.length, before + 8, 'eight links added once; the website and the data sheets not twice');
   assert.equal(links.filter((l) => /aragocorminerals\.com\/?$/i.test(l.url)).map((l) => l.title).join(), 'Our website');
+  assert.equal(links.filter((l) => /technical-data-sheet\/?$/i.test(l.url)).map((l) => l.title).join(), 'Data sheets');
   for (const l of links) {
     const url = parseLink(l.url);
     assert.ok(url && url.protocol === 'https:' && !url.username && !url.password, `${l.title}: a plain https link, as the app takes`);
     assert.ok(l.title && l.category);
   }
   assert.equal((await call('GET', '/api/locker/links', { cookie: andrew })).data.length, links.length);
+
+  // Migration 0012 corrects three of 0011's notes, only where they still read as 0011 wrote them.
+  const m12 = fs.readFileSync(path.join(workerDir, 'migrations/0012_link_notes_corrected.sql'), 'utf8');
+  raw.exec(m12);
+  raw.exec(m12);
+  const noteOf = (url) => raw.prepare('SELECT notes FROM asset_links WHERE url = ?').get(url)?.notes;
+  assert.match(noteOf('https://www.aragocorminerals.com/api/health'), /does not count towards "ok"/);
+  assert.match(noteOf('https://supabase.com/dashboard/project/gvzaeqzpxukrrmgurclq'), /if it is still there.*28–29 Sep 2026/);
+  assert.equal(raw.prepare(`SELECT notes FROM asset_links WHERE title = 'Our website'`).get().notes, null, 'what the team wrote is left alone');
 }
 
 // ---- Marketing --------------------------------------------------------------
@@ -2392,7 +2404,11 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.equal(raw.prepare(`SELECT COUNT(*) AS c FROM inbox_items WHERE entity_type = 'customer' AND entity_id = ?`).get(quietLead.id).c, 1, 'once a fortnight');
   const digest = raw.prepare(`SELECT * FROM notifications WHERE event = 'digest' AND ref_id = ?`).get(uid('shane'));
   assert.ok(digest, 'the digest went to Shane');
-  assert.match(digest.subject, /Your AragoCor day: 2 tasks/);
+  // Tasks is switched off (James, 8 Oct 2026): the email lists what is still
+  // on the menu, and never a task, however many are due.
+  assert.match(digest.subject, /^Your AragoCor day: /);
+  assert.doesNotMatch(digest.subject, /task/i);
+  assert.doesNotMatch(digest.body, /^Tasks \(|\/tasks\b/m, digest.body);
   queries = 0;
   await runWithEnv(env, () => morningJob(15));
   assert.equal(raw.prepare(`SELECT COUNT(*) AS c FROM notifications WHERE event = 'digest' AND ref_id = ?`).get(uid('shane')).c, 1, 'once a day');

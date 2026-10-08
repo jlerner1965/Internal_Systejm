@@ -131,8 +131,8 @@ function TeamChatCard({ settings, canEdit, onChanged, setNote }) {
       </div>
       <div className="card-body">
         <p className="guide-summary">
-          Put the moments that matter where the team already talks — a new lead, a sample request, a quote won or lost, a post on
-          the team board — each with a link straight back to it. Works with Slack, Google Chat, Microsoft Teams and Discord: make an
+          Put the moments that matter where the team already talks — a new lead, a sample request, a quote won or lost — each
+          with a link straight back to it. Works with Slack, Google Chat, Microsoft Teams and Discord: make an
           <strong> incoming webhook</strong> for the channel (in Slack: Apps → Incoming Webhooks; in Google Chat: the space → Apps &amp;
           integrations → Webhooks; in Teams: the channel → Workflows → “Post to a channel when a webhook request is received”) and paste its address here.
         </p>

@@ -239,8 +239,9 @@ export async function goingCold(day = today()) {
 /* ------------------------------------------------------- the morning digest */
 
 export async function digestData(day) {
-  const [tasks, followUps, cold, unread, counts, toApprove, toIssue] = await Promise.all([
-    all(`SELECT id, title, due_on, assignee_id FROM tasks WHERE done_at IS NULL AND due_on IS NOT NULL AND due_on <= ? ORDER BY due_on, id`, addDays(day, 1)),
+  // No tasks: Tasks is switched off (James, 8 Oct 2026), so the email does
+  // not send anyone to a page that is off the menu.
+  const [followUps, cold, unread, counts, toApprove, toIssue] = await Promise.all([
     all(
       `SELECT c.id, c.name, l.next_step, l.next_step_at, l.owner_id FROM lead_details l JOIN customers c ON c.id = l.customer_id
         WHERE l.owner_id IS NOT NULL AND l.closed_reason IS NULL AND l.next_step_at IS NOT NULL AND l.next_step_at <= ?
@@ -254,11 +255,10 @@ export async function digestData(day) {
     get(`SELECT COUNT(*) AS c FROM samples WHERE status = 'requested'`),
     get(`SELECT COUNT(*) AS c FROM documents WHERE doc_type = 'quote' AND status = 'draft'`),
   ]);
-  return { tasks, followUps, cold, unread, unreadCounts: new Map(counts.map((r) => [r.user_id, r.c])), toApprove: toApprove.c, toIssue: toIssue.c };
+  return { followUps, cold, unread, unreadCounts: new Map(counts.map((r) => [r.user_id, r.c])), toApprove: toApprove.c, toIssue: toIssue.c };
 }
 
 export function composeDigest(p, day, data) {
-  const tasks = data.tasks.filter((t) => t.assignee_id === p.id);
   const followUps = data.followUps.filter((f) => f.owner_id === p.id);
   const cold = data.cold.filter((c) => c.owner_id === p.id);
   const unread = data.unread.filter((u) => u.user_id === p.id);
@@ -266,14 +266,9 @@ export function composeDigest(p, day, data) {
   const manager = p.role === 'manager' || p.role === 'admin';
   const toApprove = manager ? data.toApprove : 0;
   const toIssue = manager ? data.toIssue : 0;
-  if (!tasks.length && !followUps.length && !cold.length && !unreadCount && !toApprove && !toIssue) return null;
+  if (!followUps.length && !cold.length && !unreadCount && !toApprove && !toIssue) return null;
 
   const lines = [`Good morning ${String(p.full_name).split(/\s+/)[0]} — here is what is yours today.`, ''];
-  if (tasks.length) {
-    lines.push(`Tasks (${tasks.length}):`);
-    for (const t of tasks) lines.push(`  • ${t.title} — ${t.due_on < day ? `late, was due ${t.due_on}` : t.due_on === day ? 'due today' : 'due tomorrow'}`);
-    lines.push(`  ${notify.link('/tasks')}`, '');
-  }
   if (followUps.length) {
     lines.push(`Follow-ups due (${followUps.length}):`);
     for (const f of followUps) lines.push(`  • ${f.name}: ${f.next_step}${f.next_step_at < day ? ` (was due ${f.next_step_at})` : ''} — ${notify.link(`/customers?open=${f.id}`)}`);
@@ -295,7 +290,6 @@ export function composeDigest(p, day, data) {
   }
   lines.push('Turn this email off on your profile (your name, bottom of the menu).');
   const counts = [
-    tasks.length && `${tasks.length} task${tasks.length === 1 ? '' : 's'}`,
     followUps.length && `${followUps.length} follow-up${followUps.length === 1 ? '' : 's'}`,
     cold.length && `${cold.length} going cold`,
     unreadCount && `${unreadCount} unread`,

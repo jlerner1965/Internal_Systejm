@@ -3,7 +3,6 @@ import { useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useLoad, PageHeader, Modal, Field, SelectInput, StatusBadge, Badge, EmptyState, Menu, MenuLink, num, useOpenParam } from '../components/ui.jsx';
-import { Collaboration } from '../components/hub.jsx';
 import { fmtMoney, fmtNum, fmtDate, todayISO } from '../format.js';
 import Attachments from '../components/Attachments.jsx';
 import { DeleteRecord } from '../components/DeleteRecord.jsx';
@@ -219,7 +218,6 @@ function InvoiceDetail({ invoiceId, onClose, onChanged }) {
         </form>
       )}
       {actionError && !can('manager') && <div className="form-error">{actionError}</div>}
-      <Collaboration entityType="invoice" entityId={invoiceId} />
       {can('admin') && (
         <div className="delete-row">
           <DeleteRecord

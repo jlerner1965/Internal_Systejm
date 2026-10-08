@@ -1,6 +1,7 @@
-// Inbox — everything that is yours to see: an @mention, a task given to you
-// or finished for you, a reply in a conversation you are part of, a team
-// post, activity on a lead you own. Opening one marks it read.
+// Inbox — everything that is yours to see: an enquiry nobody has answered,
+// a lead going quiet, sample feedback that is late, activity on a lead you
+// own. Opening one marks it read. Mentions, tasks, replies and team posts are
+// switched off (James, 8 Oct 2026); any already here still show.
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api.js';
@@ -18,7 +19,6 @@ const KIND = {
 };
 const TABS = [
   { key: 'all', label: 'Everything' }, { key: 'unread', label: 'Unread' },
-  { key: 'mention', label: 'Mentions' }, { key: 'task', label: 'Tasks' },
 ];
 
 export default function Inbox() {
@@ -53,7 +53,7 @@ export default function Inbox() {
     <>
       <PageHeader
         title="Inbox"
-        sub={`${unread} unread · mentions, tasks and replies — everything that is yours to see`}
+        sub={`${unread} unread · reminders and news of your leads — everything that is yours to see`}
         actions={unread > 0 && <button className="btn" onClick={readAll}>Mark all read</button>}
       />
       {error && <div className="banner error">{error}</div>}
@@ -66,7 +66,7 @@ export default function Inbox() {
       </div>
       <div className="card">
         {data && items.length === 0 ? (
-          <EmptyState>{tab === 'all' ? 'Nothing yet. When someone @mentions you, gives you a task or replies where you are part of the conversation, it lands here.' : 'Nothing here.'}</EmptyState>
+          <EmptyState>{tab === 'all' ? 'Nothing yet. A website enquiry nobody has answered, a lead of yours going quiet or sample feedback that is late lands here, and by email when your profile has an address.' : 'Nothing here.'}</EmptyState>
         ) : (
           <ul className="inbox-list">
             {items.map((i) => (
