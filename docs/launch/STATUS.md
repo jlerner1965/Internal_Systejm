@@ -2,7 +2,7 @@
 
 The autopilot (`AUTOPILOT.md`) keeps this file up to date in each pull request, and James reads it. To tick something off, edit this file on GitHub or tell the autopilot.
 
-Last updated: 30 Sep 2026 (the evening of 29 Sep in California), at the end of the first autopilot session. Every package in the run order is done and live: WP-1, WP-12, WP-11, WP-2, WP-3, WP-4a, WP-4b, WP-5, WP-6, WP-7, WP-8, WP-9 and WP-10. The session secret was rotated (everyone signs in again). **The launch freeze is on:** nothing else merges before the launch on 15 Oct unless James asks. Phase 2 starts on or after 16 Oct, or when James says "Start phase 2 now".
+Last updated: 8 Oct 2026, item 23 (below). Before that: 30 Sep 2026 (the evening of 29 Sep in California), at the end of the first autopilot session. Every package in the run order is done and live: WP-1, WP-12, WP-11, WP-2, WP-3, WP-4a, WP-4b, WP-5, WP-6, WP-7, WP-8, WP-9 and WP-10. The session secret was rotated (everyone signs in again). **The launch freeze is on:** nothing else merges before the launch on 15 Oct unless James asks. Phase 2 starts on or after 16 Oct, or when James says "Start phase 2 now".
 
 ## Session capabilities
 
@@ -45,7 +45,7 @@ Phase 2 (from 16 Oct): A2, A1, A6, A7, A3, A8, A5, A10, A9, A4. None started yet
 
 ### Asked for by James during the freeze
 
-On 30 Sep James asked for the website's files in the system and a history of the website. Each is its own pull request, through the same loop (tests, review, merge, deploy watched).
+On 30 Sep James asked for the website's files in the system and a history of the website. Each is its own pull request, through the same loop (tests, review, merge, deploy watched). On 8 Oct James asked for the system to be filled with the relevant data, with access to everything (item 23).
 
 | # | Change | State | Pull request | Deploy run | Notes |
 |---|---|---|---|---|---|
@@ -57,6 +57,7 @@ On 30 Sep James asked for the website's files in the system and a history of the
 | 20 | Budgets: one fixed amount per category and site, every month; no Estimate / Needs a number (James, 30 Sep) | Done | [#48](https://github.com/jlerner1965/Internal_Systejm/pull/48) | [#67](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36685355793) | 30 Sep 2026. Merge `1a7203b` deployed itself: migration 0008 applied, verified. New tables `fixed_budgets`, `budget_changes`; each category started from its figure this month (California's), "Needs a number" there meaning no budget. Set budgets → one amount a month, every change kept. James to check the amounts (Needs James). |
 | 21 | Excel / CSV import for budgets, expenses, and leads & customers, with column matching and a preview (James, 30 Sep) | Done | [#49](https://github.com/jlerner1965/Internal_Systejm/pull/49) | [#68](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36691079364) | 30 Sep 2026. Merge `ad37b39` deployed itself and verified. No new tables. Import on Expenses & Budgets (spend), in Set budgets (budgets), and on Leads & customers (companies). Nothing is matched out of sight: every different category, site, source, owner and stage in the file is listed with what it becomes, and every row is shown before it is saved. Reviewed twice. |
 | 22 | Review items 1–7 James approved (30 Sep): dashboard month labels and "last updated"; zero vs missing vs waiting; the greeting; the unanswered-enquiry reminder; Marketing results first; one line on Documents vs Assets; sample delivered-on and feedback-expected dates | Done | [#50](https://github.com/jlerner1965/Internal_Systejm/pull/50) | [#69](https://github.com/jlerner1965/Internal_Systejm/actions/runs/36694121067) | 30 Sep 2026. Merge `c4c884b` deployed itself: migrations 0009 (two sample columns) and 0010 (`reminders_sent`; every enquiry already in counts as reminded, so no backlog was sent) applied, verified. Unanswered website enquiries remind the owner after one business day and the managers after two (8am–6pm weekdays, California); late sample feedback reminds whoever asked for the sample. Reviewed twice; the reminder tests run on a fixed clock. |
+| 23 | The company's data, found where it lives (James, 8 Oct): the eight AragoCor domains on Assets → Domains (registrar, expiry, DNS host and what each does), ten links on Assets → Links, and the website's earlier enquiries ready to import | In progress | — | — | Migration 0011 adds the domains and links; a domain or link the team already has is left as it is. Registrars and expiry dates are from the public registry (RDAP), purposes from opening each domain, links each opened on 8 Oct. The website saved enquiries from 8 Aug but passed them here only from 28–29 Sep: two read-only Supabase queries (`docs/launch/sql/`) make a file the Leads & customers import takes as it is (Needs James). |
 
 Parked for phase 2 (James agreed on 30 Sep, from the outside review; not built now): opportunities separate from companies; a quote's commercial terms (cost, freight, packaging, currency, margin); an accepted quote becoming an order (Orders and Shipments back only if wanted); tabs and fixed actions on the company page; saved views and clickable counts; integrations one at a time (Gmail, Google Drive, Calendar, carrier tracking, accounting sync). Not taken up: a new menu grouping, renaming Assets, moving the Google Analytics setup to Settings, a homepage per role, and a redesign of the dashboard cards.
 
@@ -104,9 +105,22 @@ These need a person: they delete something, involve passwords or accounts, or ha
 - [ ] **Check the budgets — can go on now (item 20 deployed 30 Sep 2026, run #67).** Expenses & Budgets → **Set budgets**, for each site: each category now has one amount a month, taken from its figure this month (a category whose figure said "Needs a number" has none). Change any that is wrong; each change is kept under **Changes**. A whole budget sheet can go in at once with **Import from Excel or CSV** in that window, once item 21 is live.
 - [ ] **Retire the shared `admin` login** once everyone signs in with their own account.
 
+### From item 23 (8 Oct 2026)
+
+- [ ] **The website's earlier enquiries — can go in now.** The website kept every enquiry from 8 Aug 2026 in its own database (Supabase), but passed them to this system only from 28–29 Sep. The old site's document requests (August) never came here. About ten minutes: run two read-only queries in Supabase, download each result as CSV, and import it on Leads & customers. The steps are in [`earlier-website-enquiries.md`](earlier-website-enquiries.md). No emails go out, and a company already here is skipped.
+- [ ] **Auto-renew on Assets → Domains.** It is unticked on all eight domains because nobody has checked it at the registrar (Hostinger for aragocorminerals.com, Wix for aragonitesoil.com, Cloudflare for the other six). Until it is ticked, each domain is flagged 30 days before it lapses. aragonitesoil.com is first (23 May 2027). If aragocorminerals.com lapses, the website and company email stop (24 Oct 2027).
+- [ ] **aragocor.com.** It is registered at GoDaddy until 23 Sep 2027 (public registry), but it is not in the company's Vercel account. If it is the company's, add it on Assets → Domains; if not, nothing to do.
+
 ### Found along the way (for James to schedule)
 
 - [ ] **Website repeats without a name notify twice** (WP-5, found by the review of #37). A website form post with an email but no name is never recognised as a repeat: the timeline line in `worker/src/leads.js` (`inboundLead`, the `line` array) carries the email only when a name was given, and `isRepeat` needs it. Such a repeat notifies the team a second time and adds its message to the lead's ask again. The fix: put the email on the timeline line when there is no name, plus a smoke test with the cap free (the "Same again" pair's "one notification" check currently passes only because the first post takes the hour's twentieth notification). Small, but after the launch freeze begins it merges only if James asks; otherwise with phase 2.
+- [ ] **Products & prices and the website's grades** (item 23). The system sells five formats: raw cargo, bulk, super sacks, 50 lb bags and fines. The website sells grades: AG-CAL, GL-CAL, WT-CAL, PL-CAL and Custom (the registry in aragocor-site's `data/technical-values.json`). A quote needs no product row, so nothing is blocked. Adding the grades needs a price for each, which only the team can set (Settings → Products & prices). Item 23 added none.
+- [ ] **Sources item 23 could not read.**
+  - Google Drive: the connector offered no way to search or read files.
+  - The website's database: Lovable timed out (504) each time, and the direct way needs Supabase's service key, which a session never handles.
+  - AragoCor Studio's saved prospect lists: Lovable timed out the same way.
+
+  Customers, suppliers or contacts kept in any of them can go in through **Import from Excel or CSV** on Leads & customers.
 
 ### Optional
 
@@ -157,3 +171,4 @@ The autopilot adds each default it applies (see `AUTOPILOT.md`, section 5).
 - 30 Sep 2026: item 20 merged (#48) and deployed (run #67, verified; migration 0008 applied). Item 21, the Excel/CSV import, started.
 - 30 Sep 2026: item 21 merged (#49) and deployed (run #68, verified). Item 22, the seven review items, started.
 - 30 Sep 2026: item 22 merged (#50) and deployed (run #69, verified; migrations 0009 and 0010 applied). Every change James asked for on 30 Sep is live. The launch freeze stays on; phase 2 and the parked review ideas wait for 16 Oct or James.
+- 8 Oct 2026: James asked for the system to be filled with the relevant data. Item 23 started: the company's domains and links (migration 0011), and the export of the website's earlier enquiries for the import.
