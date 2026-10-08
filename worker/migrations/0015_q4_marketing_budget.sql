@@ -20,7 +20,6 @@ CREATE TABLE IF NOT EXISTS budget_plans (
   category TEXT NOT NULL,
   first_month TEXT NOT NULL,
   last_month TEXT NOT NULL,
-  ceiling REAL,
   total REAL NOT NULL,
   reserve REAL NOT NULL DEFAULT 0,
   approval TEXT NOT NULL,
@@ -48,8 +47,8 @@ CREATE TABLE IF NOT EXISTS budget_plan_lines (
   UNIQUE (plan_id, line_key)
 );
 
-INSERT INTO budget_plans (plan_key, title, category, first_month, last_month, ceiling, total, reserve, approval, notes)
-VALUES ('aragocor-marketing-2026-q4', 'Q4 2026 marketing budget', 'Marketing', '2026-10', '2026-12', 3000, 3000, 294,
+INSERT INTO budget_plans (plan_key, title, category, first_month, last_month, total, reserve, approval, notes)
+VALUES ('aragocor-marketing-2026-q4', 'Q4 2026 marketing budget', 'Marketing', '2026-10', '2026-12', 3000, 294,
   'Approved by James Lerner on 8 Oct 2026',
   'A cap, not a spending target: unspent money stays unspent. Google Search is held to $300 a month from Oct 15 ($150 in October); November''s and December''s ad money is released only at the Nov 2 and Dec 1 reviews. The LinkedIn film boost ($150) is spent in November, if the Nov 2 review agrees. The reserve ($294) has no monthly split: record each draw as Marketing spend, with the date, the amount and why in its purpose. Taxes are excluded, and shared subscriptions are counted once. Estimates until invoices or quotes arrive: photography, the film edit, design templates, printed inserts, sample kits (about $25 each), business email and the AI and cloud allowance. The domain renewals count only those that renew Oct–Dec, so the October month shown is a placeholder. Prepared by James Lerner on 8 Oct 2026; the workbook is on Assets → Files, shelf Marketing.')
 ON CONFLICT (plan_key) DO NOTHING;

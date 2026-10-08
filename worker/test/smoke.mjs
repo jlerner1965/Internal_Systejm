@@ -3128,6 +3128,10 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   const wholeSecond = `${partMonth}-02`;
   await VAULT.put(`backups/${brokenFirst}/part-1-of-${backupsMod.PARTS}.json`, Buffer.from('{}'), {});
   await wholeNight(wholeSecond);
+  // Every part has its own hour before the website check's (item 30 took
+  // PART_SIZE to 31 to keep it so).
+  const { WEBSITE_HOUR } = await import(path.join(workerDir, 'src/website.js'));
+  assert.ok(backupsMod.FIRST_HOUR + backupsMod.PARTS <= WEBSITE_HOUR, `${backupsMod.PARTS} backup parts from ${backupsMod.FIRST_HOUR}:00 run into the website check at ${WEBSITE_HOUR}:00`);
   // A file sent with the code waits out the backup's hours (item 29).
   const waitsOut = sendWithCode();
   const importsBefore = importRuns();
@@ -4600,6 +4604,8 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   for (const f of files) {
     raw.prepare('UPDATE asset_files SET notes = ? WHERE id = ?').run(f.notes.replace(NEW, OLD).replace(NEW_SENTENCE, OLD_SENTENCE), f.id);
   }
+  // A third copy whose notes the team rewrote: left as they wrote it.
+  const teamFile = raw.prepare(`INSERT INTO asset_files (title, shelf, document_id, notes, tags) SELECT 'Targets, our notes', 'Marketing', document_id, 'Our own words; nothing about approval.', tags FROM asset_files WHERE id = ?`).run(files[0].id).lastInsertRowid;
   const workbookId = files.find((f) => f.title.includes('workbook')).id;
   assert.ok(fileRows().find((f) => f.id === workbookId).notes.includes(OLD_SENTENCE));
   const linkNotes = (url) => raw.prepare('SELECT notes FROM asset_links WHERE url = ?').get(url).notes;
@@ -4620,9 +4626,11 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   assert.ok(linkNotes(planUrl).includes(NEW) && !linkNotes(planUrl).includes(OLD));
   assert.ok(linkNotes('https://claude.ai/artifact/Rggb968GE6RTT1CSB1PAnU').includes(NEW));
   const { default: sentFiles } = await import(path.join(workerDir, 'src/vault-imports/q4-2026-marketing.js'));
-  for (const f of fileRows()) {
+  for (const f of fileRows().filter((x) => x.id !== Number(teamFile))) {
     assert.equal(f.notes, sentFiles.find((x) => x.title === f.title).notes, `${f.title}: as the import now writes it`);
   }
+  assert.equal(raw.prepare('SELECT notes FROM asset_files WHERE id = ?').get(teamFile).notes, 'Our own words; nothing about approval.');
+  raw.prepare('DELETE FROM asset_files WHERE id = ?').run(teamFile);
   assert.equal(marketing(), 1000, 'Marketing at $1,000 a month');
   assert.equal(changes(), changesBefore + 1, 'written down once');
   assert.deepEqual({ ...raw.prepare(`SELECT amount, source, changed_by FROM budget_changes WHERE site_code = 'CA-STK-01' AND category = 'Marketing' ORDER BY id DESC LIMIT 1`).get() },
@@ -4636,8 +4644,8 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
 
   // The plan, line by line, as the package has it.
   const plan = raw.prepare(`SELECT * FROM budget_plans WHERE plan_key = 'aragocor-marketing-2026-q4'`).get();
-  assert.deepEqual([plan.title, plan.category, plan.first_month, plan.last_month, plan.ceiling, plan.total, plan.reserve, plan.approval],
-    ['Q4 2026 marketing budget', 'Marketing', '2026-10', '2026-12', 3000, 3000, 294, 'Approved by James Lerner on 8 Oct 2026']);
+  assert.deepEqual([plan.title, plan.category, plan.first_month, plan.last_month, plan.total, plan.reserve, plan.approval],
+    ['Q4 2026 marketing budget', 'Marketing', '2026-10', '2026-12', 3000, 294, 'Approved by James Lerner on 8 Oct 2026']);
   const lines = raw.prepare('SELECT * FROM budget_plan_lines WHERE plan_id = ? ORDER BY position').all(plan.id);
   assert.equal(lines.length, 18);
   assert.equal(raw.prepare('SELECT COUNT(*) c FROM budget_plans').get().c, 1, 'once');
@@ -4652,14 +4660,17 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   // On the page: each month planned against the spend logged under
   // Marketing on every site (drafts and other categories aside).
   const otherSite = raw.prepare(`SELECT code FROM mine_sites WHERE code <> 'CA-STK-01' LIMIT 1`).get()?.code;
+  assert.ok(otherSite, 'a second site, so every site is proved');
   const loggedBefore = (await call('GET', '/api/budgets/plans?month=2026-11', { cookie: andrew })).data.plans[0].months.map((m) => m.logged);
   const logged = [
     { date: '2026-10-20', vendor: 'Google Ads', category: 'Marketing', amount: 150.25, purpose: 'Search ads, October', site_code: 'CA-STK-01' },
-    { date: '2026-11-03', vendor: 'Photographer', category: 'Marketing', amount: 400, purpose: 'Product photography', site_code: otherSite || 'CA-STK-01' },
+    { date: '2026-11-03', vendor: 'Photographer', category: 'Marketing', amount: 400, purpose: 'Product photography', site_code: otherSite },
     { date: '2026-11-04', vendor: 'Vercel', category: 'Other Operating', amount: 20, purpose: 'Not Marketing', site_code: 'CA-STK-01' },
     { date: '2026-12-02', vendor: 'Draft', category: 'Marketing', amount: 999, purpose: 'Still a draft', site_code: 'CA-STK-01', draft: true },
   ];
   for (const body of logged) assert.equal((await call('POST', '/api/expenses', { cookie: shane, body })).status, 201);
+  // An entry still 'pending' from before spend was logged, not queued: not on the books, as the meters count it.
+  raw.prepare(`INSERT INTO expenses (expense_number, date, vendor, category, amount, purpose, site_code, status, submitted_by) VALUES ('EXP-SMOKE-PEND', '2026-12-03', 'Old queue', 'Marketing', 77, 'Waiting for a vote', 'CA-STK-01', 'pending', (SELECT id FROM users WHERE username = 'shane'))`).run();
   const shown = await call('GET', '/api/budgets/plans?month=2026-11', { cookie: andrew });
   assert.equal(shown.status, 200, JSON.stringify(shown.data));
   assert.ok(shown.queries <= 5, `the plan took ${shown.queries} queries`);
@@ -4672,6 +4683,9 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   ], 'Marketing on both sites counts; other categories and drafts do not');
   assert.deepEqual([p.total, p.reserve, p.lines_total, p.logged_total, p.approval],
     [3000, 294, 3000, r2(loggedBefore.reduce((a, b) => a + b, 0) + 550.25), 'Approved by James Lerner on 8 Oct 2026']);
+  // Spend above a month's plan, which the reserve may be paying, added up.
+  assert.equal(p.above_plan, r2(p.months.reduce((a, m) => a + Math.max(0, m.logged - m.planned), 0)));
+  assert.ok(!('ceiling' in p));
   assert.deepEqual(p.groups.map((g) => [g.group, g.total, g.lines.length]),
     [['Promote', 900, 2], ['Make assets', 975, 4], ['Samples', 300, 1], ['Tools and subscriptions', 531, 10], ['Reserve', 294, 1]]);
   const reserve = p.groups.at(-1).lines[0];

@@ -196,7 +196,9 @@ budgets.get('/', async (c) => {
 // 2026 marketing budget, James, 8 Oct 2026), shown in any of its months:
 // each line by month, the totals worked out here, and beside each month the
 // spend logged under the plan's category, across every site. Logged means
-// on the books, as the meters above count it (drafts are not).
+// on the books, as the meters above count it (drafts are not). A reserve has
+// no months, so spend above a month's plan is added up as what the reserve
+// may be covering.
 function monthsBetween(first, last) {
   const out = [];
   let [y, m] = first.split('-').map(Number);
@@ -245,10 +247,11 @@ budgets.get('/plans', async (c) => {
       }));
       return {
         plan_key: p.plan_key, title: p.title, category: p.category, first_month: p.first_month, last_month: p.last_month,
-        ceiling: p.ceiling, total: p.total, reserve: p.reserve, approval: p.approval, notes: p.notes,
+        total: p.total, reserve: p.reserve, approval: p.approval, notes: p.notes,
         lines_total: round2(own.reduce((sum, l) => sum + l.total, 0)),
         months: byMonth,
         logged_total: round2(byMonth.reduce((sum, m) => sum + m.logged, 0)),
+        above_plan: round2(byMonth.reduce((sum, m) => sum + Math.max(0, m.logged - m.planned), 0)),
         groups,
       };
     }),

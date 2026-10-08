@@ -274,7 +274,6 @@ CREATE TABLE IF NOT EXISTS budget_plans (
   category TEXT NOT NULL,
   first_month TEXT NOT NULL,
   last_month TEXT NOT NULL,
-  ceiling REAL,
   total REAL NOT NULL,
   reserve REAL NOT NULL DEFAULT 0,
   -- As said: "Approved by James Lerner, 8 Oct 2026".

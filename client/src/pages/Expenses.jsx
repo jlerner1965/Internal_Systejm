@@ -67,11 +67,15 @@ function BudgetMeters({ budgets }) {
 // A budget set out line by line over a run of months (budget_plans: James's
 // Q4 2026 marketing budget), shown in any of its months under the meters.
 // Each month's plan is set against the spend logged under its category on
-// every site; the lines behind it fold away. It is read here, not edited: a
-// new version comes as a new package.
-function BudgetPlan({ plan, month }) {
+// every site, and the whole against the total, reserve included; the lines
+// behind it fold away. The reserve has no months, so a month over its plan
+// is amber, not red: the reserve may be paying. It is read here, not edited:
+// a new version comes as a new package.
+function BudgetPlan({ plan }) {
   const [first, last] = [plan.first_month, plan.last_month];
   const count = plan.groups.reduce((n, g) => n + g.lines.length, 0);
+  const thisMonth = todayISO().slice(0, 7);
+  const overall = plan.logged_total > plan.total + 1e-9;
   return (
     <div className="card" style={{ marginBottom: 14 }}>
       <div className="card-title">
@@ -82,15 +86,28 @@ function BudgetPlan({ plan, month }) {
       </div>
       <div className="card-body">
         <div className="budget-grid">
+          <div className="budget-cell">
+            <div className="budget-head">
+              <span className="t">The quarter</span>
+              {overall && <Badge kind="danger">over budget</Badge>}
+            </div>
+            <div className={`meter ${overall ? 'over' : plan.logged_total > plan.total * 0.85 ? 'warn' : 'ok'}`}>
+              <i style={{ width: `${plan.total ? Math.min((plan.logged_total / plan.total) * 100, 100) : 0}%` }} />
+            </div>
+            <div className="budget-nums">
+              <span>{fmtMoney(plan.logged_total)} logged</span>
+              <span className="dim">of {fmtMoney(plan.total)}</span>
+            </div>
+          </div>
           {plan.months.map((m) => {
             const over = m.logged > m.planned + 1e-9;
             const pct = m.planned ? Math.min((m.logged / m.planned) * 100, 100) : 0;
-            const state = over ? 'over' : m.logged > m.planned * 0.85 ? 'warn' : 'ok';
+            const state = over || m.logged > m.planned * 0.85 ? 'warn' : 'ok';
             return (
               <div className="budget-cell" key={m.month}>
                 <div className="budget-head">
-                  <span className="t">{monthName(m.month)}{m.month === month ? ' (this month)' : ''}</span>
-                  {over && <Badge kind="danger">over plan</Badge>}
+                  <span className="t">{monthName(m.month)}{m.month === thisMonth ? ' (this month)' : ''}</span>
+                  {over && <Badge kind="warn">over the month’s plan</Badge>}
                 </div>
                 <div className={`meter ${state}`}><i style={{ width: `${pct}%` }} /></div>
                 <div className="budget-nums">
@@ -101,10 +118,13 @@ function BudgetPlan({ plan, month }) {
             );
           })}
           <div className="budget-cell">
-            <div className="budget-head"><span className="t">Reserve</span></div>
+            <div className="budget-head">
+              <span className="t">Reserve</span>
+              {plan.above_plan > plan.reserve + 1e-9 && <Badge kind="danger">used up</Badge>}
+            </div>
             <div className="budget-nums">
-              <span>{fmtMoney(plan.reserve)}</span>
-              <span className="dim">no monthly split; drawn by decision</span>
+              <span>{fmtMoney(plan.reserve)}, drawn by decision</span>
+              <span className="dim">{fmtMoney(plan.above_plan)} logged above the months’ plans</span>
             </div>
           </div>
         </div>
@@ -126,8 +146,12 @@ function BudgetPlan({ plan, month }) {
                     <td className="num strong">{fmtMoney(g.total)}</td>
                   </tr>,
                   ...g.lines.map((l) => (
-                    <tr key={l.line_key} title={[l.basis, l.notes].filter(Boolean).join(' · ') || undefined}>
-                      <td>{l.item}{l.used_for && <div className="dim">{l.used_for}</div>}</td>
+                    <tr key={l.line_key}>
+                      <td>
+                        {l.item}
+                        {l.used_for && <div className="dim">{l.used_for}</div>}
+                        {(l.notes || l.basis) && <div className="dim" style={{ fontSize: 'var(--text-xs)' }}>{[l.notes, l.basis].filter(Boolean).join(' · ')}</div>}
+                      </td>
                       <td className="dim">{l.vendor || '—'}</td>
                       {plan.months.map((m) => <td className="num" key={m.month}>{l.months ? fmtMoney(l.months[m.month] || 0) : '—'}</td>)}
                       <td className="num">{fmtMoney(l.total)}</td>
@@ -539,7 +563,7 @@ export default function Expenses() {
           <div className="card-body"><BudgetMeters budgets={budgets} /></div>
         </div>
       )}
-      {!view && plans?.plans.map((p) => <BudgetPlan key={p.plan_key} plan={p} month={month} />)}
+      {!view && plans?.plans.map((p) => <BudgetPlan key={p.plan_key} plan={p} />)}
 
       {!view && (
         <div className="filters-row">
