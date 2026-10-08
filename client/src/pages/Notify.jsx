@@ -183,8 +183,8 @@ export default function Notify() {
   const [fromDraft, setFromDraft] = useState(null);
   const [note, setNote] = useState(null);
 
-  // The log also holds the hub's own mails: a mention, a task, the digest.
-  const HUB_LABELS = { 'hub.mention': 'An @mention', 'hub.task': 'A task', digest: 'Morning digest' };
+  // The log also holds the hub's own mails (a mention, a task, the digest) and sign-in links (never the link itself).
+  const HUB_LABELS = { 'hub.mention': 'An @mention', 'hub.task': 'A task', digest: 'Morning digest', 'auth.link': 'A sign-in link' };
   const labelOf = (key) => (events.data || []).find((e) => e.key === key)?.label || HUB_LABELS[key] || key;
 
   const saveFigure = async () => {

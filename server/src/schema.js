@@ -679,6 +679,19 @@ CREATE TABLE IF NOT EXISTS login_attempts (
 -- The hourly prune scans by age (WP-6); without this every failed sign-in
 -- read the whole table.
 CREATE INDEX IF NOT EXISTS login_attempts_first_at ON login_attempts(first_at);
+-- Sign-in links (worker/src/sign-in-links.js): a forgotten password's way
+-- back in, by email. The link's code is never kept, only its SHA-256, so a
+-- copy of the database cannot sign anyone in. One use, 15 minutes; times are
+-- milliseconds, as in login_attempts. Not in the backup.
+CREATE TABLE IF NOT EXISTS login_links (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  used_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS login_links_user ON login_links(user_id, used_at);
+CREATE INDEX IF NOT EXISTS login_links_expires ON login_links(expires_at);
 
 -- ---- Notifications (notify.js) ----------------------------------------------
 -- Nothing in the system waits for a vote: when something happens that a team

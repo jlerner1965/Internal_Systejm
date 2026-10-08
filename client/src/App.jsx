@@ -2,6 +2,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth.jsx';
 import Layout from './components/Layout.jsx';
 import Login from './pages/Login.jsx';
+import SignInLink from './pages/SignInLink.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Stock from './pages/Stock.jsx';
 import Minerals from './pages/Minerals.jsx';
@@ -47,6 +48,7 @@ export default function App() {
     <AuthProvider>
       <Routes>
         <Route path="/login" element={<Login />} />
+        <Route path="/signin" element={<SignInLink />} />
         <Route element={<Protected />}>
           <Route path="/" element={<Dashboard />} />
           <Route path="/assets" element={<Assets />} />

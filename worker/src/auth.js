@@ -140,6 +140,7 @@ export async function authRequired(c, next) {
   const user = await get('SELECT id, username, full_name, role, active FROM users WHERE id = ?', payload.uid);
   if (!user || !user.active) return c.json({ error: 'Not authenticated' }, 401);
   c.set('user', user);
+  c.set('session', payload);
   await next();
 }
 
