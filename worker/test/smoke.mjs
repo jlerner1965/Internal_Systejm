@@ -1354,7 +1354,9 @@ assert.equal(elsewhere.status, 200, 'a guesser elsewhere does not lock the owner
   assert.equal(raw.prepare(`SELECT count FROM login_attempts WHERE key = 'user|nick'`).get().count, 20, 'counted per account');
   // The hourly job prunes what no window counts any more; the account is free again.
   raw.prepare(`UPDATE login_attempts SET first_at = ? WHERE key = 'user|nick'`).run(Date.now() - 2 * 3600 * 1000);
+  queries = 0;
   await runWithEnv(env, () => morningJob(3));
+  assert.ok(queries <= QUERY_BUDGET, `the first hourly run, which adds a file to Assets (item 29), took ${queries} queries`);
   assert.equal(raw.prepare(`SELECT COUNT(*) c FROM login_attempts WHERE key = 'user|nick'`).get().c, 0, 'pruned by the hourly job, not on every failure');
   assert.equal((await attempt('203.0.113.200', 'nick', 'nick123')).status, 200);
   // One machine has billions of IPv6 addresses: its /64 is one address here.
@@ -1426,6 +1428,108 @@ assert.equal(elsewhere.status, 200, 'a guesser elsewhere does not lock the owner
   assert.match((await lockedOut.json()).error, /on this account/, 'the account wait is the one told');
   assert.equal((await call('PUT', `/api/users/${madeUser.data.id}/password`, { cookie: adminC, body: { password: 'a brand new passphrase' } })).status, 200);
   assert.equal((await attempt('203.0.113.204', 'temp.user', 'a brand new passphrase')).status, 200, 'the admin’s reset lifted the lockout');
+}
+
+// Item 29 (James, 8 Oct 2026, the Q4 2026 marketing package again: "upload
+// into the relevant areas"): its workbook, targets and milestones ride in the
+// Worker, and the hourly job (its first run is above) puts them on Assets →
+// Files, shelf Marketing, through the vault, one an hour. Once only: a file
+// taken off the shelf stays off, and one already added by hand is not added
+// twice.
+{
+  const { runWithEnv } = await import(path.join(workerDir, 'src/db.js'));
+  const vaultImports = await import(path.join(workerDir, 'src/vault-imports.js'));
+  const { createHash } = await import('node:crypto');
+  const sent = vaultImports.IMPORTS;
+  assert.deepEqual(sent.map((f) => f.filename), ['AragoCor-Marketing-Budget-2026-10.xlsx', 'targets.csv', 'milestones.csv']);
+  for (const f of sent) {
+    const bytes = Buffer.from(f.base64, 'base64');
+    assert.equal(bytes.length, f.size, f.filename);
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), f.sha256, `${f.filename}: the package's file, byte for byte`);
+  }
+  const ran = raw.prepare(`SELECT ok, message FROM job_runs WHERE job = 'vault_imports'`).all();
+  assert.deepEqual(ran.map((r) => ({ ...r })), [{ ok: 1, message: 'AragoCor-Marketing-Budget-2026-10.xlsx added to Marketing; 2 to go' }]);
+  // The next two hours do the other two.
+  const copy = () => runWithEnv(env, () => vaultImports.copyWaiting());
+  queries = 0;
+  assert.equal(await copy(), 'targets.csv added to Marketing; 1 to go');
+  assert.ok(queries <= 15, `a file took ${queries} queries`);
+  assert.equal(await copy(), 'milestones.csv added to Marketing');
+  const shelf = async () => (await call('GET', '/api/locker/files', { cookie: andrew })).data.filter((f) => f.shelf === 'Marketing');
+  const onShelf = await shelf();
+  assert.deepEqual(onShelf.map((f) => f.title), ['Q4 2026 marketing budget (workbook)', 'Q4 2026 marketing milestones', 'Q4 2026 marketing targets']);
+  const admin = raw.prepare(`SELECT id FROM users WHERE role = 'admin' AND active = 1 ORDER BY id LIMIT 1`).get().id;
+  for (const f of sent) {
+    const row = onShelf.find((s) => s.title === f.title);
+    assert.deepEqual([row.document_status, row.file_format, row.file_size, row.owner, row.tags, row.updated_by], ['issued', f.format, f.size, 'James', f.tags, null]);
+    assert.match(row.notes, /not yet approved/i, 'the approval stated as the package states it');
+    const doc = raw.prepare('SELECT doc_type, title, created_by FROM documents WHERE id = ?').get(row.document_id);
+    assert.deepEqual({ ...doc }, { doc_type: 'uploaded', title: f.title, created_by: admin });
+    // It opens from Documents under its own name, byte for byte, out of R2.
+    const res = await rawFetch('GET', `/api/documents/${row.document_id}/file`, { Cookie: andrew });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), f.contentType);
+    assert.match(res.headers.get('content-disposition'), new RegExp(`filename="${f.filename}"`));
+    assert.equal(createHash('sha256').update(Buffer.from(await res.arrayBuffer())).digest('hex'), f.sha256);
+    assert.ok(objects.has(`documents/${row.document_id}/v1.${f.format}`), 'under documents/, which the off-site copy takes');
+  }
+  assert.match(onShelf.find((s) => s.title.includes('workbook')).notes,
+    /Proposed; not yet approved\. \$3,000 in all: Promote \$900, Make assets \$975, Samples \$300, Tools and subscriptions \$531, Reserve \$294\. By month, before the reserve: Oct \$1,098, Nov \$1,054, Dec \$554/);
+  const docCount = () => raw.prepare(`SELECT COUNT(*) c FROM documents`).get().c;
+  const docsBefore = docCount();
+  assert.equal(await runWithEnv(env, () => vaultImports.hasWaiting()), false);
+  assert.equal(await copy(), 'nothing waiting');
+  // Taken off the shelf, it stays off; the file stays in Documents.
+  const targets = onShelf.find((s) => s.title === 'Q4 2026 marketing targets');
+  assert.equal((await call('DELETE', `/api/locker/files/${targets.id}`, { cookie: shane })).status, 200);
+  assert.equal(await copy(), 'nothing waiting');
+  assert.equal((await shelf()).length, 2);
+  // Added by hand before this code (its mark missing stands in for that): the
+  // same name and size is the same file. On no shelf, it goes on Marketing
+  // under the name it has; on a shelf, or void, it is left as it is.
+  raw.prepare(`UPDATE documents SET title = 'Targets as James named them' WHERE id = ?`).run(targets.document_id);
+  const workbook = onShelf.find((s) => s.title.includes('workbook'));
+  const milestones = onShelf.find((s) => s.title.includes('milestones'));
+  raw.prepare(`UPDATE documents SET status = 'void' WHERE id = ?`).run(milestones.document_id);
+  assert.equal((await call('DELETE', `/api/locker/files/${milestones.id}`, { cookie: shane })).status, 200);
+  raw.prepare(`DELETE FROM settings WHERE key LIKE 'vault_import:%'`).run();
+  assert.equal(await runWithEnv(env, () => vaultImports.hasWaiting()), true);
+  assert.equal(await copy(), 'AragoCor-Marketing-Budget-2026-10.xlsx was already on a shelf; 2 to go');
+  assert.equal(await copy(), 'targets.csv was already in Documents; put on Marketing; 1 to go');
+  assert.equal(await copy(), 'milestones.csv was already in Documents, void; left off the shelf');
+  assert.equal(docCount(), docsBefore, 'no second copy of any of them');
+  const after = await shelf();
+  assert.deepEqual(after.map((f) => [f.title, f.document_id]), [
+    [workbook.title, workbook.document_id],
+    ['Targets as James named them', targets.document_id],
+  ]);
+  assert.equal(raw.prepare(`SELECT COUNT(*) c FROM settings WHERE key LIKE 'vault_import:%'`).get().c, 3, 'each marked done');
+  assert.equal(await copy(), 'nothing waiting');
+  raw.prepare(`UPDATE documents SET status = 'issued' WHERE id = ?`).run(milestones.document_id); // as it was, for what follows
+
+  // Migration 0014: the plan and the deck on Assets → Links, once; one the team
+  // already listed (another way of writing the address) is not added again.
+  const { parseLink } = await import(path.join(workerDir, 'src/validate.js'));
+  assert.equal((await call('POST', '/api/locker/links', { cookie: andrew, body: {
+    title: 'Our deck', url: 'HTTPS://claude.ai/artifact/Rggb968GE6RTT1CSB1PAnU/', category: 'Sales & bids',
+  } })).status, 201);
+  const linksBefore = raw.prepare('SELECT COUNT(*) c FROM asset_links').get().c;
+  const m14 = fs.readFileSync(path.join(workerDir, 'migrations/0014_q4_marketing_links.sql'), 'utf8');
+  raw.exec(m14);
+  raw.exec(m14);
+  assert.equal(raw.prepare('SELECT COUNT(*) c FROM asset_links').get().c, linksBefore + 1, 'the plan added once; the deck not twice');
+  const listed = (await call('GET', '/api/locker/links', { cookie: andrew })).data;
+  const plan = listed.find((l) => l.title === 'Q4 2026 marketing plan');
+  assert.deepEqual([plan.url, plan.category, plan.owner], ['https://claude.ai/code/artifact/5569e96f-0890-4616-b57b-5bb7f8ed4402', 'Marketing', 'James']);
+  assert.equal(parseLink(plan.url).href, plan.url, 'stored as the app stores a link');
+  assert.match(plan.notes, /proposed; not yet approved/);
+  assert.deepEqual(listed.filter((l) => /Rggb968GE6RTT1CSB1PAnU/.test(l.url)).map((l) => l.title), ['Our deck'], 'what the team wrote is left alone');
+  // The deck as the migration writes it, on a database without the team's.
+  raw.prepare(`DELETE FROM asset_links WHERE title = 'Our deck'`).run();
+  raw.exec(m14);
+  const deck = raw.prepare(`SELECT * FROM asset_links WHERE title = 'Q4 2026 marketing deck'`).get();
+  assert.deepEqual([deck.url, deck.category, deck.owner], ['https://claude.ai/artifact/Rggb968GE6RTT1CSB1PAnU', 'Marketing', 'James']);
+  assert.equal(parseLink(deck.url).href, deck.url);
 }
 
 // Writes come from this app's own pages only, as JSON.
