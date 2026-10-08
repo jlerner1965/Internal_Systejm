@@ -20,14 +20,17 @@
 import { get, all, run, batch } from './db.js';
 import * as notify from './notify.js';
 import { tooMany, recordFailure } from './login-attempts.js';
+import { recordError } from './problems.js';
 
 export const LINK_TTL_MS = 15 * 60 * 1000;
 export const REQUEST_WINDOW_MS = 15 * 60 * 1000;
 export const REQUESTS_PER_ADDRESS = 5;
 export const LINKS_WINDOW_MS = 60 * 60 * 1000;
 export const LINKS_PER_ACCOUNT = 3;
-// How long after a link sign-in a new password needs no old one.
+// How long after a link sign-in a new password, or a new email, needs no old
+// password. A session's `link` claim is when its link was used (seconds).
 export const NEW_PASSWORD_WITHIN_S = 15 * 60;
+export const freshFromLink = (session) => !!session?.link && Math.floor(Date.now() / 1000) - session.link <= NEW_PASSWORD_WITHIN_S;
 // One email can belong to several accounts (the shared admin and a person's
 // own); each gets its own link in the one mail, up to this many.
 const MAX_ACCOUNTS = 5;
@@ -80,8 +83,8 @@ export async function sendLinks(who, nowMs = Date.now()) {
     for (const { to, accounts: mine } of byEmail.values()) {
       const first = String(mine[0].full_name).split(/\s+/)[0];
       const lines = mine.length === 1
-        ? [`Sign in as ${mine[0].username}: ${notify.link(`/signin#t=${mine[0].code}`)}`]
-        : ['This email is on more than one account. Use the link for the one you want:', ...mine.map((m) => `  ${m.username}: ${notify.link(`/signin#t=${m.code}`)}`)];
+        ? [`Sign in as ${mine[0].username}: ${linkFor(mine[0])}`]
+        : ['This email is on more than one account. Use the link for the one you want:', ...mine.map((m) => `  ${m.username}: ${linkFor(m)}`)];
       const text = [
         `Hello ${first},`,
         '',
@@ -89,7 +92,7 @@ export async function sendLinks(who, nowMs = Date.now()) {
         '',
         ...lines,
         '',
-        'It works once, within 15 minutes. Once you are in, you can choose a new password without the old one (the key icon at the foot of the menu).',
+        'It works once, within 15 minutes. Once you are in, you have 15 minutes to choose a new password without the old one; the window for it opens by itself.',
         '',
         'If you did not ask for this, you need do nothing: nobody can sign in without the link.',
       ].join('\n');
@@ -103,9 +106,15 @@ export async function sendLinks(who, nowMs = Date.now()) {
       );
     }
   } catch (err) {
+    // The person was told a link is on its way; the team should hear it was not.
     console.error('sign-in link failed:', err);
+    await recordError({ method: 'POST', path: '/api/auth/link-request', status: 500, message: `A sign-in link could not be made or sent: ${err.message}` }).catch(() => {});
   }
 }
+
+// The code and, for the page to say whose account it is, the username: both in
+// the #fragment, which never reaches a server.
+const linkFor = (m) => notify.link(`/signin#t=${m.code}&u=${encodeURIComponent(m.username)}`);
 
 /**
  * Spend a link: the account it signs in, or null when the code is unknown,

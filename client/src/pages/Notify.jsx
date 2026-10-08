@@ -184,7 +184,7 @@ export default function Notify() {
   const [note, setNote] = useState(null);
 
   // The log also holds the hub's own mails (a mention, a task, the digest) and sign-in links (never the link itself).
-  const HUB_LABELS = { 'hub.mention': 'An @mention', 'hub.task': 'A task', digest: 'Morning digest', 'auth.link': 'A sign-in link' };
+  const HUB_LABELS = { 'hub.mention': 'An @mention', 'hub.task': 'A task', digest: 'Morning digest', 'auth.link': 'A sign-in link', 'auth.email': 'An email changed', 'auth.password': 'A password changed after a link' };
   const labelOf = (key) => (events.data || []).find((e) => e.key === key)?.label || HUB_LABELS[key] || key;
 
   const saveFigure = async () => {
@@ -352,7 +352,9 @@ export default function Notify() {
               </p>
             )}
             {mailOn && <p className="guide-summary">Notifications go out as email. Send yourself a test to check the address arrives.</p>}
-            {canEdit && settings.data && (
+            {/* An admin's: the key's holder can read every mail sent with it, sign-in links included. */}
+            {canEdit && !can('admin') && settings.data && <p className="dim">An admin connects the mail service and sets the address it sends as.</p>}
+            {can('admin') && settings.data && (
               <div className="mail-setup">
                 {settings.data.mail_source === 'server' ? (
                   <div className="dim">The Resend key is set on the server.</div>

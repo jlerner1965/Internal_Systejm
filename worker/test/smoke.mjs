@@ -2353,7 +2353,11 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   const QUERY_CAP = 45; // the Free plan allows 50 per invocation
   const uid = (u) => raw.prepare('SELECT id FROM users WHERE username = ?').get(u).id;
   const inboxOf = (u) => raw.prepare('SELECT * FROM inbox_items WHERE user_id = ? ORDER BY id').all(uid(u));
-  assert.equal((await call('PUT', '/api/people/me', { cookie: andrew, body: { email: 'Andrew@AragoCorMinerals.com' } })).data.email, 'andrew@aragocorminerals.com');
+  // A new email takes the current password: it is where a sign-in link goes.
+  assert.equal((await call('PUT', '/api/people/me', { cookie: andrew, body: { email: 'Andrew@AragoCorMinerals.com' } })).status, 400);
+  assert.equal((await call('PUT', '/api/people/me', { cookie: andrew, body: { email: 'Andrew@AragoCorMinerals.com', current_password: 'wrong-password-1' } })).status, 401);
+  assert.equal((await call('PUT', '/api/people/me', { cookie: andrew, body: { email: 'Andrew@AragoCorMinerals.com', current_password: 'andrew123' } })).data.email, 'andrew@aragocorminerals.com');
+  raw.prepare(`DELETE FROM login_attempts WHERE key = 'user|andrew'`).run(); // the wrong guess above
   assert.equal((await call('PUT', `/api/people/${uid('shane')}`, { cookie: andrew, body: { email: 'x@y.example' } })).status, 403);
   for (const u of ['shane', 'nick']) {
     assert.equal((await call('PUT', `/api/people/${uid(u)}`, { cookie: adminC, body: { email: `${u}@aragocorminerals.com` } })).status, 200);
@@ -2463,8 +2467,11 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   assert.equal((await call('DELETE', '/api/marketing/ga/key', { cookie: shane })).data.account_email, null);
 
   assert.equal((await call('PUT', '/api/notify/mail', { cookie: andrew, body: { resend_key: 're_1234567890' } })).status, 403);
-  assert.equal((await call('PUT', '/api/notify/mail', { cookie: shane, body: { resend_key: 'nope' } })).status, 400);
-  const mailW = await call('PUT', '/api/notify/mail', { cookie: shane, body: { resend_key: 're_SmokeKey_123456', notify_from: 'AragoCor <x@aragocorminerals.com>' } });
+  // An admin's: whoever holds the key can read what is sent with it, sign-in links included.
+  assert.equal((await call('PUT', '/api/notify/mail', { cookie: shane, body: { resend_key: 're_SmokeKey_123456' } })).status, 403, 'not a manager\'s');
+  assert.equal((await call('DELETE', '/api/notify/mail/key', { cookie: shane })).status, 403);
+  assert.equal((await call('PUT', '/api/notify/mail', { cookie: adminC, body: { resend_key: 'nope' } })).status, 400);
+  const mailW = await call('PUT', '/api/notify/mail', { cookie: adminC, body: { resend_key: 're_SmokeKey_123456', notify_from: 'AragoCor <x@aragocorminerals.com>' } });
   assert.equal(mailW.status, 200, JSON.stringify(mailW.data));
   assert.equal(mailW.data.mail_source, 'app');
   assert.ok(!JSON.stringify((await call('GET', '/api/notify/settings', { cookie: andrew })).data).includes('re_SmokeKey'));
@@ -2484,7 +2491,7 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   }
   assert.equal(sentW[0].headers.Authorization, 'Bearer re_SmokeKey_123456');
   assert.equal(JSON.parse(sentW[0].body).from, 'AragoCor <x@aragocorminerals.com>');
-  assert.equal((await call('DELETE', '/api/notify/mail/key', { cookie: shane })).data.mail_configured, false);
+  assert.equal((await call('DELETE', '/api/notify/mail/key', { cookie: adminC })).data.mail_configured, false);
 }
 
 // ---- Google Ads, connected: won business back to Google, the script's sync ----
@@ -2801,7 +2808,7 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
   };
   env.RESEND_API_KEY = 're_smoke';
   try {
-    await call('PUT', '/api/people/me', { cookie: shane, body: { email: 'shane@aragocorminerals.com' } });
+    await call('PUT', '/api/people/me', { cookie: shane, body: { email: 'shane@aragocorminerals.com', current_password: 'shane123' } });
     const sent = await call('POST', `/api/documents/${qDoc.data.id}/email`, { cookie: shane, body: {
       to: 'Buyer@GEO.example', cc_me: true, subject: `Quotation ${qIssued.data.doc_number}`, message: 'Hello,\n\nOur quotation is attached.',
     } });
@@ -2825,7 +2832,7 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
     // address inside it is not an address at all.
     assert.equal((await call('PUT', '/api/people/me', { cookie: nick, body: { email: '"x"<billing@attacker.example>' } })).status, 400);
     assert.equal((await call('PUT', '/api/people/me', { cookie: nick, body: { email: 'nick@aragocorminerals.com, billing@attacker.example' } })).status, 400);
-    await call('PUT', '/api/people/me', { cookie: nick, body: { email: 'billing@attacker.example' } });
+    await call('PUT', '/api/people/me', { cookie: nick, body: { email: 'billing@attacker.example', current_password: 'nick123' } });
     const nickCtx = (await call('GET', `/api/documents/${qDoc.data.id}/email`, { cookie: nick })).data;
     assert.equal(nickCtx.sender.replyTo, 'info@aragocorminerals.com');
     assert.equal(nickCtx.sender.replyToIsOwn, false);
@@ -2836,7 +2843,7 @@ assert.match(bankCsv, /,-12\.00\r\n/, 'negative amounts stay numbers');
     const nickCopy = await call('POST', `/api/documents/${qDoc.data.id}/email`, { cookie: nick, body: { to: 'buyer@geo.example', cc_me: true, subject: 'Quote', message: 'Attached.' } });
     assert.equal(nickCopy.status, 200, JSON.stringify(nickCopy.data));
     assert.equal(mailed.at(-1).cc, undefined, 'no copy to an outside address');
-    await call('PUT', '/api/people/me', { cookie: nick, body: { email: 'nick@aragocorminerals.com.evil.example' } });
+    await call('PUT', '/api/people/me', { cookie: nick, body: { email: 'nick@aragocorminerals.com.evil.example', current_password: 'nick123' } });
     await call('POST', `/api/documents/${qDoc.data.id}/email`, { cookie: nick, body: { to: 'buyer@geo.example', subject: 'Quote', message: 'Attached.' } });
     assert.equal(mailed.at(-1).reply_to, 'info@aragocorminerals.com', 'a look-alike domain does not qualify');
 
@@ -4177,7 +4184,7 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   assert.equal((await call('POST', '/api/auth/link-request', { body: { who: 'lena' } })).status, 503);
   assert.equal(linksOf().length, 0);
 
-  assert.equal((await call('PUT', '/api/notify/mail', { cookie: shane, body: { resend_key: 're_SmokeKey_123456' } })).status, 200);
+  assert.equal((await call('PUT', '/api/notify/mail', { cookie: adminC, body: { resend_key: 're_SmokeKey_123456' } })).status, 200);
   assert.equal((await call('GET', '/api/auth/options')).data.sign_in_links, true);
   const realFetch = globalThis.fetch;
   const mails = [];
@@ -4236,7 +4243,9 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     assert.equal((await call('POST', '/api/auth/link', { body: { token: second } })).status, 200);
     assert.equal((await call('POST', '/api/auth/link', { body: { token: first } })).status, 401, 'one used, the rest end');
     clearLinkLimits();
+    const beforeOld = mails.length;
     await runWithEnv(env, () => sendLinks('lena', Date.now() - 16 * 60 * 1000));
+    assert.equal(mails.length, beforeOld + 1, 'the old link was made and sent');
     assert.equal((await call('POST', '/api/auth/link', { body: { token: codeIn(mails.at(-1)) } })).status, 401, 'past its 15 minutes');
 
     // No more than LINKS_PER_ACCOUNT links an hour for one account; the answer does not change.
@@ -4250,6 +4259,70 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
     clearLinkLimits();
     for (let i = 0; i < 5; i++) assert.equal((await call('POST', '/api/auth/link-request', { body: { who: `x${i}@example.com` } })).status, 200);
     assert.equal((await call('POST', '/api/auth/link-request', { body: { who: 'lena' } })).status, 429);
+
+    // The link names its account, for the page to show.
+    clearLinkLimits();
+    await call('POST', '/api/auth/link-request', { body: { who: 'lena' } });
+    assert.match(mails.at(-1).text, /\/signin#t=[A-Za-z0-9_-]{40,}&u=lena\b/);
+
+    // In production the mail goes after the answer (waitUntil), and still goes.
+    clearLinkLimits();
+    const waits = [];
+    const sentBefore = mails.length;
+    const early = await worker.fetch(new Request('https://aragocor.test/api/auth/link-request', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ who: 'lena' }),
+    }), env, { waitUntil: (p) => waits.push(p) });
+    assert.equal(early.status, 200);
+    assert.equal(waits.length, 1, 'the mail was left to go after the answer');
+    await Promise.all(waits);
+    assert.equal(mails.length, sentBefore + 1, 'and it went');
+
+    // One email on two accounts: one mail, a link for each, each signing in as its own.
+    clearLinkLimits();
+    const lena2Id = Number(raw.prepare(`INSERT INTO users (username, password_hash, full_name, role) VALUES ('lena2', ?, 'Lena Second', 'staff')`)
+      .run(await hashPassword('another-old-pass-1')).lastInsertRowid);
+    raw.prepare(`INSERT INTO user_profiles (user_id, email) VALUES (?, 'lena.link@example.com')`).run(lena2Id);
+    const both = mails.length;
+    await call('POST', '/api/auth/link-request', { body: { who: 'lena.link@example.com' } });
+    assert.equal(mails.length, both + 1, 'one mail');
+    const pairs = [...mails.at(-1).text.matchAll(/\/signin#t=([A-Za-z0-9_-]{40,})&u=(\w+)/g)].map((m) => [m[2], m[1]]);
+    assert.deepEqual(pairs.map((p) => p[0]).sort(), ['lena', 'lena2']);
+    for (const [who, t] of pairs) assert.equal((await call('POST', '/api/auth/link', { body: { token: t } })).data.username, who);
+
+    // A link sign-in lifts a lockout from wrong passwords, as an admin's reset does.
+    clearLinkLimits();
+    raw.prepare(`INSERT INTO login_attempts (key, count, first_at) VALUES ('user|lena', 20, ?) ON CONFLICT (key) DO UPDATE SET count = 20, first_at = excluded.first_at`).run(Date.now());
+    assert.equal((await call('POST', '/api/auth/login', { body: { username: 'lena', password: 'violet-harbor-2026' } })).status, 429);
+    const sentNow = mails.length;
+    await call('POST', '/api/auth/link-request', { body: { who: 'lena' } });
+    assert.equal(mails.length, sentNow + 1);
+    const lift = await call('POST', '/api/auth/link', { body: { token: codeIn(mails.at(-1)) } });
+    assert.equal(lift.status, 200);
+    assert.equal((await call('POST', '/api/auth/login', { body: { username: 'lena', password: 'violet-harbor-2026' } })).status, 200, 'the lockout is lifted');
+
+    // Just after a link: a new email needs no password, and the old address is told;
+    // a new password is mailed to the owner.
+    const fresh = String(lift.setCookie).split(';')[0];
+    const toldBefore = mails.length;
+    assert.equal((await call('PUT', '/api/people/me', { cookie: fresh, body: { email: 'lena.new@example.com' } })).status, 200);
+    assert.deepEqual([mails.at(-1).to, mails.at(-1).subject], [['Lena.Link@example.com'], 'Your AragoCor email was changed']);
+    assert.equal((await call('POST', '/api/auth/change-password', { cookie: fresh, body: { new_password: 'amber-meadow-2027' } })).status, 200);
+    assert.deepEqual([mails.at(-1).to, mails.at(-1).subject], [['lena.new@example.com'], 'Your AragoCor password was changed']);
+    assert.equal(mails.length, toldBefore + 2);
+    // Fifteen minutes on, the old password is needed again.
+    const { signToken } = await import(path.join(workerDir, 'src/auth.js'));
+    const stale = `token=${await runWithEnv(env, () => signToken({ uid: lenaId, link: Math.floor(Date.now() / 1000) - 901 }))}`;
+    assert.equal((await call('GET', '/api/auth/me', { cookie: stale })).data.new_password_without_current, false);
+    assert.equal((await call('POST', '/api/auth/change-password', { cookie: stale, body: { new_password: 'granite-river-2028' } })).status, 400);
+    assert.equal((await call('PUT', '/api/people/me', { cookie: stale, body: { email: 'lena.third@example.com' } })).status, 400, 'nor a new email');
+
+    // The hourly prune takes links that ended over a day ago, and keeps the rest.
+    const { pruneLoginAttempts } = await import(path.join(workerDir, 'src/login-attempts.js'));
+    const nowMs = Date.now();
+    raw.prepare('INSERT INTO login_links (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run('old-one', lenaId, nowMs - 3 * 864e5, nowMs - 2 * 864e5);
+    raw.prepare('INSERT INTO login_links (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run('live-one', lenaId, nowMs, nowMs + 600000);
+    await runWithEnv(env, () => pruneLoginAttempts());
+    assert.deepEqual(['old-one', 'live-one'].map((h) => !!raw.prepare('SELECT 1 FROM login_links WHERE token_hash = ?').get(h)), [false, true]);
 
     // A deactivated account cannot come back in by a link.
     clearLinkLimits();
@@ -4268,7 +4341,7 @@ const liveInboundKey = raw.prepare(`SELECT value FROM connection_keys WHERE name
   } finally {
     globalThis.fetch = realFetch;
     clearLinkLimits();
-    await call('DELETE', '/api/notify/mail/key', { cookie: shane });
+    await call('DELETE', '/api/notify/mail/key', { cookie: adminC });
   }
 }
 

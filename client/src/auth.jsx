@@ -42,7 +42,8 @@ export function AuthProvider({ children }) {
       api('/auth/me')
         .then((u) => {
           const was = current.current;
-          if (was && (u.id !== was.id || u.role !== was.role || u.full_name !== was.full_name)) setUser(u);
+          if (was && (u.id !== was.id || u.role !== was.role || u.full_name !== was.full_name
+            || !!u.new_password_without_current !== !!was.new_password_without_current)) setUser(u);
         })
         .catch((err) => {
           if (err.status === 401 && current.current) {

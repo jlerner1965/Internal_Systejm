@@ -9,12 +9,14 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
 import brandLogo from '../assets/aragocor-logo.png';
 
-const codeFrom = (hash) => new URLSearchParams(String(hash).replace(/^#/, '')).get('t') || '';
+const fromHash = (hash, key) => new URLSearchParams(String(hash).replace(/^#/, '')).get(key) || '';
 
 export default function SignInLink() {
   const { signInWithLink } = useAuth();
   const navigate = useNavigate();
-  const [code] = useState(() => codeFrom(window.location.hash));
+  const [code] = useState(() => fromHash(window.location.hash, 't'));
+  // Whose account the link is for, as the email wrote it; only shown, never trusted.
+  const [account] = useState(() => fromHash(window.location.hash, 'u'));
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -43,7 +45,11 @@ export default function SignInLink() {
         </div>
         {code ? (
           <>
-            <p>This link signs you in once. You can then choose a new password.</p>
+            <p>
+              {account ? <>This link signs you in as <strong>{account}</strong>, once.</> : 'This link signs you in once.'}
+              {' '}You then have 15 minutes to choose a new password without the old one.
+            </p>
+            {account && <p className="dim">Not your account? Close this page: a link signs in as whoever it was sent for.</p>}
             {error && <div className="form-error">{error}</div>}
             <button className="btn primary" type="button" onClick={go} disabled={busy || !!error} style={{ width: '100%', justifyContent: 'center', padding: '9px' }}>
               {busy ? 'Signing in…' : 'Sign in'}
