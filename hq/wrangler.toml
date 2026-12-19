@@ -1,0 +1,14 @@
+# HQ only. Initial workers.dev URL is enabled; the app denies all requests until
+# the runtime Access audience, exact origin and email allow-list are configured.
+name = "inside-the-towns-hq"
+main = "worker.mjs"
+compatibility_date = "2026-12-18"
+workers_dev = true
+preview_urls = false
+keep_vars = true
+
+[[d1_databases]]
+binding = "HQ_DB"
+database_name = "inside-the-towns-hq-data"
+database_id = "47978f9c-f056-4269-afaa-7ed838e425af"
+migrations_dir = "migrations"
