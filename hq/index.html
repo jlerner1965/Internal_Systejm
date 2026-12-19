@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inside the Towns HQ</title>
+<style>
+:root{color-scheme:light;--ink:#1e342f;--muted:#63736e;--line:#d9e1dd;--accent:#265c48;--paper:#f5f7f4}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 system-ui,sans-serif}header{padding:26px max(22px,calc((100vw - 1120px)/2));background:#173d32;color:white}header h1{margin:0;font-size:23px}header p{margin:3px 0 0;color:#c7d9d0;font-size:13px}main{max-width:1120px;margin:auto;padding:30px 22px}h2,h3,p{margin:0}h2{font-size:23px}h3{font-size:16px}small,.muted{color:var(--muted)}button,input,select,textarea{font:inherit}button{cursor:pointer;background:white;border:1px solid var(--line);border-radius:7px;color:var(--ink);padding:9px 13px}button.primary{background:var(--accent);color:white;border-color:var(--accent)}button[aria-pressed=true]{background:#e1eee6;border-color:#9cbbab}input,select,textarea{width:100%;padding:10px;border:1px solid var(--line);border-radius:7px;background:white;color:var(--ink)}label{display:block;font-size:13px;font-weight:600;margin:12px 0}label input,label select,label textarea{margin-top:4px;font-weight:400}textarea{resize:vertical;min-height:105px}.toolbar,.head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.head{justify-content:space-between;margin-bottom:20px}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:20px 0}.metric,.panel,article{background:white;border:1px solid var(--line);border-radius:10px;padding:18px}.metric span{font-size:30px;display:block;font-weight:650}.layout{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(280px,1fr);gap:16px}.toolbar{margin:10px 0}.toolbar input{flex:1;min-width:170px}.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}.records{display:grid;gap:10px}article{padding:14px;overflow-wrap:anywhere}article .row{display:flex;align-items:center;justify-content:space-between;gap:8px}article p{white-space:pre-wrap;margin-top:7px}.tag{background:#edf3ef;border-radius:5px;padding:3px 7px;color:var(--accent);font-size:12px}.links{display:flex;gap:9px;flex-wrap:wrap;margin-top:8px}a{color:var(--accent)}#notice{min-height:22px;color:var(--muted);font-size:13px}#empty{padding:24px 0;text-align:center;color:var(--muted)}.actions{display:flex;gap:8px;margin-top:16px}.state{font-size:12px;margin-top:5px}@media(max-width:760px){.layout{grid-template-columns:1fr}.metrics{gap:6px}.metric{padding:10px}.metric span{font-size:24px}.head{align-items:flex-start}main{padding:20px 14px}header{padding:20px 14px}}
+</style></head><body>
+<header><h1>Inside the Towns HQ</h1><p>Private local resource · Research, memory and relationships</p></header>
+<main>
+<div class="head"><div><h2>Business resource</h2><p class="muted">Find what you have and record what matters.</p></div><button id="export">Export records</button></div>
+<div class="metrics" id="metrics"></div>
+<div class="layout">
+<section class="panel"><h3>Catalog</h3><div class="toolbar"><input id="search" type="search" placeholder="Search title, town, status, notes…" aria-label="Search records"></div><div class="tabs" id="tabs"></div><div id="records" class="records"></div><p id="empty">No records yet.</p></section>
+<aside class="panel"><h3 id="formtitle">Add a record</h3><p class="muted">Record a useful reference, decision or sponsor relationship.</p>
+<form id="recordform"><label>Type<select name="kind"><option value="artifact">Research artifact</option><option value="decision">Business decision</option><option value="sponsor">Sponsor / relationship</option></select></label>
+<label>Title<input name="title" required maxlength="1000"></label><label>Related towns<input name="towns" placeholder="e.g. Longmont, Berthoud" maxlength="1000"></label>
+<label>Status<input name="status" placeholder="e.g. verified, contacted, active" maxlength="1000"></label>
+<label>Source or file reference<input name="reference" placeholder="URL, filename or document location" maxlength="1000"></label>
+<label>Notes / reasoning<textarea name="notes" maxlength="12000"></textarea></label>
+<div class="actions"><button type="submit" class="primary">Save record</button><button type="button" id="cancel">Clear</button></div><p id="notice" role="status"></p></form>
+<hr style="border:0;border-top:1px solid var(--line);margin:18px 0"><h3>Existing sources</h3><div class="links"><a href="https://insidethetowns.com/" target="_blank" rel="noopener noreferrer">Public website</a><a href="https://github.com/jlerner1965/insidethetowns" target="_blank" rel="noopener noreferrer">Website repository</a></div><p class="state muted">Live site counts are not yet connected. No duplicate town registry is maintained here.</p>
+</aside></div></main>
+<script>
+const $=id=>document.getElementById(id);
+const labels={artifact:'Artifacts',decision:'Decisions',sponsor:'Relationships'};
+let records=[],filter='all',editing=null;
+function node(tag,text,cls){const el=document.createElement(tag);if(text!=null)el.textContent=text;if(cls)el.className=cls;return el}
+function render(){
+ $('metrics').replaceChildren();for(const [k,label] of Object.entries(labels)){let card=node('div',null,'metric');card.append(node('span',records.filter(r=>r.kind===k).length),node('small',label));$('metrics').append(card)}
+ $('tabs').replaceChildren();for(const [k,label] of Object.entries({all:'All',...labels})){let b=node('button',label);b.setAttribute('aria-pressed',String(filter===k));b.onclick=()=>{filter=k;render()};$('tabs').append(b)}
+ let q=$('search').value.trim().toLowerCase(),shown=records.filter(r=>(filter==='all'||r.kind===filter)&&[r.title,r.towns,r.status,r.notes,r.reference].join(' ').toLowerCase().includes(q));$('records').replaceChildren();$('empty').hidden=shown.length>0;$('empty').textContent=records.length?'No matching records.':'No records yet. Add your first useful artifact or decision.';
+ for(const r of shown){let card=node('article'),row=node('div',null,'row'),title=node('h3',r.title),edit=node('button','Edit');edit.onclick=()=>editRecord(r);row.append(title,edit);card.append(row,node('span',labels[r.kind],'tag'),node('p',[r.towns,r.status].filter(Boolean).join(' · '),'muted'));if(r.notes)card.append(node('p',r.notes));if(r.reference){let ref=node('p');try{let u=new URL(r.reference);if(!['http:','https:'].includes(u.protocol))throw Error();let a=node('a','Open reference');a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';ref.append(a)}catch{ref.textContent=r.reference}card.append(ref)}card.append(node('small','Updated '+new Date(r.updated_at).toLocaleDateString()));$('records').append(card)}
+}
+function editRecord(r){editing=r.id;for(const k of ['kind','title','towns','status','reference','notes'])$('recordform').elements[k].value=r[k];$('formtitle').textContent='Edit record';$('recordform').elements.title.focus()}
+function clear(){editing=null;$('recordform').reset();$('formtitle').textContent='Add a record'}
+async function load(){const res=await fetch('/api/records');if(!res.ok)throw Error('Unable to load records');records=await res.json();render()}
+$('recordform').onsubmit=async e=>{e.preventDefault();try{let fields=Object.fromEntries(new FormData(e.target));const res=await fetch('/api/records'+(editing?'/'+editing:''),{method:editing?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(fields)});const body=await res.json();if(!res.ok)throw Error(body.error);clear();await load();$('notice').textContent='Saved.'}catch(e){$('notice').textContent=e.message}};
+$('cancel').onclick=()=>{clear();$('notice').textContent=''};$('search').oninput=render;
+$('export').onclick=()=>{const blob=new Blob([JSON.stringify({exported_at:new Date().toISOString(),records},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=node('a');a.href=url;a.download='inside-the-towns-hq-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+load().catch(e=>{$('notice').textContent=e.message});
+</script></body></html>
